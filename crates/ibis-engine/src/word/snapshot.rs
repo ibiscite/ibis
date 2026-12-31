@@ -91,6 +91,8 @@ const PREF_PIECE: usize = 255;
 pub enum HeldBy {
     Comment,
     Revision,
+    /// Only Writer keeps one in a citation's own text.
+    Link,
     Picture,
     Note,
     Unplaced,

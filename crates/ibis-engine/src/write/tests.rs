@@ -374,6 +374,15 @@ fn no_copy_of_a_list_stays_while_citation_history_is_off() {
     };
     add("Quiet signals");
     assert_eq!(copies(), 1);
+    // A stop can leave a copy under the name it had while it was written.
+    let first = fs::read_dir(&folder).unwrap().next().unwrap().unwrap().path();
+    let cut_short = first.join("refs.bib.ibis-backup-9.tmp-1");
+    fs::write(&cut_short, "Invented").unwrap();
+    add("Still signals");
+    assert_eq!(copies(), 2);
+    fs::write(&cut_short, "Invented").unwrap();
+    let record = fixture.settings.with_file_name("logbook").join("0.tmp-1");
+    fs::write(&record, "Invented").unwrap();
     // What a person put there is not Ibis's to remove.
     let mine = folder.join("Mine/notes.ibis-backup-1");
     fs::create_dir(mine.parent().unwrap()).unwrap();
@@ -382,10 +391,106 @@ fn no_copy_of_a_list_stays_while_citation_history_is_off() {
     fs::write(&fixture.settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
     crate::recents::clear_disabled(&fixture.settings).unwrap();
     assert_eq!(copies(), 0);
+    assert!(!record.exists());
     add("Loud signals");
     assert_eq!(copies(), 0);
     assert!(mine.exists() && folder.join("refs.bib.ibis-backup-2").exists());
     assert!(fs::read_to_string(&fixture.bib).unwrap().contains("Loud signals"));
+}
+
+/// The words of an added reference are kept for its Undo, and nowhere longer.
+#[test]
+fn the_words_of_an_addition_go_away_with_its_undo() {
+    let fixture = Fixture::new();
+    let store = Proposals::beside(&fixture.settings);
+    let kept = |words: &str| {
+        let files = fs::read_dir(store.logbook().dir()).unwrap().flatten();
+        files
+            .filter(|file| fs::read_to_string(file.path()).is_ok_and(|text| text.contains(words)))
+            .count()
+    };
+    let add = |title: &str| {
+        let added = fixture.add_by_person(json!({"type":"book", "title":title}));
+        let AddOutcome::Added { proposal, .. } = added.unwrap() else {
+            panic!("added")
+        };
+        proposal
+    };
+    // Taken back at once.
+    let person = add("Hollow lanterns");
+    assert!(kept("Hollow lanterns") > 0);
+    let asked = fs::read(store.path(&person.id)).unwrap();
+    let undo = |change: &Fingerprint| super::undo::undo(&store, &fixture.bib, change, &Cancellation::default());
+    undo(person.change().unwrap()).unwrap();
+    assert_eq!(kept("Hollow lanterns"), 0);
+    // Stopped between the two, the next start finishes it.
+    fs::write(store.path(&person.id), asked).unwrap();
+    store.watch_replaced();
+    assert_eq!(kept("Hollow lanterns"), 0);
+    let removed = fixture.add("codex", "Quiet signals").unwrap();
+    fixture
+        .decide(AiAdditionDecision::Add { id: removed.id.clone() })
+        .unwrap();
+    fixture
+        .decide(AiAdditionDecision::Remove { id: removed.id.clone() })
+        .unwrap();
+    assert_eq!(kept("Quiet signals"), 0);
+    assert_eq!(store.get(&removed.id).unwrap().status, ReviewState::Undone);
+
+    // Kept in the library, until 20 later changes end the Undo. A request that
+    // still waits for a yes keeps its words.
+    let waits = fixture.add("codex", "Patient signals").unwrap();
+    let app = fixture.add("codex", "Loud signals").unwrap();
+    fixture.decide(AiAdditionDecision::Add { id: app.id.clone() }).unwrap();
+    add("Marsh lanterns");
+    assert!(kept("Loud signals") > 0 && kept("Marsh lanterns") > 0);
+    for at in 0..20 {
+        add(&format!("Invented volume {at}"));
+    }
+    assert_eq!((kept("Loud signals"), kept("Marsh lanterns")), (0, 0));
+    assert_eq!(store.get(&app.id).unwrap().status, ReviewState::Kept);
+    assert_eq!(store.get(&waits.id).unwrap().status, ReviewState::Pending);
+    fixture.decide(AiAdditionDecision::Add { id: waits.id }).unwrap();
+    let list = fs::read_to_string(&fixture.bib).unwrap();
+    assert!(
+        ["Loud signals", "Marsh lanterns", "Patient signals"]
+            .iter()
+            .all(|title| list.contains(title))
+    );
+}
+
+/// With Citation history off, an addition to a `.bib` that is stopped before
+/// it is written leaves nothing on disk, nor does one from before.
+#[test]
+fn without_history_an_addition_never_waits_on_disk() {
+    let fixture = Fixture::new();
+    let store = Proposals::beside(&fixture.settings);
+    let begin = || {
+        let target = fixture.engine.add_destination(&fixture.settings, None).unwrap();
+        let fields = json!({"type":"book", "title":"Hollow lanterns"});
+        let request = ReferenceRequest::by_person(target, fields.as_object().unwrap().clone());
+        store.lock().unwrap().create(request, vec![]).unwrap()
+    };
+    let before = begin();
+    assert!(store.path(&before.id).exists());
+    fs::write(&fixture.settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
+    store.forget_history().unwrap();
+    assert!(!store.path(&before.id).exists());
+    let after = begin();
+    assert!(!store.path(&after.id).exists());
+    let added = fixture.add_by_person(json!({"type":"book", "title":"Hollow lanterns"}));
+    let AddOutcome::Added { proposal, .. } = added.unwrap() else {
+        panic!("added")
+    };
+    assert!(!store.path(&proposal.id).exists());
+    super::undo::undo(
+        &store,
+        &fixture.bib,
+        proposal.change().unwrap(),
+        &Cancellation::default(),
+    )
+    .unwrap();
+    assert!(!fs::read_to_string(&fixture.bib).unwrap().contains("Hollow"));
 }
 
 #[test]
@@ -542,7 +647,11 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
             &Cancellation::default(),
         )
     };
-    let Ok(AddOutcome::Preview(preview)) = add(Review::Confirm(None)) else {
+    let Ok(AddOutcome::Preview(preview)) = add(Review::Confirm {
+        shown: None,
+        create: false,
+        also: None,
+    }) else {
         panic!("a person's addition is shown first")
     };
     assert_eq!(fs::read_to_string(&bib).unwrap(), original);
@@ -563,8 +672,11 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
         preview.changes.entries[0].change,
         ibis_core::contract::change::EntryChangeKind::Added
     );
-    let Ok(AddOutcome::Added { proposal, record, .. }) = add(Review::Confirm(Some(preview.changes.confirm.clone())))
-    else {
+    let Ok(AddOutcome::Added { proposal, record, .. }) = add(Review::Confirm {
+        shown: Some(preview.changes.confirm.clone()),
+        create: false,
+        also: None,
+    }) else {
         panic!("the confirmed addition is made")
     };
     assert_eq!(record.unwrap().citation_key().unwrap(), Some("celik2024Quiet"));
@@ -587,7 +699,14 @@ fn a_person_and_an_ai_app_add_with_one_key_rule_dialect_duplicate_rule_and_undo(
         )
         .unwrap_err();
     assert_eq!(refused.kind(), WriteProblem::AlreadyInLibrary);
-    assert!(matches!(add(Review::Confirm(None)), Ok(AddOutcome::Existing(_))));
+    assert!(matches!(
+        add(Review::Confirm {
+            shown: None,
+            create: false,
+            also: None
+        }),
+        Ok(AddOutcome::Existing(_))
+    ));
     // The person's addition is undone through the journal, as AI review removes one.
     engine
         .undo_addition(&settings, &proposal.id, &Cancellation::default())
@@ -637,6 +756,38 @@ fn a_relocated_copy_is_not_the_append_named_by_undo() {
     fs::write(&fixture.bib, &replacement).unwrap();
     assert_eq!(fixture.decide(Remove { id }).unwrap_err().kind, WriteProblem::Changed);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), replacement);
+}
+
+#[test]
+fn undo_after_an_old_copy_was_put_back_says_that_nothing_is_left() {
+    let fixture = Fixture::new();
+    let AddOutcome::Added { proposal, .. } = fixture
+        .add_by_person(json!({"type":"book", "title":"Invented Headlands"}))
+        .unwrap()
+    else {
+        panic!("added")
+    };
+    let with = fs::read_to_string(&fixture.bib).unwrap();
+    let undo = || {
+        let store = Proposals::beside(&fixture.settings);
+        super::undo::undo(
+            &store,
+            &fixture.bib,
+            proposal.change().unwrap(),
+            &Cancellation::default(),
+        )
+    };
+    // An entry moved by hand is still there, and stays.
+    let moved = format!("% by hand\n{with}");
+    fs::write(&fixture.bib, &moved).unwrap();
+    assert_eq!(
+        undo().unwrap().claims[0].is,
+        ibis_core::contract::write::Became::Changed
+    );
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), moved);
+    fs::write(&fixture.bib, BIB).unwrap();
+    assert_eq!(undo().unwrap().claims[0].is, ibis_core::contract::write::Became::Gone);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 }
 
 /// Its Undo, stopped before the file was replaced.
@@ -1213,7 +1364,10 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
         bytes: original.to_vec(),
     };
     let plan = |proposal: &ReferenceRequest| {
-        let Planned::New(plan) = engine.plan_add(settings, proposal, None, Some(pdf()), cancel).unwrap() else {
+        let Planned::New(plan) = engine
+            .plan_add(settings, proposal, None, Some(pdf()), false, cancel)
+            .unwrap()
+        else {
             panic!("new")
         };
         *plan

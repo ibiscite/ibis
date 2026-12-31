@@ -7,6 +7,7 @@ pub(super) fn declare_cite(_: Method, subcommand: Command) -> Command {
         "Options after a key apply to that key, as in the picker:\n  \
          ibis cite vale2024lanterns --locator \"p. 12\" --prefix see fen2023clouds --omit-author\n\n\
          Examples:\n  \
+         ibis cite vale2024lanterns\n  \
          ibis cite vale2024lanterns --file refs.bib --format autocite\n  \
          ibis cite vale2024lanterns --file refs.bib --style apa --bibliography\n  \
          ibis cite vale2024lanterns --file refs.bib --for-app com.microsoft.Word\n  \
@@ -259,6 +260,7 @@ fn cite_records<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         flags: vec![],
         output: output_name(&output),
         form,
+        repeated: vec![],
     };
     Ok(Step::Done(Box::new(Execution::Result(result, Some(citing)))))
 }
@@ -296,7 +298,7 @@ pub(super) fn cite<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         Some(path) => keys::file(path)?,
         None => key_items(args)?,
     };
-    let citing = human::Citing {
+    let mut citing = human::Citing {
         labels: keys.iter().map(|item| item.key.clone()).collect(),
         flags: keys
             .iter()
@@ -314,6 +316,7 @@ pub(super) fn cite<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             .collect(),
         output: output_name(&output),
         form,
+        repeated: vec![],
     };
     let request = KeyCitationRequest {
         keys: keys.clone(),
@@ -342,6 +345,7 @@ pub(super) fn cite<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             _ => failed_citation_key(engine, matches, &keys, error),
         })?;
     let result = finish_citation(answer, destination, keys.len(), &output)?;
+    citing.repeated = engine.repeated(citing.labels.clone(), None);
     Ok(Step::Done(Box::new(Execution::Result(result, Some(citing)))))
 }
 
@@ -352,6 +356,7 @@ pub(crate) fn request_citing(request: &CitationRequest) -> human::Citing {
         flags: vec![],
         output: output_name(&request.output),
         form: request.form,
+        repeated: vec![],
     }
 }
 

@@ -2,7 +2,7 @@
 mod changes;
 mod requests;
 
-pub use changes::{Completion, shutdown};
+pub use changes::{Completion, Saved, shutdown};
 use ibis_core::contract::ErrorCode;
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::Subscribe;
@@ -16,6 +16,7 @@ use ibis_core::contract::system_actions::{
     AiAdditionState, IntegrationAction, IntegrationRequest, IntegrationResult, RecentAction, SystemAction,
     SystemActionRequest, SystemActionResult, SystemCitation, SystemReferenceChange, SystemReferenceChanged,
 };
+use crate::saves::Save;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -100,7 +101,7 @@ pub struct Stream {
     subscribed: bool,
     pub changes: Option<changes::Changes>,
     /// Taken once by the window that listens.
-    pub saved: Option<tokio::sync::broadcast::Receiver<String>>,
+    pub saved: Option<tokio::sync::broadcast::Receiver<Saved>>,
     id: u64,
     choose: Option<ibis_core::contract::picking::PickerChoose>,
     editor: Option<String>,
@@ -421,7 +422,12 @@ impl Stream {
     pub(crate) fn call<M: ShellRow>(&mut self, params: &M::Params) -> io::Result<M::Result> {
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });
-        self.exchange(request)
+        let save = Save::of::<M>();
+        let answer = self.exchange(request);
+        if let Some(save) = save {
+            save.end(&answer);
+        }
+        answer
     }
 
     pub fn subscribe_desktop(&mut self) -> io::Result<()> {

@@ -57,6 +57,7 @@ public sealed partial class IbisWindow
         };
         AutomationProperties.SetName(input, SettingsDeclaration.Text("home-reference-input"));
         content.Children.Add(input);
+        OpenForms.Watch(input, this);
         dialog.PrimaryButtonText = SettingsDeclaration.Text("intake-review");
         dialog.IsPrimaryButtonEnabled = false;
         void Ready() => dialog.IsPrimaryButtonEnabled = paths.Length > 0 || !string.IsNullOrWhiteSpace(input.Text);

@@ -8,7 +8,7 @@ use super::view::Cite;
 use super::{Item, Out, Person};
 use crate::citations::SessionId;
 use crate::picker::draft::KeptItem;
-use crate::picker::{Bibliography, Entries, PickerSearchResult, SearchPresentation};
+use crate::picker::{Bibliography, Entries, PickerSearchResult, RowDetails, SearchPresentation};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::picker::{
     PickerActionId, PickerPreviewResult, PickerRow, PickerSection, PickerSort, PickerStatus,
@@ -78,6 +78,9 @@ pub(in crate::picker) struct Known {
     lookup: Slot<(String, String), Results>,
     passages: Slot<Passages, ()>,
     rows: Slot<RowsAsked, Result<Rows, EngineError>>,
+    /// Whether Return can open the marked paper here.
+    pub opens: bool,
+    pub details: RowDetails,
     works: Slot<WorksAsked, HashMap<u64, Standing>>,
     citation: Slot<CitationAsked, Result<Citation, PickerStatus>>,
     pub keys: Vec<crate::write::SuggestedKey>,
@@ -176,9 +179,13 @@ pub(in crate::picker) struct RowsAsked {
     typing: u64,
     pub text: String,
     pub sort: PickerSort,
+    /// What each row says beside its title, as chosen in Settings.
+    pub details: RowDetails,
     pub language: Language,
     pub library: Library,
     pub recent: Arc<Vec<ItemRef>>,
+    /// Return can open a paper here, so say which of them have something to open.
+    pub opens: bool,
 }
 
 /// Whether the papers of the citation are still the ones that were cited.
@@ -264,6 +271,8 @@ pub(in crate::picker) struct Links {
     pub doi: Option<String>,
     pub url: Option<String>,
     pub flagged: Option<(String, String)>,
+    /// Open Reference has something to open.
+    pub opens: bool,
 }
 
 /// The papers for a search.
@@ -400,6 +409,7 @@ impl Known {
             typing: person.field.number(),
             text: person.field.asked(),
             sort: person.sort,
+            details: self.details,
             language,
             library: self.library?,
             recent: if person.field.is_empty()
@@ -414,6 +424,7 @@ impl Known {
             } else {
                 Arc::default()
             },
+            opens: self.opens,
         })
     }
 
@@ -745,6 +756,7 @@ pub(in crate::picker) fn answer(
         Question::Rows(asked) => {
             let presentation = SearchPresentation {
                 sort: asked.sort,
+                details: asked.details,
                 ..Default::default()
             };
             let found = crate::picker::search(engine, &asked.text, &asked.recent, asked.language, presentation, cancel);
@@ -773,6 +785,11 @@ pub(in crate::picker) fn answer(
                         .any(|p| p.row.flag.is_some())
                         .then(|| engine.online_status())
                         .flatten();
+                    let with_pdf = if asked.opens {
+                        engine.with_pdf_here(rows.picks.iter().map(|pick| &pick.row.id), cancel)
+                    } else {
+                        Default::default()
+                    };
                     for pick in rows.picks.iter() {
                         let row = &pick.row;
                         let Some(record) = library
@@ -801,6 +818,9 @@ pub(in crate::picker) fn answer(
                                     .and_then(|u| u.as_str())
                                     .and_then(crate::online::public_link),
                                 flagged,
+                                opens: asked.opens
+                                    && (crate::picker::links::Links::can_open(record, Some(engine))
+                                        || with_pdf.contains(&row.id)),
                             },
                         );
                     }

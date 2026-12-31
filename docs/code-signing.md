@@ -111,7 +111,7 @@ release asset's address, size and SHA-256, and the release page. The apps read
 them from `raw.githubusercontent.com`, offer a newer build number only, and
 keep a download only when its size and SHA-256 match. A feed may only name an
 `ibiscite/ibis` release asset of its own package. Windows swaps the new files
-into the app's folder, renaming files in use aside until the next start; Linux
-opens the `.deb` in the system's installer. Neither package is signed yet, so
+into the app's folder, renaming files in use aside until the next start. Linux
+swaps the per-user folder the same way; the package manager updates a `.deb`. Neither package is signed yet, so
 the feed's hash over HTTPS from GitHub is the same trust as a manual download.
 An older Nightly that a feed still names is kept until a newer one replaces it.

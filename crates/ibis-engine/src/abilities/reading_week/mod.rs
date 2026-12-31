@@ -14,7 +14,7 @@ pub(super) static ABILITY: Ability = Ability {
     id: "reading-week",
     docs: "Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.",
     help: include_str!("help.md"),
-    after_help: None,
+    after_help: Some("Examples:\n  ibis reading-week --zotero"),
     reads: Reads::LocalZotero,
     takes: &[],
     asks: &[],

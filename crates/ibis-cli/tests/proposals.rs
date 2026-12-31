@@ -33,6 +33,18 @@ impl Home {
         crate::decode(output)
     }
 
+    /// As a person at a terminal sees it.
+    #[cfg(target_os = "linux")]
+    fn in_a_terminal(&self, args: &str) -> String {
+        let ibis = env!("CARGO_BIN_EXE_ibis");
+        let output = self
+            .home
+            .command("script")
+            .args(["-qec", &format!("'{ibis}' {args}"), "/dev/null"])
+            .output();
+        String::from_utf8(output.unwrap().stdout).unwrap()
+    }
+
     fn proposal_file(&self, id: &str) -> PathBuf {
         let config = self.home.config_dir();
         config
@@ -497,4 +509,29 @@ fn proposed_edits_are_opt_in_scoped_and_never_applied_by_mcp_or_cli() {
     assert_ne!(home.run(&["proposals", "apply", id]).0, 0);
     assert_eq!(home.run(&["proposals", "reject", id]).0, 0);
     assert_eq!(std::fs::read_to_string(&bib).unwrap(), BIB);
+}
+
+/// What Ibis found out after an earlier command had ended.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_person_at_a_terminal_is_told_later_news_once() {
+    let home = Home::new();
+    let folder = home
+        .home
+        .config_dir()
+        .join(ibis_engine::settings::PROFILE)
+        .join("proposals");
+    std::fs::create_dir_all(&folder).unwrap();
+    let kept = "refs (other save 1).bib";
+    let news = json!({"OtherSave": {"file": "refs.bib", "kept": kept}});
+    std::fs::write(
+        folder.join(format!("recovered-{}.json", "a".repeat(16))),
+        news.to_string(),
+    )
+    .unwrap();
+    // A script isn't a person, so it leaves the news for one.
+    let (_, output, errors) = home.run(&["styles"]);
+    assert!(!output.contains(kept) && !errors.contains(kept));
+    assert!(home.in_a_terminal("styles").contains(kept));
+    assert!(!home.in_a_terminal("styles").contains(kept));
 }

@@ -196,7 +196,9 @@ impl Proposals {
             request.status = ReviewState::Rejected;
             return Ok(Some(request));
         }
-        if request_id(&request)? != id {
+        // Its words left with its Undo, so only the change can say what it was.
+        let bare = matches!(waiting.became, Became::Made { .. }) && !has_words(&request.fields, &request.edit);
+        if !bare && request_id(&request)? != id {
             return Ok(None);
         }
         let book = self.logbook();
@@ -297,13 +299,7 @@ impl Proposals {
     /// change before it lets go, so one still open here was cut short: it is put
     /// right first, and nobody works on top of half a change.
     pub(crate) fn lock(&self) -> Result<Locked, WriteError> {
-        self.try_lock().map_err(|e| {
-            if e.kind() == WriteProblem::Busy {
-                WriteProblem::NotSaved.into()
-            } else {
-                e
-            }
-        })
+        self.settled(None)
     }
 
     /// The lock for a change of `target`. One in Zotero first waits for its turn there.
@@ -315,12 +311,8 @@ impl Proposals {
     }
 
     pub(crate) fn lock_zotero(&self) -> Result<Locked, WriteError> {
-        let turn = self.zotero(WAIT).map_err(|_| WriteProblem::NotSaved)?;
-        self.settled(Some(turn)).map_err(|_| WriteProblem::NotSaved.into())
-    }
-
-    pub(super) fn try_lock(&self) -> Result<Locked, WriteError> {
-        self.settled(None)
+        let turn = self.zotero(WAIT)?;
+        self.settled(Some(turn))
     }
 
     fn settled(&self, zotero: Option<FileLock>) -> Result<Locked, WriteError> {
@@ -352,6 +344,19 @@ impl Proposals {
         if self.logbook().is_open() {
             drop(self.lock());
         }
+    }
+
+    /// Go on with the replaced files that a process before this one left waiting,
+    /// and with the words of requests it was letting go of.
+    pub fn watch_replaced(&self) {
+        let book = self.logbook();
+        if book.dir().exists()
+            && let Ok(_lock) = self.lock()
+            && let Ok(_turn) = book.turn()
+        {
+            book.let_requests_go();
+        }
+        super::file::watch_again(self);
     }
 
     pub(crate) fn forget_history(&self) -> Result<(), WriteError> {
@@ -387,7 +392,9 @@ impl Proposals {
         }
         super::disk::put_all(&changed).map_err(|_| WriteProblem::NotSaved)?;
         for proposal in self.list()? {
-            if !matches!(proposal.status, ReviewState::Pending | ReviewState::Writing) {
+            // The lock is ours, so nobody is still adding what a person asked for.
+            let stopped = proposal.status == ReviewState::Pending && in_memory(&proposal);
+            if stopped || !matches!(proposal.status, ReviewState::Pending | ReviewState::Writing) {
                 fs::remove_file(self.path(&proposal.id)).map_err(|_| WriteProblem::NotSaved)?;
             }
         }
@@ -431,7 +438,7 @@ impl Proposals {
         let _ = fs::remove_file(self.note(prefix, id));
     }
 
-    fn read_note<T: serde::de::DeserializeOwned>(&self, prefix: &str, id: &str) -> Option<T> {
+    pub(super) fn read_note<T: serde::de::DeserializeOwned>(&self, prefix: &str, id: &str) -> Option<T> {
         let path = self.note(prefix, id);
         let bytes = fs::read(&path).ok()?;
         serde_json::from_slice(&bytes).ok().or_else(|| {
@@ -448,8 +455,8 @@ impl Proposals {
         }
     }
 
-    /// Tell the person at the next start: a review or a new write may settle a
-    /// change before a desktop listens.
+    /// Tell the person as soon as a desktop listens or someone uses the command
+    /// line. A review or a new write may settle a change before either does.
     pub(crate) fn report(&self, notice: Notice) -> Result<(), WriteError> {
         self.put_note(RECOVERED, &Self::new_id(), &notice)
     }
@@ -460,6 +467,11 @@ impl Proposals {
         }
         self.logbook().tell_losses(&self.lock().ok()?);
         let _lock = self.lock().ok()?;
+        self.news(language)
+    }
+
+    /// What [`Self::report`] kept, said once.
+    pub fn news(&self, language: Language) -> Option<String> {
         let mut messages = Vec::new();
         for id in self.notes(RECOVERED) {
             if let Some(notice) = self.read_note::<Notice>(RECOVERED, &id) {
@@ -541,6 +553,9 @@ impl Proposals {
         for attempt in 0..8 {
             proposal.created_ms = now + attempt;
             proposal.id = request_id(&proposal)?;
+            if in_memory(&proposal) && book.history_off() {
+                return Ok(proposal);
+            }
             let saved = AtomicFile::new(&self.path(&proposal.id), &text(&proposal, None)?).and_then(AtomicFile::create);
             match saved {
                 Ok(()) => return Ok(proposal),
@@ -564,12 +579,15 @@ impl Proposals {
         if request_id(proposal)? != proposal.id {
             return Err(WriteProblem::Changed.into());
         }
-        if !matches!(
+        let settled = !matches!(
             proposal.status,
             ReviewState::Pending | ReviewState::Writing | ReviewState::Rejected
-        ) && self.logbook().history_off()
-        {
-            return fs::remove_file(self.path(&proposal.id)).map_err(|_| WriteProblem::NotSaved.into());
+        );
+        if (settled || in_memory(proposal)) && self.logbook().history_off() {
+            return match fs::remove_file(self.path(&proposal.id)) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(WriteProblem::NotSaved.into()),
+                _ => Ok(()),
+            };
         }
         let book = self.logbook();
         let _turn = book.turn()?;
@@ -593,6 +611,77 @@ impl Proposals {
     }
 }
 
+/// With Citation history off, what a person adds to a `.bib` is on disk only in
+/// that file. The change itself says how far it came.
+fn in_memory(proposal: &ReferenceRequest) -> bool {
+    proposal.source.is_none() && matches!(proposal.target, Destination::Bibtex { .. })
+}
+
+fn has_words(fields: &Map<String, Value>, edit: &Option<Edit>) -> bool {
+    !fields.is_empty() || edit.is_some()
+}
+
+impl Logbook {
+    /// The words of an added reference go away with its Undo. What became of it
+    /// can still be asked.
+    pub(super) fn let_requests_go(&self) {
+        let answers = Answers::default();
+        for entry in fs::read_dir(self.dir()).into_iter().flatten().flatten() {
+            let name = entry.file_name();
+            let id = name
+                .to_str()
+                .and_then(|name| name.strip_prefix(NAME)?.strip_suffix(".json"));
+            let Some(id) = id.filter(|id| valid_id(id)) else {
+                continue;
+            };
+            let path = entry.path();
+            if entry
+                .metadata()
+                .map_or(true, |data| data.len() > MAX_PROPOSAL_BYTES as u64)
+            {
+                continue;
+            }
+            let Some(mut waiting) = fs::read(&path)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Waiting<Reference>>(&bytes).ok())
+            else {
+                continue;
+            };
+            let request = &mut waiting.change;
+            let change = match &waiting.became {
+                Became::Declined => continue,
+                Became::Made { change, .. } => change.clone(),
+                Became::Undecided => match answers.find(self, &Fingerprint::of_bytes(id.as_bytes())) {
+                    Some(change) => change,
+                    None => continue,
+                },
+            };
+            let spent = has_words(&request.fields, &request.edit)
+                && self.record(&change).is_some_and(|record| {
+                    let mut states = record.states.iter().flatten();
+                    !record.undoable()
+                        && !record.under_way()
+                        && !states.any(|state| matches!(state, State::Unknown | State::NotDone))
+                });
+            if !spent {
+                continue;
+            }
+            request.fields.clear();
+            request.edit = None;
+            request.preferred_key = None;
+            request.unverified = None;
+            request.question = None;
+            if waiting.became == Became::Undecided {
+                waiting.became = Became::Made { change, seen: false };
+            }
+            if let Ok(mut bytes) = serde_json::to_vec(&waiting) {
+                bytes.push(b'\n');
+                let _ = AtomicFile::new(&path, &bytes).and_then(AtomicFile::replace);
+            }
+        }
+    }
+}
+
 fn request_id(proposal: &ReferenceRequest) -> Result<String, WriteError> {
     let held = serde_json::to_vec(&(
         proposal.created_ms,
@@ -611,8 +700,10 @@ fn request_id(proposal: &ReferenceRequest) -> Result<String, WriteError> {
 fn text(proposal: &ReferenceRequest, made: Option<Fingerprint>) -> Result<Vec<u8>, WriteError> {
     let mut proposal = proposal.clone();
     if proposal.status == ReviewState::Rejected {
-        proposal.fields.clear();
         proposal.source = None;
+    }
+    if proposal.status == ReviewState::Rejected || proposal.status == ReviewState::Undone && made.is_some() {
+        proposal.fields.clear();
         proposal.edit = None;
         proposal.unverified = None;
         proposal.preferred_key = None;
@@ -694,7 +785,7 @@ fn drop_backups(folder: &Path) -> std::io::Result<()> {
         }
         for entry in fs::read_dir(dir.path())? {
             let path = entry?.path();
-            if backup_number(&path).is_some() {
+            if backup_number(&path).is_some() || backup_cut_short(&path) {
                 fs::remove_file(path)?;
             }
         }
@@ -704,8 +795,19 @@ fn drop_backups(folder: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Returns how many it removed.
+/// Returns how many it removed, besides copies that a stop cut short.
 fn prune_backups(newest: &Path) -> usize {
+    for entry in newest
+        .parent()
+        .and_then(|dir| fs::read_dir(dir).ok())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        if backup_cut_short(&entry.path()) && fs::remove_file(entry.path()).is_err() {
+            ibis_os::sync::log(format_args!("Ibis could not remove an unfinished library backup"));
+        }
+    }
     let Some(Ok(backups)) = newest.parent().map(backups) else {
         ibis_os::sync::log(format_args!("Ibis could not list old library backups"));
         return 0;
@@ -734,6 +836,17 @@ fn private_folder(dir: &Path) -> std::io::Result<()> {
 
 fn backup_number(path: &Path) -> Option<u64> {
     path.file_name()?.to_str()?.rsplit_once(".ibis-backup-")?.1.parse().ok()
+}
+
+/// A stop left this under a save's own name. Only while holding the writer's lock,
+/// or it could be one that is being written.
+pub(super) fn cut_short(path: &Path) -> bool {
+    let number = path.extension().and_then(|end| end.to_str()?.strip_prefix("tmp-"));
+    number.is_some_and(|number| number.parse::<u16>().is_ok())
+}
+
+fn backup_cut_short(path: &Path) -> bool {
+    cut_short(path) && backup_number(&path.with_extension("")).is_some()
 }
 
 fn backups(dir: &Path) -> Result<Vec<(u64, PathBuf)>, WriteError> {

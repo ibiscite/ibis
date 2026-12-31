@@ -106,6 +106,7 @@ public sealed partial class IbisWindow
                     };
                     AutomationProperties.SetAutomationId(box, "LibraryEdit-" + field.Id);
                     panel.Children.Add(box);
+                    OpenForms.Watch(box, this);
                     values.Add(field.Id, box);
                     Mark(panel, box, field.Problem);
                 }
@@ -170,6 +171,7 @@ public sealed partial class IbisWindow
                 var family = new TextBox { Header = SettingsDeclaration.Text("record-family"), Text = (person?.Name as RecordNamePerson)?.Family ?? "" };
                 var given = new TextBox { Header = SettingsDeclaration.Text("record-given"), Text = (person?.Name as RecordNamePerson)?.Given ?? "" };
                 var name = new TextBox { Header = SettingsDeclaration.Text("home-local-name"), Text = (person?.Name as RecordNameOrganization)?.Name ?? "" };
+                foreach (var box in new[] { family, given, name }) OpenForms.Watch(box, this);
                 void ShowName()
                 {
                     family.Visibility = given.Visibility = kind.SelectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;

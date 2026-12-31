@@ -124,15 +124,28 @@ impl Work {
         let offer = newest(&self.settings, Some(&self.engine))
             .filter(|offer| offer.change == *change)
             .ok_or_else(|| self.words.error(stale()))?;
-        let left = self
-            .engine
-            .undo_change(&self.settings, &offer, &self.cancel)
-            .map_err(|error| self.words.problem(error.into()))?;
+        // Such as a list that is open in another program: the same Undo can work next time.
+        let again = |message: String| match self.undoable(change) {
+            Some(undo) => Ok(HomeResult::LibraryChanged {
+                problem: true,
+                message,
+                items: vec![],
+                undo: Some(undo),
+            }),
+            None => Err(message),
+        };
+        let left = match self.engine.undo_change(&self.settings, &offer, &self.cancel) {
+            Ok(left) => left,
+            Err(error) => return again(self.words.problem(error.into())),
+        };
         if left.refused() {
-            return Err(self
-                .words
-                .left(&left.pdfs, &left.claims)
-                .unwrap_or_else(|| self.words.error(stale())));
+            let message = self.words.left(&left.pdfs, &left.claims);
+            let message = message.unwrap_or_else(|| self.words.error(stale()));
+            return if left.claims.iter().any(|claim| claim.is == Became::CantTell) {
+                again(message)
+            } else {
+                Err(message)
+            };
         }
         let mut items = Vec::new();
         let complete = left.claims.iter().all(|claim| claim.is == Became::TakenBack);

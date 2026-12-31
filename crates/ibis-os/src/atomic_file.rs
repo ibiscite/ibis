@@ -23,10 +23,17 @@ impl AtomicFile {
 
     /// Under the writer's lock, record which numbered file is being filled.
     /// It cannot take the trade name yet: a short write isn't another save.
+    ///
+    /// A new file is the person's own, so it gets an ordinary save's permissions.
     pub fn editing(path: &Path, bytes: &[u8], aside: &Path) -> io::Result<Self> {
-        permissions(path)?;
+        let ordinary = match permissions(path)? {
+            Some(_) => None,
+            None => Some(probe(path, false)?),
+        };
         let (temporary, file) = create_numbered(path, ".tmp")?;
-        Self::write(path, bytes, temporary, file, Some(aside))
+        let mut staged = Self::write(path, bytes, temporary, file, Some(aside))?;
+        staged.ordinary = ordinary;
+        Ok(staged)
     }
 
     fn write(path: &Path, bytes: &[u8], temporary: PathBuf, file: File, aside: Option<&Path>) -> io::Result<Self> {
@@ -293,7 +300,12 @@ impl StoredFile {
             result => result?,
         }
         stage.placed = true;
-        end_trade(aside, &path, seen, ours, Some(stage), or_one_by_one(trade))
+        end_trade(aside, &path, seen, ours, Some(stage), or_one_by_one(trade), let_go)
+    }
+
+    /// The name it is for.
+    pub fn target(&self) -> &Path {
+        &self.0.path
     }
 
     /// Where the file can be identified before it takes its final name.
@@ -385,6 +397,9 @@ impl StoredFile {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Replaced {
     Yes,
+    /// The new text has the name. The old file is still under `aside`: the system
+    /// didn't say in time whether a program has it open and could save into it.
+    Unsure,
     /// Someone saved the file, and it is as they left it.
     No,
     /// Two saves came at once. One has the name, and the other this one.
@@ -475,7 +490,7 @@ pub fn settle_aside(
         fs::remove_file(aside)?;
         return Ok(Replaced::No);
     }
-    end_trade(aside, path, seen, ours, None, or_one_by_one(trade))
+    end_trade(aside, path, seen, ours, None, or_one_by_one(trade), let_go)
 }
 
 /// Whether another program can still write to a file.
@@ -483,17 +498,23 @@ pub fn settle_aside(
 pub enum InUse {
     No,
     Yes,
-    /// The system didn't answer in time. That counts as a yes.
+    /// The system didn't answer in time.
     Unknown,
 }
 
-/// How long to wait for the system's answer.
-#[cfg(any(target_os = "macos", test))]
-const ANSWER: Duration = Duration::from_secs(1);
+/// How long a save waits for the system's answer. Without one it still goes
+/// ahead, so nobody has to wait long.
+#[cfg(all(target_os = "macos", not(test)))]
+const ANSWER: Duration = Duration::from_millis(300);
+/// The tests here ask what the answer leads to, on a Mac that is busy too.
+#[cfg(test)]
+const ANSWER: Duration = Duration::from_secs(60);
 
-/// macOS looks through every open file of every program, and one on a network
-/// drive that is slow holds it up for a minute. Nobody waits that long, and
-/// while one question hangs the next gets no thread of its own.
+/// macOS looks through every open file of every program: a second and more with
+/// many programs open, and a minute while one of them waits for a slow network
+/// drive. It has no question about one file alone (a lease is refused to all but
+/// Apple's programs). Nobody waits that long, and while one question hangs the
+/// next gets no thread of its own.
 #[cfg(any(target_os = "macos", test))]
 fn in_time(limit: Duration, ask: impl FnOnce() -> bool + Send + 'static) -> InUse {
     use std::sync::{Mutex, PoisonError, mpsc};
@@ -537,24 +558,98 @@ fn in_time(limit: Duration, ask: impl FnOnce() -> bool + Send + 'static) -> InUs
     }
 }
 
+/// Whether another program holds the file at `path`, so that `error` ends once
+/// it lets go. Windows answers a rename over such a file with "access denied",
+/// as for a file one may not write, so the file itself is asked.
+pub fn held_elsewhere(path: &Path, error: &io::Error) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
+        use windows_sys::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_READ};
+        let says = |error: &io::Error| {
+            let code = error.raw_os_error().map(i32::cast_unsigned);
+            matches!(code, Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION))
+        };
+        let mut open = File::options();
+        // Everything is shared, so only another program's own limits can refuse.
+        open.access_mode(DELETE | FILE_GENERIC_READ).share_mode(7);
+        says(error) || open.open(path).is_err_and(|error| says(&error))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (path, error);
+        false
+    }
+}
+
 /// Once the old file has lost its public name, an earlier writer may
 /// still hold it open. Never unlink its last name under that writer.
 pub fn open_elsewhere(path: &Path) -> InUse {
     #[cfg(target_os = "macos")]
     {
         let path = path.to_owned();
-        in_time(ANSWER, move || idle_now(&path))
+        in_time(ANSWER, move || idle(&path))
     }
     // Linux and Windows are asked about this one file only.
     #[cfg(not(target_os = "macos"))]
-    if idle_now(path) { InUse::No } else { InUse::Yes }
+    if idle(path) { InUse::No } else { InUse::Yes }
 }
 
+/// macOS counts a reader as a possible writer too, so a brief read gets time to end.
+fn let_go(path: &Path) -> InUse {
+    let until = Instant::now() + Duration::from_millis(300);
+    loop {
+        let answer = open_elsewhere(path);
+        if !cfg!(target_os = "macos") || answer != InUse::Yes || Instant::now() >= until {
+            return answer;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// `ibis` started with this and a path answers for that file, and ends.
+pub const ASK_ARGUMENT: &str = "__file_idle";
+
+/// Set by `ibis` itself, the only program that knows [`ASK_ARGUMENT`].
+#[cfg(target_os = "macos")]
+static ASKS_IN_CHILD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From now on another process asks macOS about open files. A process can't end,
+/// not even when killed, while macOS holds its question back for a slow drive.
+#[cfg(target_os = "macos")]
+pub fn ask_in_child() {
+    ASKS_IN_CHILD.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The exit codes of the child: no other program ends with them by accident.
+pub const IDLE: u8 = 86;
+const OPEN: u8 = 87;
+
+/// What `ibis` with [`ASK_ARGUMENT`] ends with.
+pub fn answer_idle(path: &Path) -> u8 {
+    if idle_here(path) { IDLE } else { OPEN }
+}
+
+/// Whether nobody can still write to the file, however long the answer takes.
 pub fn idle(path: &Path) -> bool {
-    open_elsewhere(path) == InUse::No
+    #[cfg(target_os = "macos")]
+    if ASKS_IN_CHILD.load(std::sync::atomic::Ordering::Relaxed)
+        && let Ok(ibis) = std::env::current_exe()
+    {
+        use std::process::{Command, Stdio};
+        let mut child = Command::new(ibis);
+        child.arg(ASK_ARGUMENT).arg(path);
+        child.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        let code = child.status().ok().and_then(|status| status.code());
+        if code == Some(IDLE.into()) || code == Some(OPEN.into()) {
+            return code == Some(IDLE.into());
+        }
+    }
+    idle_here(path)
 }
 
-fn idle_now(path: &Path) -> bool {
+fn idle_here(path: &Path) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
@@ -647,14 +742,20 @@ fn end_trade(
     ours: impl Fn(&Path) -> bool,
     stage: Option<&Temporary>,
     trade: impl Fn(&Path, &Path) -> io::Result<()>,
+    ask: impl FnOnce(&Path) -> InUse,
 ) -> io::Result<Replaced> {
     let installed = ours(path);
-    let old = idle(out) && seen(out);
+    let open = ask(out);
+    let old = open != InUse::Yes && seen(out);
     let named = |name: &Path| stage.is_none_or(|stage| stage.named(name));
     // After a stop, another text at `path` is a save made since, and stays.
     let replaced = if old && (stage.is_none() || installed && named(path)) {
-        fs::remove_file(out)?;
-        Replaced::Yes
+        if open == InUse::Unknown {
+            Replaced::Unsure
+        } else {
+            fs::remove_file(out)?;
+            Replaced::Yes
+        }
     } else {
         // Even the staged name can have changed just before the trade.
         let back = stage.is_some() || installed;
@@ -673,7 +774,7 @@ fn end_trade(
 }
 
 /// Give a save of `path` that lost its name another one beside it.
-fn keep_beside(save: &Path, path: &Path) -> io::Result<PathBuf> {
+pub fn keep_beside(save: &Path, path: &Path) -> io::Result<PathBuf> {
     let stem = path.file_stem().ok_or(io::ErrorKind::InvalidInput)?;
     for number in 1..=1000 {
         let mut name = stem.to_owned();
@@ -2215,6 +2316,28 @@ mod tests {
         }
         assert_eq!(fs::read_to_string(other)?, "one");
         assert_eq!(fs::read_dir(directory.path())?.count(), 2);
+        Ok(())
+    }
+
+    #[test]
+    fn without_an_answer_the_change_stands_and_no_old_file_is_deleted() -> io::Result<()> {
+        let holds = |text: &'static str| move |file: &Path| fs::read(file).is_ok_and(|now| now == text.as_bytes());
+        let directory = tempfile::tempdir()?;
+        let [path, aside] = ["invented.bib", "aside"].map(|name| directory.path().join(name));
+        for (open, old, stays, replaced) in [
+            (InUse::Unknown, "seen", "ours", Replaced::Unsure),
+            (InUse::Unknown, "a late save", "a late save", Replaced::No),
+            (InUse::Yes, "seen", "seen", Replaced::No),
+            (InUse::No, "seen", "ours", Replaced::Yes),
+        ] {
+            fs::write(&aside, old)?;
+            fs::write(&path, "ours")?;
+            let unsure = replaced == Replaced::Unsure;
+            let ended = end_trade(&aside, &path, holds("seen"), holds("ours"), None, trade, |_| open)?;
+            assert_eq!(ended, replaced);
+            assert_eq!(fs::read_to_string(&path)?, stays);
+            assert_eq!(aside.exists(), unsure);
+        }
         Ok(())
     }
 

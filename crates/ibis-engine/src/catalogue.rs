@@ -387,7 +387,7 @@ fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> {
 pub(crate) fn batch(language: Language, batch: &crate::write::Batch) -> Vec<String> {
     let mut words = vec![count_in(language, "claim-intake", batch.added).unwrap_or_default()];
     if batch.without_pdf > 0 {
-        words.push(count_in(language, "intake-no-pdf", batch.without_pdf).unwrap_or_default());
+        words.push(count_in(language, "intake-pdf-not-saved", batch.without_pdf).unwrap_or_default());
     }
     words
 }

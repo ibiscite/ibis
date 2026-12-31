@@ -80,6 +80,14 @@ impl Draft {
         self.last_occurrence + 1
     }
 
+    pub fn new_item(&mut self, row: PickerRow, details: &PickerDetails) -> Item {
+        Item {
+            occurrence: self.next_occurrence(),
+            kept: KeptItem::new(&row, details, false),
+            row: Some(row),
+        }
+    }
+
     pub fn next_occurrence(&mut self) -> u64 {
         self.last_occurrence = self.upcoming();
         self.last_occurrence

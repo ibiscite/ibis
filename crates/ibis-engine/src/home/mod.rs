@@ -42,6 +42,7 @@ use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteProblem, bibtools::BibResult};
 use crate::{Cancellation, Engine, settings};
 use ibis_core::contract::ability::AbilityAnswer;
+use ibis_core::contract::events::Event;
 use ibis_core::contract::home::*;
 use ibis_core::contract::write::Claim;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, ItemRef, Language, Problem};
@@ -100,8 +101,22 @@ impl Session {
         let source = library_source(request.library_file, saved)?;
         let work = Work::local(&settings, Words(request.language), engine);
         let profile = saved.device.zotero_profile.as_deref();
+        let earlier = self.library_files.as_ref().map(live::Sources::again);
         let read = work.engine.open_chosen(source.as_ref(), profile, &work.cancel);
-        self.show(work, source.as_ref(), read.err(), Some(saved))
+        let shown = self.show(work, source.as_ref(), read.err(), Some(saved))?;
+        // A list that can't be read now is read again once it is saved.
+        let chosen = match &source {
+            Some(settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
+            _ => None,
+        };
+        let read = self
+            .browse
+            .libraries
+            .values()
+            .filter_map(|library| library.file.clone());
+        let files: std::collections::BTreeSet<_> = read.chain(chosen).collect();
+        self.library_files = Some(live::Sources::new(files).since(&earlier.unwrap_or_default()));
+        Ok(shown)
     }
 
     /// The overview of a library that is open in `engine`, or still `reading`.
@@ -123,6 +138,7 @@ impl Session {
             overview.references = None;
         }
         self.browse.reading = reading;
+        self.library_files = None;
         Ok(overview)
     }
 
@@ -174,6 +190,11 @@ pub(crate) struct Session {
     here: Option<(Option<String>, Fingerprint)>,
     state: Arc<Mutex<State>>,
     watch: live::Watch,
+    library_watch: live::Watch,
+    /// The files behind the Library page.
+    library_files: Option<live::Sources>,
+    /// The last job whose own writing the page was told of by its result.
+    told: u64,
 }
 
 #[derive(Default)]
@@ -381,9 +402,11 @@ impl Session {
         use HomeWork::*;
         let here = self.arrive(request.library_file.as_ref(), &settings);
         let mut state = self.state.recover_lock();
+        let again = matches!(request.work, RecheckDocument { .. });
         if let RecheckDocument { path } = &request.work {
             let path = path.clone();
-            request.work = if state.memory.online.as_ref() == Some(&path) {
+            let asked = &state.memory.online;
+            request.work = if asked.path == path && !asked.approved.is_empty() {
                 CheckDocument { path }
             } else {
                 CheckDocumentLocal { path }
@@ -425,8 +448,15 @@ impl Session {
         }
         let id = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
         match &request.work {
-            CheckDocument { path } => state.memory.online = Some(path.clone()),
-            CheckDocumentLocal { .. } | OpenDocument { .. } => state.memory.online = None,
+            CheckDocument { path } if state.memory.online.path == *path => {
+                let asked = &mut state.memory.online;
+                if !again {
+                    asked.approved = asked.shown.clone();
+                }
+            }
+            CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. } => {
+                state.memory.online = Default::default();
+            }
             _ => {}
         }
         let words = Words(request.language);
@@ -545,6 +575,7 @@ impl Session {
             offers: offers::revision()?,
             targets: Default::default(),
             checked_path: Default::default(),
+            asked: std::cell::RefCell::new(state.memory.online.clone()),
             sources: Default::default(),
             // Verification and output must read one publication.
             engine: engine.without_file_watches(),
@@ -589,6 +620,7 @@ impl Session {
                 let mut offers = None;
                 let mut selected = None;
                 let mut sources = None;
+                let mut asked = offers::Asked::default();
                 let keep_format = share::keeps_format(&work);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if let Some(doc) = reviewed {
@@ -624,6 +656,7 @@ impl Session {
                             }
                             if let HomeResult::Report { report } = result {
                                 sources = work.sources.take();
+                                asked = work.asked.take();
                                 offers = Some(work.bind(report, library_offer.is_some()));
                             }
                         })
@@ -647,6 +680,7 @@ impl Session {
                     } else if checks_document && offers.is_some() {
                         memory.document = offers;
                         memory.sources = sources;
+                        memory.online = asked;
                     }
                     if let HomeResult::Report { report } = result
                         && let Some(path) = checked_path
@@ -669,14 +703,21 @@ impl Session {
         Ok((*job.state).clone())
     }
 
-    /// The document whose report is out of date, because it or a bibliography
-    /// behind it was saved again. While a job runs this waits: the job may be
-    /// the very check that is needed.
-    pub(crate) fn outdated(&mut self, changes: &Arc<Subscription>) -> Option<String> {
+    /// What is on screen and out of date, because a file behind it was saved
+    /// again. While a job runs this waits: the job may be the very reading
+    /// that is needed.
+    pub(crate) fn outdated(&mut self, changes: &Arc<Subscription>) -> Vec<Event> {
+        let mut out = Vec::new();
         let sources = {
             let state = self.state.recover_lock();
-            if state.last.as_ref().is_some_and(|job| job.state.running) {
-                return None;
+            if let Some(job) = &state.last {
+                if job.state.running {
+                    return out;
+                }
+                if job.writes && self.told != job.state.id {
+                    self.told = job.state.id;
+                    self.library_files = self.library_files.as_ref().map(live::Sources::again);
+                }
             }
             state.memory.sources.clone()
         };
@@ -687,12 +728,22 @@ impl Session {
                 changes.wake();
             }
         };
-        if !self.watch.stirred(sources.as_ref(), wake) {
-            return None;
+        if self.watch.stirred(sources.as_ref(), wake.clone())
+            && let Some(sources) = &mut self.state.recover_lock().memory.sources
+            && sources.saved_again()
+            && let Some(document) = sources.first()
+        {
+            out.push(Event::Document {
+                path: document.to_string_lossy().into_owned(),
+            });
         }
-        let mut state = self.state.recover_lock();
-        let sources = state.memory.sources.as_mut()?;
-        sources.saved_again().then(|| sources.document.clone())
+        if self.library_watch.stirred(self.library_files.as_ref(), wake)
+            && let Some(files) = &mut self.library_files
+            && files.saved_again()
+        {
+            out.push(Event::Library {});
+        }
+        out
     }
 
     pub(crate) fn cancel(&mut self, id: u64, switched: bool) -> Result<HomeJobState, EngineError> {
@@ -714,6 +765,7 @@ impl Session {
         state.memory = Memory::default();
         self.card = Default::default();
         self.page = Default::default();
+        self.library_files = None;
     }
 }
 
@@ -741,6 +793,8 @@ pub(crate) struct Work {
     /// Documents checked lately, the newest first.
     recent: Vec<String>,
     checked_path: std::cell::Cell<Option<String>>,
+    /// What the check of a document may send, and what its report names.
+    pub(crate) asked: std::cell::RefCell<offers::Asked>,
     sources: std::cell::Cell<Option<live::Sources>>,
     revision: u64,
     /// The revision and, by number, the targets of what this work offers.
@@ -775,6 +829,7 @@ impl Work {
             offers: 0,
             targets: Default::default(),
             checked_path: Default::default(),
+            asked: Default::default(),
             sources: Default::default(),
             engine: engine.with_online_settings(settings.to_owned()),
             settings: settings.to_owned(),
@@ -854,6 +909,7 @@ impl Work {
                 .map(|tools| (tools.path.clone(), tools.finish.is_some())),
             pages: self.pages_card,
             own: self.own.get(),
+            library: Some(self.library),
             engine: (!library).then_some(self.engine),
         }
     }
@@ -873,8 +929,13 @@ impl Work {
             None
         };
         let result = self.execute(request, target, opened.clone())?;
-        crate::wire::serialized_size(&(&result, opened), crate::protocol::MAX_RESULT_BYTES - 8192)
-            .map_err(|_| self.words.error(ErrorCode::ResourceLimit.into()))?;
+        let most = crate::protocol::MAX_RESULT_BYTES - 8192;
+        // A prepared share has no form for an app. The card shows what is in it.
+        match &result {
+            HomeResult::Share { share } => crate::wire::serialized_size(&(share, opened), most),
+            other => crate::wire::serialized_size(&(other, opened), most),
+        }
+        .map_err(|_| self.words.error(ErrorCode::ResourceLimit.into()))?;
         Ok(result)
     }
 
@@ -1168,6 +1229,20 @@ impl Words {
 
     pub(crate) fn counted(self, id: &str, counts: &[(&str, usize)]) -> String {
         catalogue::counted_in(self.0, id, &[], counts).unwrap_or_else(|| id.to_owned())
+    }
+
+    /// What leaves and who hears it, in a few words.
+    pub(crate) fn outgoing(self, sent: &crate::online::Outgoing) -> String {
+        [
+            ("home-online-dois", sent.dois.len()),
+            ("home-online-cases", sent.cases.len()),
+            ("home-online-urls", sent.urls.len()),
+        ]
+        .into_iter()
+        .filter(|(_, count)| *count > 0)
+        .map(|(id, count)| self.counted(id, &[("count", count)]))
+        .collect::<Vec<_>>()
+        .join(", ")
     }
 
     pub(crate) fn problem(self, problem: Problem) -> String {

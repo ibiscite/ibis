@@ -1,0 +1,49 @@
+# Every file of code that writes to the disk, in how many places, and what a stop halfway leaves.
+# "tests" names the tests that stop it. "whole" is one file, swapped in whole (ibis_os::atomic_file).
+# "new" is a new copy, and the original stays as it is. "again" is something Ibis can get or make again.
+ibis-cli/src/crash.rs 1 | again: a report of a crash
+ibis-cli/src/demo.rs 4 | new: the invented files of the demo, in a folder of its own
+ibis-cli/src/word/certificate.rs 4 | again: set up makes a damaged certificate anew
+ibis-cli/src/word/gdocs.rs 1 | again: the same command writes the sidebar's files anew
+ibis-cli/src/word/install.rs 2 | again: set up places the add-in's list anew
+ibis-engine/src/abilities/check_library/mod.rs 1 | again: when a library was last checked
+ibis-engine/src/agent_apps.rs 1 | whole: another app's settings, with a copy kept beside them
+ibis-engine/src/grants.rs 1 | whole: the apps Ibis may paste into
+ibis-engine/src/home/references.rs 1 | new: a file for another app
+ibis-engine/src/home/saving.rs 1 | whole: a saved copy of a pack
+ibis-engine/src/home/saving/staged.rs 2 | new: a folder that appears only when it is complete
+ibis-engine/src/home/share.rs 1 | new: a pack in a folder of its own, before it is sent
+ibis-engine/src/libreoffice.rs 2 | again: the add-on, and a citation on its way to Writer
+ibis-engine/src/logbook.rs 5 | tests: every_record_prefix, turning_citation_history_off
+ibis-engine/src/logbook/file.rs 1 | tests: a_change_to_a_bib_file, a_merge_into_a_bib_file_and_its_text, a_backup_put_back
+ibis-engine/src/logbook/requests.rs 6 | tests: a_new_reference_in_the_chosen_file, an_undo_of_a_new_reference
+ibis-engine/src/logbook/store.rs 1 | tests: turning_citation_history_off
+ibis-engine/src/logbook/waiting.rs 1 | whole: a request that waits for the person's answer
+ibis-engine/src/obsidian.rs 3 | tests: the_plugin_set_up_in_an_obsidian_vault
+ibis-engine/src/online/status.rs 1 | again: what a service answered
+ibis-engine/src/picker/draft.rs 1 | whole: what was typed in the picker
+ibis-engine/src/picker/pdf_places.rs 1 | whole: the last page read in each PDF
+ibis-engine/src/preview/evidence.rs 1 | again: a ticket for one opening of the PDF window
+ibis-engine/src/recents.rs 1 | tests: turning_citation_history_off
+ibis-engine/src/service/bibfile.rs 1 | tests: an_export_over_a_kept_bib
+ibis-engine/src/service/document.rs 1 | new: a formatted copy of a document
+ibis-engine/src/service/document/copy.rs 1 | new: a corrected copy of a document
+ibis-engine/src/service/reading/file.rs 1 | new: a copy of a PDF
+ibis-engine/src/service/search_content/cache.rs 2 | again: the text of PDFs
+ibis-engine/src/service/share.rs 3 | new: a pack that appears only when it is complete
+ibis-engine/src/service/shared_bib.rs 1 | again: the fetched copy of a shared list
+ibis-engine/src/service/sources/picker.rs 1 | again: the library as it was last read
+ibis-engine/src/service/zotero_web.rs 1 | again: the copy of a zotero.org library
+ibis-engine/src/settings.rs 5 | tests: an_edit_of_the_settings_file_during_a_save_is_never_replaced, a_backup_put_back
+ibis-engine/src/settings/backup.rs 1 | whole: a backup of the settings
+ibis-engine/src/settings/folder.rs 1 | whole: the settings kept in a synced folder
+ibis-engine/src/updates.rs 6 | again: a download of a new version
+ibis-engine/src/updates/install.rs 5 | again: the installed app, beside the old one until it starts
+ibis-engine/src/write/files.rs 1 | tests: a_new_reference_with_its_pdf
+ibis-native/src/paste/windows/mod.rs 1 | none of a person's: a mark for a check of the test app
+ibis-os/src/atomic_file.rs 5 | the tool the others save with
+ibis-os/src/folder.rs 1 | the tool the others save with
+ibis-os/src/secrets.rs 1 | whole: the keys of a test profile
+ibis-sources/src/identity.rs 1 | again: a number that names this library
+ibis-sources/src/pdf/images.rs 1 | again: pictures of pages
+ibis-sources/src/pdf/index.rs 1 | again: the text of PDFs

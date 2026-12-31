@@ -63,7 +63,7 @@ internal sealed partial class DemoWindow : Window
     private ulong captures;
     private readonly Dictionary<string, HomeCitation[]> citations = [];
     private HomeReport? report;
-    private HomeShare? pack;
+    private HomeCard? pack;
     private PickerScene? scene;
 
     private DemoTab Tab => Words.Tabs.First(tab => tab.Id == selected);
@@ -715,11 +715,14 @@ internal sealed partial class DemoWindow : Window
         }
         else if (made is not null)
         {
-            Head(made.Scope);
-            foreach (string entry in made.Preview)
-                Line("\uE8A5", "AccentTextFillColorPrimaryBrush", entry);
-            if (made.Detail is { } detail)
+            Head(made.Message ?? "");
+            // The last line says what kind of file it is, and how large.
+            if (made.Rows.FirstOrDefault(row => row.Preview is not null) is { Preview: { } preview, Details: [.., var detail] details })
+            {
+                foreach (string entry in details.Skip((int)preview.First).Take((int)preview.Entries))
+                    Line("\uE8A5", "AccentTextFillColorPrimaryBrush", entry);
                 Line("\uE7C3", "TextFillColorSecondaryBrush", detail);
+            }
         }
         if (!citations.ContainsKey(name))
             _ = ReadCitations(name);
@@ -873,14 +876,13 @@ internal sealed partial class DemoWindow : Window
         {
             string path = Path.Combine(folder, name);
             var result = await RunHome(tab.Id == DemoTabId.Check ? new HomeWorkCheckDocumentLocal(path)
-                : new HomeWorkPrepareShare(new HomeShareChoice(ReferenceFiles: true, Way: HomeShareAs.Pack),
-                    new HomePackSourceDocument(path)));
+                : new HomeWorkShareCard(new HomePackSourceDocument(path), Way: HomeShareAs.Pack));
             if (result is null)
                 problem = "requestFailed";
             else if (started == revision)
             {
                 report = (result as HomeResultReport)?.Report ?? report;
-                pack = (result as HomeResultShare)?.Share ?? pack;
+                pack = (result as HomeResultCard)?.Card ?? pack;
             }
         }
         else

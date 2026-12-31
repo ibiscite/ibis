@@ -201,7 +201,7 @@ A page's label, its `@key` and its address agree: the key is the label's main wo
 only the home button's label; all three systems stay visible on Get.
 
 `pages/features.html` is the plain list of what Ibis does today, grouped by
-job (`@find` to `@mac`), then what comes next and what Ibis leaves to other
+job (`@find` to `@system`), then what comes next and what Ibis leaves to other
 tools. Each claim matches the docs it links to; when a feature ships or
 changes, update its row in the same PR. Home links its integration rows to
 these anchors.

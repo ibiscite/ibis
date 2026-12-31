@@ -339,7 +339,7 @@ class WordApp:
         """The end of the last paragraph before the bibliography and its heading."""
         self.front()
         self.ask("""$last = $null
-            foreach ($p in $d.Paragraphs) { if ($p.Range.Text -ceq "References`r") { break }; if ($p.Range.Text.Trim()) { $last = $p.Range } }
+            foreach ($p in $d.Paragraphs) { if ("References`r", "Bibliography`r", "Works Cited`r" -ccontains $p.Range.Text) { break }; if ($p.Range.Text.Trim()) { $last = $p.Range } }
             Go ($d.Range($last.End - 1, $last.End - 1))""")
 
     def after(self, words):
@@ -351,9 +351,9 @@ class WordApp:
         assert found == 1, f"{words!r} is there {found} times"
 
     def leave_note(self):
-        """A click behind a note's number, where Word left the cursor in the note."""
-        self.ask("""if ($word.Selection.StoryType -eq 2) { foreach ($n in $d.Footnotes) {
-            if ($n.Range.Start -le $word.Selection.Start -and $n.Range.End -ge $word.Selection.Start) { Go ($d.Range($n.Reference.End, $n.Reference.End)); break } } }""")
+        """The next letter belongs in the text, behind the number of the new note."""
+        story = self.ask("$word.Selection.StoryType")
+        assert story == 1, "the cursor stayed in the new note"
 
     def undo(self):
         self.front()

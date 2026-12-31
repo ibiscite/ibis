@@ -3,13 +3,16 @@ use crate::request::BibRequest;
 use crate::write::bibtools::BibResult;
 use ibis_core::contract::events::Event;
 use std::fs;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 pub(crate) const LIBRARY: &str = "@book{lantern2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}, publisher={Fictional Press}, doi={not-a-doi}}\n";
 
 pub(crate) struct Fixture {
-    http: Option<Arc<crate::online::http::Http>>,
+    pub(crate) http: Option<Arc<crate::online::http::Http>>,
+    /// The port of an invented Zotero.
+    pub(crate) zotero: Option<u16>,
     pub(crate) reader: Option<PathBuf>,
     _folder: tempfile::TempDir,
     pub(crate) settings: PathBuf,
@@ -37,6 +40,7 @@ impl Fixture {
             changes: Arc::new(changes),
             ready,
             http: None,
+            zotero: None,
             reader: None,
             _folder: folder,
             settings,
@@ -90,7 +94,12 @@ impl Fixture {
                     work,
                 },
                 || {
-                    let mut engine = Self::engine()?;
+                    let mut engine = match self.zotero {
+                        Some(port) => Engine::with_zotero_port(port)?
+                            .without_file_watches()
+                            .with_documents_in_process(),
+                        None => Self::engine()?,
+                    };
                     engine.online_test_http = self.http.clone();
                     if let Some(path) = &self.reader {
                         engine = engine.with_pdf_reader(ibis_sources::pdf::PdfReader::new(path.clone()));
@@ -549,37 +558,112 @@ fn source_comments_open_locally_with_no_script_launch_or_edit() {
     }
 }
 
-/// Adding a reference and undoing that check the document again, and must not
-/// send its links and cases when the person had only opened it.
+/// Check Document sends only what the report on screen named. A check that
+/// follows by itself, such as after adding a reference or saving the file,
+/// sends that again and names what is new instead of sending it.
 #[test]
-fn checking_again_goes_online_only_after_a_check_that_did() {
+fn a_document_check_sends_only_what_its_report_named() {
+    let server = crate::online::tests::Server::new();
     let mut fixture = Fixture::new();
-    fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
-    let path = fixture.path("invented.qmd");
-    fs::write(&path, "Read [@lantern2026].\n").unwrap();
-    let other = fixture.path("other.qmd");
-    fs::write(&other, "Read [@lantern2026].\n").unwrap();
-    let mut offline = |work: HomeWork| {
-        let local = Words(Language::default()).get("home-local-first");
-        fixture.report(work).note.is_some_and(|note| note.contains(&local))
+    fixture.http = Some(Arc::new(server.http()));
+    let on = r#"{"online_actions":true,"online_services":["crossref","websites"]}"#;
+    fs::write(&fixture.settings, on).unwrap();
+    let path = fixture.path("invented.md");
+    let other = fixture.path("other.md");
+    let write = |path: &String, more: &str| {
+        let alive = server.url("alive");
+        fs::write(path, format!("Read 10.5555/lanterns and {alive}.\n{more}\n")).unwrap();
     };
+    write(&path, "");
+    write(&other, "");
+    let sent = || {
+        let mut sent: Vec<_> = std::mem::take(&mut *server.requests.lock().unwrap())
+            .into_iter()
+            .map(|request| request.line)
+            .collect();
+        sent.sort();
+        sent.dedup();
+        sent.len()
+    };
+    let plain = |report: &HomeReport| {
+        report
+            .note
+            .clone()
+            .unwrap_or_default()
+            .replace(['\u{2068}', '\u{2069}'], "")
+    };
+    let check = |path: &String| HomeWork::CheckDocument { path: path.clone() };
     let again = |path: &String| HomeWork::RecheckDocument { path: path.clone() };
-    assert!(offline(again(&path)));
-    assert!(offline(HomeWork::OpenDocument { path: path.clone() }));
-    assert!(offline(again(&path)));
-    assert!(!offline(HomeWork::CheckDocument { path: path.clone() }));
-    assert!(!offline(again(&path)) && !offline(again(&path)));
-    assert!(offline(again(&other)));
-    assert!(offline(HomeWork::OpenDocument { path: path.clone() }));
-    assert!(offline(again(&path)));
+
+    // Even Check Document sends nothing that wasn't on screen, and says what it would send.
+    let shown = fixture.report(check(&path));
+    assert!(
+        plain(&shown).contains("sends 1 DOI to Crossref, a request to 1 web address."),
+        "{}",
+        plain(&shown)
+    );
+    let list = shown
+        .actions
+        .iter()
+        .find(|action| action.label_id == "home-online-list");
+    let HomeTarget::Run { offer, .. } = list.unwrap().target else {
+        panic!("not an offer")
+    };
+    let list = fixture.report(HomeWork::Offered { offer });
+    let named = plain(&list);
+    assert!(
+        named.contains("10.5555/lanterns") && named.contains(&server.url("alive")),
+        "{named}"
+    );
+    fixture.report(again(&path));
+    assert_eq!(sent(), 0);
+
+    let checked = fixture.report(check(&path));
+    assert!(!plain(&checked).contains("sends"));
+    assert!(sent() >= 2);
+    fixture.report(again(&path));
+    assert!(sent() >= 2);
+
+    // A link added since is named, and leaves only when Check Document is chosen again.
+    write(&path, &format!("Also {}", server.url("private-words")));
+    let more = fixture.report(again(&path));
+    assert!(plain(&more).contains("a request to 1 web address"), "{}", plain(&more));
+    let private = |server: &crate::online::tests::Server| {
+        let requests = server.requests.lock().unwrap();
+        requests.iter().any(|request| request.line.contains("private-words"))
+    };
+    assert!(!private(&server));
+    // The list says all that the next press sends, not only what is new.
+    let list = more.actions.iter().find(|action| action.label_id == "home-online-list");
+    let HomeTarget::Run { offer, .. } = list.unwrap().target else {
+        panic!("not an offer")
+    };
+    let named = plain(&fixture.report(HomeWork::Offered { offer }));
+    assert!(
+        named.contains("10.5555/lanterns") && named.contains("private-words"),
+        "{named}"
+    );
+    fixture.report(check(&path));
+    assert!(private(&server));
+    sent();
+
+    // Another document, or opening this one again, starts from nothing.
+    fixture.report(again(&other));
+    fixture.report(HomeWork::OpenDocument { path: path.clone() });
+    fixture.report(again(&path));
+    assert_eq!(sent(), 0);
 }
 
 #[test]
 fn opening_checks_offline_even_when_online_actions_are_enabled() {
     let mut fixture = Fixture::new();
-    fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
+    fs::write(
+        &fixture.settings,
+        r#"{"online_actions":true,"online_services":["crossref"]}"#,
+    )
+    .unwrap();
     let path = fixture.path("invented.qmd");
-    fs::write(&path, "Read [@lantern2026].\n").unwrap();
+    fs::write(&path, "Read [@lantern2026] and 10.5555/lanterns.\n").unwrap();
 
     let opened = fixture.run(HomeWork::OpenDocument { path: path.clone() });
     let document = opened.opened_document.unwrap();
@@ -600,12 +684,7 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
     let Some(HomeResult::Report { report }) = opened.result else {
         panic!("{}", opened.status)
     };
-    assert!(
-        report
-            .note
-            .unwrap()
-            .contains(&Words(Language::default()).get("home-local-first"))
-    );
+    assert!(report.note.unwrap().contains("Checked offline. "));
     assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
 }
 
@@ -2434,6 +2513,9 @@ fn a_document_report_places_a_paper_that_cites_a_work_withdrawn_before_it() {
     ] {
         fs::write(&path, format!("Invented.\n\nSee [@vale2020]{others}.\n")).unwrap();
         let work = Work::local(&fixture.settings, Words(Language::English), engine.clone());
+        work.check(work.standing(&path).unwrap(), false).unwrap();
+        let named = work.asked.borrow().shown.clone();
+        work.asked.borrow_mut().approved = named;
         let HomeResult::Report { report } = work.check(work.standing(&path).unwrap(), true).unwrap() else {
             panic!("expected a report")
         };
@@ -4735,8 +4817,8 @@ fn a_checked_document_asks_for_another_look_once_per_save() {
     let seen = |fixture: &mut Fixture| {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
-            if let Some(path) = fixture.jobs.outdated(&changes) {
-                return Some(path);
+            if let Some(event) = fixture.jobs.outdated(&changes).pop() {
+                return Some(event);
             }
             if Instant::now() > deadline {
                 return None;
@@ -4746,19 +4828,45 @@ fn a_checked_document_asks_for_another_look_once_per_save() {
     };
     let report = fixture.report(HomeWork::CheckDocument { path: path.clone() });
     assert_eq!(report.findings.len(), 1);
-    assert_eq!(fixture.jobs.outdated(&changes), None);
+    assert!(fixture.jobs.outdated(&changes).is_empty());
 
-    fs::write(&bib, entry("lamps") + &entry("harbour")).unwrap();
-    assert_eq!(seen(&mut fixture).as_ref(), Some(&path));
-    assert_eq!(fixture.jobs.outdated(&changes), None);
+    // A program that writes the list piece by piece: the look waits for the last one.
+    fs::write(&bib, "").unwrap();
+    let (list, done) = (bib.clone(), std::sync::Arc::new(AtomicBool::new(false)));
+    let (pieces, written) = ([entry("lamps"), entry("dunes"), entry("harbour")], done.clone());
+    let writer = std::thread::spawn(move || {
+        for piece in pieces {
+            std::thread::sleep(Duration::from_millis(100));
+            let mut list = fs::OpenOptions::new().append(true).open(&list).unwrap();
+            std::io::Write::write_all(&mut list, piece.as_bytes()).unwrap();
+        }
+        written.store(true, Ordering::SeqCst);
+    });
+    assert!(matches!(seen(&mut fixture), Some(Event::Document { path: saved }) if saved == path));
+    assert!(
+        done.load(Ordering::SeqCst),
+        "asked while the list was still being written"
+    );
+    writer.join().unwrap();
+    assert!(fixture.jobs.outdated(&changes).is_empty());
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
     assert!(report.findings.is_empty(), "{}", report.message);
 
     fs::write(&path, "---\nbibliography: own.bib\n---\n\nSee [@lamps; @absent].\n").unwrap();
-    assert_eq!(seen(&mut fixture).as_ref(), Some(&path));
+    assert!(matches!(seen(&mut fixture), Some(Event::Document { path: saved }) if saved == path));
+    // The Library page asks too, once its own file is written by something else.
+    let saved = fixture.library.clone();
+    fs::write(&saved, entry("lamps")).unwrap();
     fixture.jobs.clear();
+    fixture.overview();
+    assert!(fixture.jobs.outdated(&changes).is_empty());
+    fs::write(&saved, entry("harbour") + &entry("dunes")).unwrap();
+    assert!(matches!(seen(&mut fixture), Some(Event::Library {})));
+    assert!(fixture.jobs.outdated(&changes).is_empty());
+    fixture.jobs.clear();
+    fs::write(&saved, entry("closed")).unwrap();
     fs::write(&path, "Closed.\n").unwrap();
-    assert_eq!(fixture.jobs.outdated(&changes), None);
+    assert!(fixture.jobs.outdated(&changes).is_empty());
 }
 
 #[test]

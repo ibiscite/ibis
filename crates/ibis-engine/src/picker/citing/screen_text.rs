@@ -67,13 +67,7 @@ impl Session {
             Fix::Restart(_) if self.person.field.is_empty() && self.person.draft.is_empty() && !self.unsaved => {
                 out.push(Out::Task(PickerTask::Restart {}));
             }
-            Fix::Restart(_) => {
-                self.notice = Some(crate::catalogue::say(
-                    self.language,
-                    "picker-native-screen-recording-restart",
-                    &[],
-                ))
-            }
+            Fix::Restart(_) => self.notice = Some(self.say("picker-native-screen-recording-restart")),
         }
     }
 

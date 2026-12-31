@@ -433,6 +433,7 @@ pub const fn label_id(id: PickerActionId) -> &'static str {
 
 pub fn available(id: PickerActionId, system: System) -> bool {
     COMMANDS.contains(&id)
+        && command(id).installed()
         && !(matches!(
             id,
             PickerActionId::DeadLinkCheck | PickerActionId::ArchiveLink | PickerActionId::SaveArchiveLink

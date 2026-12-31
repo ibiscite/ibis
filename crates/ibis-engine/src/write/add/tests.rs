@@ -35,6 +35,9 @@ fn zotero(refused: &'static str) -> (Items, Destination) {
         if line.contains("itemTypeFields") {
             return (200, version, json!([{"field":"title"}]));
         }
+        if line.contains("/items/top?") {
+            return (200, version, json!([]));
+        }
         if line.starts_with("POST") && line.ends_with("/collections") {
             version += 1;
             return (200, version, json!({"successful":{"0":{"key":"ABCD2345"}}}));
@@ -134,6 +137,44 @@ fn zotero_keeps_what_it_took_before_a_refusal_and_undo_takes_back_only_that() {
     engine.undo_named(&settings, batch.undo.as_ref(), &cancel).unwrap_err();
     assert_eq!(there(&items), ["Invented Atlas"]);
     assert!(undo::offer(&Proposals::beside(&settings), &batch.undo.unwrap()).is_none());
+}
+
+/// The question alone tells zotero.org nothing of the work it is about.
+#[test]
+fn zotero_org_hears_of_a_work_only_after_the_yes() {
+    let dir = crate::test_support::scratch().unwrap();
+    let settings = dir.path().join("settings.json");
+    let (items, mut destination) = zotero("");
+    let Destination::Zotero { route, .. } = &mut destination else {
+        unreachable!()
+    };
+    *route = zotero::Route::Web { account: 475 };
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let lines = seen.clone();
+    MEANWHILE.set(Some(Box::new(move |line| lines.lock().unwrap().push(line.to_owned()))));
+    let engine = Engine::new().unwrap();
+    let fields = json!({"type":"book","title":"Invented Atlas","DOI":"10.5555/atlas"});
+    let ask = |shown: Option<Fingerprint>| {
+        let request = ReferenceRequest::by_person(destination.clone(), fields.as_object().unwrap().clone());
+        let review = Review::Confirm {
+            shown,
+            create: false,
+            also: None,
+        };
+        engine
+            .add(&settings, request, review, None, &Cancellation::default())
+            .unwrap()
+    };
+    let AddOutcome::Preview(preview) = ask(None) else {
+        panic!("a question first")
+    };
+    let asked = |what: &str| seen.lock().unwrap().iter().any(|line| line.contains(what));
+    assert!(!asked("atlas") && !asked("POST"), "{:?}", seen.lock().unwrap());
+    assert!(there(&items).is_empty());
+    let done = ask(Some(preview.changes.confirm));
+    assert!(matches!(done, AddOutcome::Added { .. }));
+    assert!(asked("q=10.5555%2Fatlas"));
+    assert_eq!(there(&items), ["Invented Atlas"]);
 }
 
 #[test]

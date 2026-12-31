@@ -162,12 +162,23 @@ try
     var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);
     string manuscript = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(manuscript, "[@lantern]");
-    var packWork = new HomeWorkPrepareShare(new HomeShareChoice(Way: HomeShareAs.Pack), new HomePackSourceDocument(manuscript));
+    var packWork = new HomeWorkShareCard(new HomePackSourceDocument(manuscript), Way: HomeShareAs.Pack);
     var reviewPack = await engine.RunHomeAsync(packWork, null, token, libraryFile: file);
-    if (reviewPack.Result is not HomeResultShare { Share.Handoff: { Files: [var file0] } pack } || !File.Exists(file0.Path))
-        throw new Exception($"Missing staged pack: {reviewPack.Status}");
-    if (pack.Sends.Any(offer => offer.Confirmation != null || offer.Review.Length == 0))
-        throw new Exception("A pack could be sent without an account.");
+    if (reviewPack.Result is not HomeResultCard { Card: var pack })
+        throw new Exception($"Missing share card: {reviewPack.Status}");
+    int destinations = pack.Rows.Single(row => row.Id == "destination").Choice!.Options.Length;
+    for (int place = 0; place < destinations; place++)
+    {
+        var pick = new HomeWorkCard(new CardActChoose(Option: (ulong)place, Row: "destination"), pack.Revision, []);
+        if ((await engine.RunHomeAsync(pick, null, token, libraryFile: file)).Result is not HomeResultCard { Card: var next })
+            throw new Exception("A destination could not be chosen.");
+        pack = next;
+        if (pack.Rows.Single(row => row.Id == "destination").Details is not [{ Length: > 0 }] || pack.Buttons.Any(button => button.Lost != null))
+            throw new Exception("A pack could be sent without an account.");
+    }
+    if ((await engine.RunHomeAsync(new HomeWorkCard(new CardActPress(CardRole.Main), pack.Revision, []), null, token, libraryFile: file)).Result
+            is not HomeResultDelivery { Payload: { Files: [var file0], Sends: [] } } || !File.Exists(file0.Path))
+        throw new Exception("Missing staged pack.");
     var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), null, token, libraryFile: file);
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))

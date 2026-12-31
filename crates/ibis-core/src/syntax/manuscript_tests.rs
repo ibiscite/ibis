@@ -114,6 +114,28 @@ Inline `@code` and <!-- @hidden\nstill --> text, mail me@example.org.\n";
 }
 
 #[test]
+fn a_reference_the_text_holds_itself_is_known_and_skipped_text_cites_nothing() {
+    let read = |kind, text: &str| {
+        let read = scan(kind, text, &|| false);
+        let cited = read.citations.iter().flat_map(|c| &c.cites).map(|c| c.key.clone());
+        (cited.collect::<Vec<_>>(), read.own_keys)
+    };
+    let front = "---\nreferences:\n- type: book\n  id: own2020\n- id: 'two'\nbibliography: a.bib\n---\n\n[@own2020]\n";
+    let (cited, own) = read(TextKind::Markdown, front);
+    assert_eq!(
+        (cited, own),
+        (vec!["own2020".into()], vec!["own2020".into(), "two".into()])
+    );
+    let (cited, own) = read(
+        TextKind::Latex,
+        "\\iffalse \\cite{a} \\ifx x\\cite{b}\\fi \\cite{c} % \\fi\n\\else \\cite{d}\\fi \\cite{e}\n\
+         \\iffalse\\cite{f}\\fi\\cite{g}\\bibitem[E 2000]{e} \\bibitem{g} \\iffalse \\cite{h}",
+    );
+    assert_eq!(cited, ["d", "e", "g", "h"]);
+    assert_eq!(own, ["e", "g"]);
+}
+
+#[test]
 fn front_matter_that_is_printed_is_read_and_nocite_may_name_everything() {
     let text = "---\ntitle: \"After @fen2023\"\nauthor: \"@handle\"\nabstract: |\n  Lanterns [@reed2021].\n\n  Ships.\n\
 nocite: '@berg2020, @nokey9'\nbibliography: refs.bib\n---\nAs @vale2020 shows.\n";

@@ -160,13 +160,24 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             ));
         }
     }
-    let bib = chosen(args, "bib")?;
+    // A person without a library starts with this command, so it may make the file.
+    let create = args.get_one::<PathBuf>("bib").is_some_and(|path| {
+        path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+            && path
+                .symlink_metadata()
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            && std::path::absolute(path).is_ok_and(|path| path.parent().is_some_and(Path::is_dir))
+    });
+    let bib = match create {
+        true => destination(args, "bib")?,
+        false => chosen(args, "bib")?,
+    };
     let destination = bib.as_ref().map_or_else(
         || json!({"kind":"zotero", "library":args.get_one::<String>("library")}),
         |path| json!({"kind":"bibtex", "path":path}),
     );
     let mut params = json!({"record":record, "destination":destination,
-    "pdf":chosen(args, "pdf")?, "confirm":args.get_one::<String>("confirm")});
+    "pdf":chosen(args, "pdf")?, "confirm":args.get_one::<String>("confirm"), "create":create});
     let add = |params: &Value| {
         dispatch(engine, method, params, cancel).map_err(|error| {
             use ibis_engine::write::WriteProblem;
@@ -183,27 +194,40 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     };
     let mut result = add(&params)?;
     let json = matches.get_flag("json");
-    if let Response::Engine(Reply::Added(ibis_engine::online::Added::Preview { preview })) = &result.data {
-        let asked = !json && !args.get_flag("yes") && mode.stdin_terminal() && mode.stderr_terminal();
-        let yes = args.get_flag("yes")
-            || asked && {
-                // Beside the question, so it is seen when the answer goes to a file.
-                eprintln!("{}", terminal_display(&preview.contents));
-                if let Some(pdf) = &preview.attachment {
-                    eprintln!("PDF: {}", human::field(pdf));
-                }
-                if let Some(line) = &preview.sends {
-                    eprintln!("{line}");
-                }
-                let name = human::field(&preview.changes.file);
-                agreed(input, &cli("cli-bib-ask", &[("name", &name)]))
-            };
-        if yes {
-            params["confirm"] = json!(preview.changes.confirm);
-            result = add(&params)?;
-        } else if asked {
-            result.text = Some(cli("cli-bib-not-written", &[]));
+    let said_yes = args.get_flag("yes");
+    let asks = !json && !said_yes && mode.stdin_terminal() && mode.stderr_terminal();
+    let mut tries = 0;
+    // Another program can save the file after the preview, and then there is a new one: show that too.
+    while let Response::Engine(Reply::Added(ibis_engine::online::Added::Preview { preview })) = &result.data
+        && (said_yes || asks)
+    {
+        if tries == 20 {
+            return Err(EngineError::from(ibis_engine::write::WriteError::from(
+                ibis_engine::write::WriteProblem::Changed,
+            ))
+            .into());
         }
+        tries += 1;
+        if asks {
+            // Beside the question, so it is seen when the answer goes to a file.
+            eprintln!("{}", terminal_display(&preview.contents));
+            if let Some(pdf) = &preview.attachment {
+                eprintln!("PDF: {}", human::field(pdf));
+            }
+            for line in [&preview.creates, &preview.sends].into_iter().flatten() {
+                eprintln!("{line}");
+            }
+            let name = human::field(&preview.changes.file);
+            if !agreed(input, &cli("cli-bib-ask", &[("name", &name)])) {
+                result.text = Some(cli("cli-bib-not-written", &[]));
+                break;
+            }
+        }
+        if bib.is_none() && preview.attachment.is_some() && mode.stderr_terminal() {
+            eprintln!("{}", cli("cli-add-sending-pdf", &[]));
+        }
+        params["confirm"] = json!(preview.changes.confirm);
+        result = add(&params)?;
     }
     if let (
         Some(text),
@@ -224,8 +248,7 @@ pub(super) fn declare_undo_lookup(_: Method, subcommand: Command) -> Command {
         .arg(
             Arg::new("addition")
                 .value_name("ADDITION")
-                .required(true)
-                .help("The change to undo, as Ibis printed it"),
+                .help("The change to undo, as Ibis printed it. Without it, Ibis shows the last change and asks"),
         )
         .arg(
             Arg::new("yes")
@@ -240,7 +263,7 @@ pub(super) fn agreed(input: &mut impl BufRead, question: &str) -> bool {
     eprint!("{question} ");
     let _ = std::io::Write::flush(&mut std::io::stderr());
     let mut answer = String::new();
-    input.read_line(&mut answer).is_ok() && matches!(answer.trim(), "y" | "Y" | "yes")
+    input.read_line(&mut answer).is_ok() && matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes")
 }
 
 pub(super) fn undo_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
@@ -251,17 +274,31 @@ pub(super) fn undo_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> 
         matches,
         ..
     } = run;
-    let addition = args.get_one::<String>("addition").map_or("", String::as_str);
-    if !args.get_flag("yes") {
-        let (_, settings) = crate::settings_backup::settings_file()?;
-        let (title, name) = ibis_engine::abilities::changes::undoes(&settings, addition)
+    let named = args.get_one::<String>("addition").cloned();
+    // Only a change that was named, or shown and agreed to, is taken back.
+    let last = named.is_none();
+    let (_, settings) = crate::settings_backup::settings_file()?;
+    let addition = named
+        .or_else(|| ibis_engine::abilities::changes::newest(&settings))
+        .unwrap_or_default();
+    if last || !args.get_flag("yes") {
+        let (title, name) = ibis_engine::abilities::changes::undoes(&settings, &addition)
             .map(|(spots, documents)| (human::field(&spots), human::field(&documents)))
-            .ok_or(ibis_engine::write::WriteError::from(
-                ibis_engine::write::WriteProblem::NothingToUndo,
-            ))?;
-        let what = [("title", title.as_str()), ("name", name.as_str())];
-        if matches.get_flag("json") || !mode.stdin_terminal() || !mode.stderr_terminal() {
-            return Err(Failure::new(ErrorCode::Usage, cli("cli-undo-say-yes", &what)));
+            .ok_or_else(|| {
+                let gone = ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::NothingToUndo);
+                match last {
+                    true => Failure::explained(gone.into(), cli("picker-native-nothing-to-undo", &[])),
+                    false => gone.into(),
+                }
+            })?;
+        let what = [
+            ("title", title.as_str()),
+            ("name", name.as_str()),
+            ("addition", addition.as_str()),
+        ];
+        if args.get_flag("yes") || matches.get_flag("json") || !mode.stdin_terminal() || !mode.stderr_terminal() {
+            let message = if last { "cli-undo-last" } else { "cli-undo-say-yes" };
+            return Err(Failure::new(ErrorCode::Usage, cli(message, &what)));
         }
         if !agreed(input, &cli("cli-undo-ask", &what)) {
             eprintln!("{}", cli("cli-undo-kept", &[]));

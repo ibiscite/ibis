@@ -840,7 +840,7 @@ pub enum WordRefusal {
     Locator,
     /// The citation to replace has text the person changed by hand.
     Edited,
-    /// The citation to replace holds a change to accept or reject, a note or a picture.
+    /// The citation to replace holds a change to accept or reject, a link, a note or a picture.
     Held,
     /// The document's style is unknown or cannot write its citations.
     Style,
@@ -866,6 +866,10 @@ pub enum PickerDocument {
         after: String,
         selected: Option<String>,
     },
+    /// The system hasn't let Ibis control the app that holds the document.
+    NeedsAutomation {},
+    /// The cursor is where a citation can't go, such as a header or a text box.
+    Outside {},
     Unavailable {},
 }
 

@@ -206,7 +206,8 @@ final class WordPane {
             document(command, change: change, format: format, destination: destination) { answer.give($0) }
             Task {
                 try? await Task.sleep(for: limit)
-                if answer.give(false) { NoticeHUD.shared.show(SettingsDeclaration.text("claim-word-unknown")) }
+                // Not a failure: the picker closes, and lets go of its own helper.
+                if answer.give(true) { NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-still-changing")) }
             }
         }
     }
@@ -416,11 +417,14 @@ final class WordReader: @unchecked Sendable {
     private var ended = false
     private var reading = false
     private var offered = false
+    /// macOS hasn't let Ibis control Word, so the document can't be read.
+    private var refused = false
 
     init(running: Running? = nil) { self.running = running }
 
     private struct Offer: Decodable {
         let unavailable: Bool?
+        let outside: Bool?
         let undo: String?
         let style: String?
         let citation: String?
@@ -431,7 +435,7 @@ final class WordReader: @unchecked Sendable {
         await withCheckedContinuation { reply in
             queue.async { [self] in
                 guard let running, !ended, !reading else {
-                    reply.resume(returning: .unavailable)
+                    reply.resume(returning: refused ? .needsAutomation : .unavailable)
                     return
                 }
                 reading = true
@@ -453,10 +457,10 @@ final class WordReader: @unchecked Sendable {
                     }
                     timeout.cancel()
                     queue.async { [self, data] in
-                        guard !ended, data.last == 10, let offer = try? JSONDecoder().decode(Offer.self, from: data),
-                              offer.unavailable != true else {
+                        let offer = data.last == 10 ? try? JSONDecoder().decode(Offer.self, from: data) : nil
+                        guard !ended, let offer, offer.unavailable != true else {
                             stop()
-                            reply.resume(returning: .unavailable)
+                            reply.resume(returning: offer?.outside == true ? .outside : .unavailable)
                             return
                         }
                         offered = true
@@ -472,7 +476,10 @@ final class WordReader: @unchecked Sendable {
     func start(_ binary: URL, _ configuration: URL?, _ destination: AccessibilityWindow.WordDestination.Binding, word: pid_t) {
         queue.async { [weak self] in
             // A reading made while another helper still writes would be old at once.
-            guard let self, !self.ended, self.running == nil, !WordPane.writing, Self.mayControl(word) else { return }
+            guard let self, !self.ended, self.running == nil, !WordPane.writing else { return }
+            let answer = Self.permission(word)
+            self.refused = Self.needsAsking(answer) || answer == OSStatus(errAEEventNotPermitted)
+            guard answer == noErr else { return }
             self.running = Self.launch(binary, configuration, destination)
         }
     }
@@ -529,22 +536,37 @@ final class WordReader: @unchecked Sendable {
         return running
     }
 
-    private static func mayControl(_ word: pid_t) -> Bool {
+    /// Asks the person on macOS's own question, which it shows only once. False if that was answered before.
+    static func ask(_ word: pid_t) async -> Bool {
+        guard needsAsking(permission(word)) else { return false }
+        return await withCheckedContinuation { reply in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let target = NSAppleEventDescriptor(processIdentifier: word)
+                if let word = target.aeDesc { _ = AEDeterminePermissionToAutomateTarget(word, typeWildCard, typeWildCard, true) }
+                reply.resume(returning: true)
+            }
+        }
+    }
+
+    static func needsAsking(_ answer: OSStatus?) -> Bool { answer == OSStatus(errAEEventWouldRequireUserConsent) }
+
+    /// What macOS says without asking anybody; nil when it took too long.
+    private static func permission(_ word: pid_t) -> OSStatus? {
         // macOS can take any time to answer, and the picker opens only after this.
         let answer = Allowed()
         let finished = DispatchSemaphore(value: 0)
         DispatchQueue.global(qos: .userInitiated).async {
             let target = NSAppleEventDescriptor(processIdentifier: word)
             answer.value = target.aeDesc.map {
-                AEDeterminePermissionToAutomateTarget($0, typeWildCard, typeWildCard, false) == noErr
-            } ?? false
+                AEDeterminePermissionToAutomateTarget($0, typeWildCard, typeWildCard, false)
+            }
             finished.signal()
         }
-        return finished.wait(timeout: .now() + 3) == .success && answer.value
+        return finished.wait(timeout: .now() + 3) == .success ? answer.value : nil
     }
 
     /// Written before the semaphore says so, and read after.
     private final class Allowed: @unchecked Sendable {
-        var value = false
+        var value: OSStatus?
     }
 }

@@ -131,6 +131,6 @@ mod tests {
     fn full_publication_dates_are_parsed() {
         let reply = json!({"ISBN:123":{"title":"Dunes","publish_date":"October 27, 2009"}});
         let record = project(&reply, "123").unwrap();
-        assert_eq!(record["issued"], json!({"raw":"October 27, 2009"}));
+        assert_eq!(record["issued"], json!({"date-parts":[[2009, 10, 27]]}));
     }
 }

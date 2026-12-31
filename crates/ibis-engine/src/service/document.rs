@@ -266,7 +266,8 @@ pub struct Finding {
     pub key: Option<String>,
     /// For a renamed key, the key the library uses now; for a changed title,
     /// the library's; for a mark, its words; for a case-only
-    /// duplicate key in a bibliography, the second spelling.
+    /// duplicate key in a bibliography, the second spelling; for a key several
+    /// entries share, their lines.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
     /// For a bibliography problem, the 1-based line in the bibliography file.
@@ -393,7 +394,7 @@ pub enum Problem {
     Missing,
     /// Several references answer to it.
     Ambiguous,
-    /// Its library holds the key twice and Ibis reads neither.
+    /// Several entries of its library share the key, so the text may mean another one.
     Duplicate,
     /// Its library entry could not be read.
     Damaged,
@@ -682,6 +683,7 @@ fn resolve(
             ..Finding::new(Some(mark.place), None, Problem::LeftMark)
         }))
         .collect();
+    let own_keys = manuscript.own_keys.iter().collect::<BTreeSet<_>>();
     let mut keys = Vec::new();
     let mut known: BTreeMap<(&str, bool, bool), usize> = BTreeMap::new();
     for cited in &manuscript.citations {
@@ -727,6 +729,12 @@ fn resolve(
             let (problem, current) = match &keys[index].1 {
                 Ok(found) if found.current == cite.key || cited.scan || cited.live.is_some() => continue,
                 Ok(found) => (Problem::Renamed, Some(found.current.clone())),
+                Err(Problem::Missing) if own_keys.contains(&cite.key) => continue,
+                Err(Problem::Duplicate) => {
+                    let lines = state.libraries.values().flat_map(|info| info.repeated_lines(&cite.key));
+                    let lines: Vec<_> = lines.map(|line| line.to_string()).collect();
+                    (Problem::Duplicate, (!lines.is_empty()).then(|| lines.join(", ")))
+                }
                 Err(problem) => (*problem, None),
             };
             findings.push(Finding {
@@ -1039,6 +1047,7 @@ fn names_library(file: &Path, path: &Path, id: &ibis_core::contract::LibraryId) 
 impl Engine {
     pub(crate) fn online_manuscript(&self, path: &Path, cancel: &Cancellation) -> Result<OnlineDocument, EngineError> {
         let unreadable = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
+        self.may_send_from(path)?;
         let scanned = self
             .scan_manuscript_with_links(path, true, cancel)?
             .map_err(|_| unreadable())?;
@@ -1402,6 +1411,7 @@ impl Engine {
                 .collect(),
             cites_everything: false,
             marks: Vec::new(),
+            own_keys: Vec::new(),
             unread_files: Vec::new(),
             unresolved_includes: false,
         };
@@ -2243,7 +2253,7 @@ mod authorities;
 mod copy;
 mod fields;
 mod placement;
-pub(crate) use fields::{bibliography_heading, field_record, instruction, spot, stamp, with_id};
+pub(crate) use fields::{bibliography_heading, field_record, instruction, spot, stamp, with_heading, with_id};
 pub use placement::{
     CitationPlace, MoveStep, PlacementRequest, PlacementResult, SpacedCitation, WordInsertion, WordParagraph,
     WordPlacement, WordSelection, WordStep, citation_spaces, plan_placement, plan_word_placement,
@@ -2255,7 +2265,7 @@ mod pages;
 pub(crate) use fields::Cited as CitedInField;
 pub use fields::{
     CorrectedCite, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal,
-    FieldsRequest, FieldsResult, KeptField, KeptReason, ReviewRequest,
+    FieldsRequest, FieldsResult, HeadingEdit, KeptField, KeptReason, ReviewRequest,
 };
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 pub(crate) use marks::OpenMark;

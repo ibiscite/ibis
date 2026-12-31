@@ -78,15 +78,7 @@ pub const MAX_LIBRARY_RECORDS: usize = 200_000;
 /// one is skipped with a work-limit warning. One bound for every format.
 pub(crate) const MAX_RECORD_BYTES: usize = 1024 * 1024;
 
-/// Days in a month of the proleptic Gregorian calendar; months outside 1–12 have 31.
-pub(crate) fn days_in_month(year: i32, month: u8) -> u8 {
-    match month {
-        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
-        2 => 28,
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
+pub(crate) use ibis_core::dates::days_in_month;
 
 /// Safe source diagnostics contain a location and fixed code, never payloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -320,6 +312,8 @@ pub struct LoadedLibrary {
     /// What each `.bib` entry says in all of its fields, also those Ibis does
     /// not use, but not its key. By the key of its record's ID.
     pub entries: HashMap<String, Fingerprint>,
+    /// The last references of a file whose order is the person's own, in that order.
+    pub last: Vec<ibis_core::contract::ItemRef>,
 }
 impl LoadedLibrary {
     /// A library read in full with nothing to report, such as one built in memory.
@@ -340,6 +334,7 @@ impl LoadedLibrary {
             damaged_keys: BTreeMap::new(),
             repeats: vec![],
             entries: HashMap::new(),
+            last: vec![],
         }
     }
 }

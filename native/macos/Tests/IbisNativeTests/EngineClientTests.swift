@@ -6,6 +6,21 @@ import XCTest
 @testable import IbisNative
 
 final class EngineClientTests: XCTestCase {
+    func testQuitWaitsForEverySaveAndHearsOfOneThatFailed() {
+        let failed = Save.failed
+        var first: Save? = Save(), second: Save? = Save()
+        first?.end()
+        first = nil
+        XCTAssertNil(first)
+        XCTAssertTrue(Save.underWay)
+        XCTAssertEqual(Save.failed, failed)
+        // Refused, or its connection ended: it was let go without an answer.
+        second = nil
+        XCTAssertNil(second)
+        XCTAssertFalse(Save.underWay)
+        XCTAssertEqual(Save.failed, failed + 1)
+    }
+
     @MainActor
     func testHeldWordWritePrecedesItsMatchingReceipt() async throws {
         let fixture = try Fixture()
@@ -249,7 +264,7 @@ final class EngineClientTests: XCTestCase {
             request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("passages.pdf"))),
             connectedPicker: connected, citeAdded: { _ in added() })
         reader.open()
-        try await eventually { reader.screen != nil && reader.openKey != nil }
+        try await eventually { reader.screen != nil && !reader.keys.isEmpty }
         return reader
     }
 

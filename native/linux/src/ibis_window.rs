@@ -1,8 +1,9 @@
 //! The Ibis window uses native navigation for the Library, documents and review.
 //! The engine owns the sections, words and jobs. The window draws updates from the engine.
 //! A single entry is reviewed beside its finding or tool. Review Changes shows a batch for one file.
-use crate::engine::{Process, Stream};
+use crate::engine::{Process, Saved, Stream};
 use crate::layout_tokens::design;
+use crate::saves::Save;
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -180,6 +181,8 @@ struct Home {
     pending_document: RefCell<Option<HomeWork>>,
     /// The checked document was saved again. Its list is read again once nothing else runs.
     saved_document: RefCell<Option<String>>,
+    /// The message shown is about a document read again by itself.
+    unread: Cell<bool>,
     /// The list on screen is being read again, with the place it was left at once the newer one is drawn.
     refreshing: Cell<bool>,
     place: Cell<Option<f64>>,
@@ -388,6 +391,7 @@ impl IbisWindow {
             receipt: RefCell::default(),
             pending_document: RefCell::default(),
             saved_document: RefCell::default(),
+            unread: Cell::default(),
             refreshing: Cell::default(),
             place: Cell::default(),
             pending_add: Cell::new(false),
@@ -435,8 +439,13 @@ impl IbisWindow {
         self.0.saving()
     }
 
-    pub fn form_open(&self) -> bool {
-        self.0.window.visible_dialog().is_some()
+    /// Brings an open form to the front, and says whether there is one.
+    pub fn show_form(&self) -> bool {
+        let open = self.0.window.visible_dialog().is_some();
+        if open {
+            self.0.window.present();
+        }
+        open
     }
 
     /// One of the library's lists, as Cited Since Opening and Review AI Additions ask.
@@ -622,7 +631,7 @@ impl Home {
         let home = Rc::downgrade(self);
         self.window.connect_close_request(move |_| {
             if let Some(home) = home.upgrade() {
-                if home.saving() {
+                if home.saving() || crate::forms::hold_in(home.window.upcast_ref()) {
                     return glib::Propagation::Stop;
                 }
                 home.dismiss_card();
@@ -985,8 +994,8 @@ impl Home {
         let home = self.clone();
         let destination = self.section.get();
         move |result| {
-            if result.is_err() {
-                home.messages.borrow_mut()[slot(destination)] = Some(word("picker-native-request-failed"));
+            if result.is_err_and(|problem| !crate::dismissed(&problem)) {
+                home.messages.borrow_mut()[slot(destination)] = Some(word("picker-native-not-opened"));
                 home.render();
             }
         }
@@ -1014,6 +1023,7 @@ impl Home {
         }
         // A newer result replaces an older one instead of waiting behind it.
         self.warning.take();
+        self.library.wrote.set(false);
         self.toast.dismiss_all();
         if seconds == 0 {
             self.warning.replace(Some(toast.clone()));
@@ -1118,7 +1128,7 @@ impl Home {
             HomePackSource::Draft { .. } => None,
             _ => self.basis(self.section.get()),
         };
-        self.run_from(HomeWork::ShareCard { source, style }, self.section.get(), basis);
+        self.run_from(HomeWork::ShareCard { source, style, way: None }, self.section.get(), basis);
     }
 
     fn run(self: &Rc<Self>, work: HomeWork) {
@@ -1162,7 +1172,10 @@ impl Home {
         }
         self.busy.set(true);
         self.job.replace(None);
-        if !sharing {
+        // Reading the document again by itself is no answer to what was last said:
+        // a switched library, or the file just written.
+        let unread = self.unread.take();
+        if !sharing && (unread || !self.refreshing.get()) {
             if destination != HomeSection::Library || self.warning.borrow().is_none() {
                 self.messages.borrow_mut()[slot(destination)] = None;
             }
@@ -1175,11 +1188,15 @@ impl Home {
         }
         let home = self.clone();
         let generation = self.generation.get();
+        let save = Save::of_work(&work);
         glib::spawn_future_local(async move {
             if generation != home.generation.get() {
                 return;
             }
             let answer = home.run_job(work.clone(), generation, basis).await;
+            if let Some(save) = save {
+                save.end(&answer);
+            }
             if generation != home.generation.get() {
                 return;
             }
@@ -1211,7 +1228,7 @@ impl Home {
                         home.share_error(&work, problem(&error), error.kind() != io::ErrorKind::InvalidInput);
                     } else if !sharing || matches!(work, HomeWork::ShareCard { .. }) {
                         let message = home.lost_card(&work).unwrap_or_else(|| problem(&error));
-                        home.messages.borrow_mut()[slot(destination)] = Some(message);
+                        home.refused(destination, message);
                     }
                     home.end(destination);
                 }
@@ -1296,8 +1313,8 @@ impl Home {
         glib::spawn_future_local(async move {
             use tokio::sync::broadcast::error::RecvError;
             loop {
-                let path = match saved.recv().await {
-                    Ok(path) => path,
+                let written = match saved.recv().await {
+                    Ok(written) => written,
                     Err(RecvError::Lagged(_)) => continue,
                     Err(RecvError::Closed) => {
                         // The old job and its cancel id ended with this connection.
@@ -1317,8 +1334,18 @@ impl Home {
                 let Some(home) = home.upgrade().filter(|home| home.generation.get() == generation) else {
                     return;
                 };
-                home.saved_document.replace(Some(path));
-                home.read_saved_document();
+                match written {
+                    Saved::Document(path) => {
+                        home.saved_document.replace(Some(path));
+                        home.read_saved_document();
+                    }
+                    Saved::Library => {
+                        home.overview_stale.set(true);
+                        if !home.busy.get() && home.section.get() == HomeSection::Library {
+                            home.read_library();
+                        }
+                    }
+                }
             }
         });
     }
@@ -1372,6 +1399,15 @@ impl Home {
         });
     }
 
+    /// Every press gets its answer, also when it is the one the last press got.
+    fn refused(&self, destination: HomeSection, message: String) {
+        if destination == HomeSection::Library {
+            self.library.problem.take();
+        }
+        self.messages.borrow_mut()[slot(destination)] = Some(message);
+        self.unread.set(self.refreshing.get());
+    }
+
     fn complete(self: &Rc<Self>, answer: HomeJobState, work: HomeWork, destination: HomeSection) {
         if let Some(document) = answer.opened_document {
             self.set_document(document);
@@ -1384,7 +1420,7 @@ impl Home {
                 self.share_error(&work, answer.status, false);
                 return self.end(destination);
             }
-            self.messages.borrow_mut()[slot(destination)] = Some(answer.status);
+            self.refused(destination, answer.status);
             if matches!(work, HomeWork::LibraryChange { .. }) {
                 // Refused when the reference changed: show it as it is now.
                 self.library.stale.set(true);
@@ -1433,6 +1469,7 @@ impl Home {
                     message.push_str(&finding.text);
                 }
                 self.toast_message(&message, offer, seconds);
+                self.library.wrote.set(true);
             }
             HomeResult::Report { report }
                 if matches!(
@@ -1482,7 +1519,7 @@ impl Home {
                 }
             }
             HomeResult::Delivery { .. } => unreachable!("delivered before ending the job"),
-            HomeResult::Share { .. } => unreachable!("only the demo asks for a prepared share"),
+            HomeResult::Share { .. } => unreachable!("the engine draws it as a card"),
             HomeResult::Copied {
                 text,
                 html,
@@ -1586,7 +1623,10 @@ impl Home {
     }
 
     async fn bib(self: &Rc<Self>, request: HomeChange, destination: HomeSection) -> Option<HomeChangeResult> {
+        // It can wait for its turn on the window's connection.
+        let save = Save::begin();
         let answer = self.call(move |stream| stream.bib(&request)).await;
+        save.end(&answer);
         let failed = match answer {
             Ok(HomeChangeResult::Refused { message }) => message,
             Ok(result) => return Some(result),
@@ -1769,7 +1809,7 @@ impl Home {
 
     fn end(self: &Rc<Self>, destination: HomeSection) {
         if let Some((dialog, error)) = self.library.saving.take() {
-            dialog.set_can_close(true);
+            crate::forms::set_working(&dialog, false);
             dialog.set_sensitive(true);
             if !self.sharing()
                 && let Some(message) = self.messages.borrow_mut()[slot(destination)].take()
@@ -2026,11 +2066,13 @@ impl Home {
             let (export, choice) = (export.clone(), choice.clone());
             self.action(actions, name, move |home| export(home, &choice));
         });
-        gtk::MenuButton::builder()
-            .label(word("home-export-references"))
-            .menu_model(&menu)
-            .valign(gtk::Align::Center)
-            .build()
+        library::spoken(
+            gtk::MenuButton::builder()
+                .label(word("home-export-references"))
+                .menu_model(&menu)
+                .valign(gtk::Align::Center)
+                .build(),
+        )
     }
 
     fn document_list(self: &Rc<Self>, model: &HomeModel) {
@@ -2287,6 +2329,49 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
+    fn typed_words_in_a_form_hold_quit_until_it_is_cancelled() {
+        let (_app, home) = test_home("org.ibiscite.Test.FormHoldsQuit");
+        let until = |done: &dyn Fn() -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            while !done() {
+                assert!(std::time::Instant::now() < deadline, "the window did not follow");
+                glib::MainContext::default().iteration(false);
+            }
+        };
+        let words = || home.window.visible_dialog().unwrap();
+        home.new_reference();
+        until(&|| home.window.visible_dialog().is_some());
+        assert!(!crate::forms::hold(), "an untouched form holds nothing back");
+        let entry = |from: &adw::Dialog| {
+            fn find(widget: gtk::Widget) -> Option<adw::EntryRow> {
+                if let Ok(row) = widget.clone().downcast::<adw::EntryRow>() {
+                    return Some(row);
+                }
+                let children = std::iter::successors(widget.first_child(), gtk::Widget::next_sibling);
+                children.into_iter().find_map(find)
+            }
+            find(from.clone().upcast()).unwrap()
+        };
+        entry(&words()).set_text("Invented Tides");
+        assert!(crate::forms::hold());
+        home.window.close();
+        assert!(home.window.is_visible(), "closing the window keeps the words too");
+        assert_eq!(entry(&words()).text(), "Invented Tides");
+        words().force_close();
+        until(&|| home.window.visible_dialog().is_none());
+        assert!(!crate::forms::hold());
+        home.intake_dialog();
+        let input = || GtkWindowExt::focus(&home.window).and_downcast::<gtk::TextView>();
+        until(&|| input().is_some());
+        assert!(!crate::forms::hold());
+        let input = input().unwrap();
+        input.buffer().set_text("10.5555/tides");
+        assert!(crate::forms::hold());
+        words().force_close();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
     fn library_edit_keys_follow_remaps_and_leave_text_alone() {
         use ibis_core::destination::System;
         let (_app, home) = test_home("org.ibiscite.Test.LibraryKeys");
@@ -2366,6 +2451,65 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
+    fn a_refused_share_is_told_each_time_and_a_written_file_keeps_its_receipt() {
+        let (_app, home) = test_home("org.ibiscite.Test.Receipts");
+        home.section.set(HomeSection::Library);
+        let answer = |status: &str, result: Option<HomeResult>| HomeJobState {
+            id: 1,
+            running: false,
+            cancellable: false,
+            status: status.into(),
+            opened_document: None,
+            result,
+        };
+        for time in ["first", "second"] {
+            let work = HomeWork::ShareCard {
+                source: HomePackSource::Selection { items: vec![] },
+                way: None,
+                style: None,
+            };
+            home.complete(answer("“Lanterns” changed", None), work, HomeSection::Library);
+            assert!(home.warning.borrow().is_some(), "the {time} press got no answer");
+            home.toast.dismiss_all();
+            assert!(home.warning.borrow().is_none());
+        }
+
+        // The choice of library changes while a file is written. The file stays.
+        home.messages.borrow_mut()[slot(HomeSection::Library)] = None;
+        home.render();
+        home.library.basis.replace(Some(HomeBasis {
+            library: ibis_core::contract::Fingerprint::of_bytes(b"first"),
+            check: None,
+        }));
+        let report = serde_json::from_value(serde_json::json!({
+            "message": "Saved", "findings": [{"kind": "citation", "text": "No year", "place": null, "action": null}],
+            "files": [], "saved": "/invented/marsh.bib",
+        }))
+        .unwrap();
+        let export = HomeWork::ExportReferences {
+            view: None,
+            items: vec![],
+            format: ibis_core::contract::home::HomeExportFormat::Bibtex,
+            destination: "/invented/marsh.bib".into(),
+            style: None,
+            replace: false,
+        };
+        home.complete(
+            answer("Done.", Some(HomeResult::Report { report })),
+            export,
+            HomeSection::Library,
+        );
+        home.forget_library();
+        home.render();
+        assert!(home.warning.borrow().is_some(), "the receipt went with the library");
+        home.toast_message("Another", None, 0);
+        home.forget_library();
+        assert!(home.warning.borrow().is_none());
+        home.window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
     fn a_saved_document_keeps_its_list_until_the_newer_one_is_there() {
         let (_app, home) = test_home("org.ibiscite.Test.SavedDocument");
         let (path, index) = ("/invented/Marsh.md", slot(HomeSection::ThisDocument));
@@ -2396,9 +2540,14 @@ mod tests {
         home.read_saved_document();
         assert!(!home.busy.get());
 
+        // What was said about a switch or a written file outlives the reading that follows by itself.
+        home.messages.borrow_mut()[index] = Some("Switched".into());
+        home.output_reports.borrow_mut()[index] = Some(report("Saved", &[]));
         home.saved_document.replace(Some(path.into()));
         home.read_saved_document();
         assert!(home.busy.get() && home.reports.borrow()[index].is_some());
+        assert_eq!(home.messages.borrow()[index].as_deref(), Some("Switched"));
+        assert!(home.output_reports.borrow()[index].is_some());
         // Supply the answer before the main loop can contact the engine.
         home.generation.set(home.generation.get() + 1);
         home.library.reading.set(false);
@@ -2413,7 +2562,13 @@ mod tests {
         let work = || HomeWork::CheckDocumentLocal { path: path.into() };
         home.complete(answer(None), work(), HomeSection::ThisDocument);
         assert!(home.reports.borrow()[index].is_some(), "a failed read keeps the list");
-        home.refreshing.set(true);
+        assert!(home.messages.borrow()[index].is_some());
+        // The next reading takes that message away again.
+        home.saved_document.replace(Some(path.into()));
+        home.read_saved_document();
+        assert!(home.busy.get() && home.messages.borrow()[index].is_none());
+        home.generation.set(home.generation.get() + 1);
+        home.library.reading.set(false);
         home.complete(
             answer(Some(report("One", &["Second lantern"]))),
             work(),

@@ -166,6 +166,8 @@ struct Picker {
     frame: Cell<Option<(i32, i32)>>,
     fitting: Cell<bool>,
     list_layout: Cell<(i32, i32)>,
+    /// The rows below the first ones are still being added.
+    filling: Cell<bool>,
     search_icon: Cell<SearchIcon>,
     picker_size: Cell<PickerSize>,
     placement: placement::Placement,
@@ -185,7 +187,7 @@ struct Picker {
     reading_clue: RefCell<Option<glib::JoinHandle<()>>>,
     reader_page: RefCell<Option<Box<PickerReaderPage>>>,
     process: RefCell<Option<Process>>,
-    sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<Message>>>,
+    sender: RefCell<Option<tokio::sync::mpsc::UnboundedSender<connection::Queued>>>,
     closed: Cell<bool>,
     file: RefCell<Option<String>>,
     library_file: RefCell<Option<String>>,

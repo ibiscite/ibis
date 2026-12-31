@@ -319,10 +319,12 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
         put_names(&mut csl, "translator", &["A4"]);
     }
 
-    let publication_dates = all(&["PY", "Y1"]).into_iter().chain(all(&["DA"]));
-    let (issued, lost) = date(publication_dates, DateKind::Publication)?;
+    // A library's "c2017" and "[2017]" are 2017.
+    let published = [all(&["PY", "Y1"]), all(&["DA"])].concat();
+    let published: Vec<_> = published.into_iter().map(ibis_core::dates::without_copyright).collect();
+    let (issued, lost) = date(published.iter().copied(), DateKind::Publication)?;
     dropped |= lost;
-    if let Some(issued) = issued.or_else(|| worded_year(&all(&["PY", "Y1", "DA"]))) {
+    if let Some(issued) = issued.or_else(|| worded_year(&published)) {
         csl.insert("issued".into(), issued);
     }
 

@@ -49,7 +49,10 @@ def entries(container):
 
 
 def iterate(contents):
-    listed = contents.createEnumeration()
+    return each(contents.createEnumeration())
+
+
+def each(listed):
     while listed.hasMoreElements():
         yield listed.nextElement()
 
@@ -136,6 +139,13 @@ def hidden_section(section):
     return False
 
 
+def pictured(portion):
+    if portion.TextPortionType not in ("Frame", "TextContent"):
+        return False
+    contents = portion.createContentEnumeration(TEXT + "TextContent")
+    return any(content.supportsService(TEXT + "TextGraphicObject") for content in each(contents))
+
+
 class Survey:
     """One walk over the document: its Word fields, and what stands on its
     citations and bibliographies that new text would take away."""
@@ -155,16 +165,20 @@ class Survey:
         # The marks and bibliographies with a note, a picture or a field in them,
         # and with those the ones where only a part is a tracked change.
         self.more = set()
-        self.held = set()
+        # And what the person has to settle there: a revision, a link, a note, a picture,
+        # or None for anything else.
+        self.held = {}
+        reasons = {}
         # The marks that go on over a note or picture, and how much text is before it.
         self.grown = {}
         # The marks and bibliographies a comment starts or ends in.
         self.commented = set()
         changes, inside, sizes, in_field = {}, {}, {}, 0
 
-        def grow():
+        def grow(reason=None):
             for name in inside:
                 self.grown.setdefault(name, sizes[name])
+                reasons.setdefault(name, reason)
 
         for paragraph in every_paragraph(document):
             for name in inside:
@@ -178,9 +192,11 @@ class Survey:
             for portion in iterate(paragraph):
                 kind = portion.TextPortionType
                 if kind not in self.KNOWN and not (kind == "Bookmark" and portion.Bookmark.Name.startswith("_")):
-                    grow()
+                    reason = "note" if kind == "Footnote" else "picture" if pictured(portion) else None
+                    grow(reason)
                     if listed:
                         self.more.add(listed)
+                        reasons.setdefault(listed, reason)
                 elif kind == "Text" and portion.String:
                     self.more.update(self.grown.keys() & inside)
                 if portion.String or kind == "TextFieldStart":
@@ -209,7 +225,7 @@ class Survey:
                     elif (parts := inside.pop(name, None)) is not None:
                         ended = name
                         if len(parts) > 1:
-                            self.held.add(name)
+                            self.held.setdefault(name, "revision")
                         elif any(parts):
                             self.tracked.add(name)
                 elif kind in ("Annotation", "AnnotationEnd"):
@@ -228,19 +244,20 @@ class Survey:
                         if "Delete" in changes.values():
                             self.deleted.add(name)
                         if kind == "Text" and portion.HyperLinkURL:
-                            self.held.add(name)
+                            self.held.setdefault(name, "link")
                         elif kind == "Text" and portion.CharWeight and portion.CharWeight > 100:
                             self.bold.setdefault(name, []).append((sizes[name], text, portion.CharWeight))
                         parts.add(frozenset(changes))
                         sizes[name] += length(text)
                     if listed and changes:
-                        self.held.add(listed)
+                        self.held.setdefault(listed, "revision")
                     own_text = kind == "Text" and not (inside or in_field or "Delete" in changes.values())
                     words += text if own_text else "\0"
             # A bibliography or a table of contents is written anew by itself.
             if not listed and not paragraph.DocumentIndex:
                 self.copied.update(known for known in texts if known in words)
-        self.held |= self.more
+        for name in self.more:
+            self.held.setdefault(name, reasons.get(name))
 
 
 # Formatting that says something. The font and the language of a citation do not.
@@ -869,10 +886,12 @@ class Writer:
                 field["fixed"] = True
             if code in self.survey.held:
                 field["held"] = True
+                if cause := self.survey.held[code]:
+                    field["cause"] = cause
             elif code in self.survey.deleted and code not in self.from_deleted_note:
                 # Redo can lose a deletion on in-place replacement. A note move
                 # carries the whole redline and its comments with the citation.
-                field["held"] = True
+                field["held"], field["cause"] = True, "revision"
                 if not note and not fixed and code in self.survey.tracked:
                     field["move_only"] = True
             yield field, obj
@@ -1050,6 +1069,9 @@ class Writer:
                     notes = self.document.getEndnotes() if text.supportsService(TEXT + "Endnote") else self.document.getFootnotes()
                     note = next(i for i, item in enumerate(entries(notes), 1) if item.ReferenceId == text.ReferenceId)
         name = renamed(name)
+        if bibliography and self.wants_heading(anchor, heading):
+            # The list remembers the heading that comes with it.
+            name = name.replace("{", '{"ibisHeading":%s,' % json.dumps(heading.strip(), ensure_ascii=False), 1)
         self.pending = (name, bibliography, footnote, heading, space, space_after)
         planned = [dict(field) for field, _ in fields]
         if new:
@@ -1130,20 +1152,49 @@ class Writer:
         self.loosen(obj)
         return self.attach(span, field["code"], False)
 
+    def lines_at(self, cursor):
+        """The cursor's paragraph, its text, and the text of the one above it."""
+        text = cursor.getText()
+        paragraph = text.createTextCursorByRange(cursor)
+        paragraph.gotoStartOfParagraph(False)
+        paragraph.gotoEndOfParagraph(True)
+        above = self.above(paragraph)
+        return paragraph, paragraph.String.strip(), above.String.strip() if above else ""
+
+    def above(self, place):
+        """The paragraph before the one that `place` starts in."""
+        above = place.getText().createTextCursorByRange(place.getStart())
+        above.gotoStartOfParagraph(False)
+        # From the start of a section, gotoPreviousParagraph passes one paragraph over.
+        if not above.goLeft(1, False):
+            return None
+        above.gotoStartOfParagraph(True)
+        return above
+
+    def wants_heading(self, cursor, heading):
+        named = (heading or "").strip().casefold()
+        _, here, above = self.lines_at(cursor)
+        return bool(named) and here.casefold() != named and (bool(here) or above.casefold() != named)
+
+    def write_heading(self, place, heading):
+        """The heading Ibis wrote right above a list, while it still says so."""
+        above = self.above(place)
+        if not above or above.String != heading["was"]:
+            return
+        paragraph = next(iterate(above))
+        if any(portion.TextPortionType != "Text" for portion in iterate(paragraph)):
+            return
+        if heading["now"]:
+            above.String = heading["now"]
+        else:
+            paragraph.dispose()
+
     def under_heading(self, cursor, heading):
         """A new paragraph for a bibliography after the cursor's paragraph, under
         `heading` in Heading 1, as Word's bibliography is. A heading with that
         text already at the cursor, or just above an empty line, is used as it is."""
         text = cursor.getText()
-        paragraph = text.createTextCursorByRange(cursor)
-        paragraph.gotoStartOfParagraph(False)
-        paragraph.gotoEndOfParagraph(True)
-        here = paragraph.String.strip()
-        above = text.createTextCursorByRange(paragraph.getStart())
-        above_text = ""
-        if above.gotoPreviousParagraph(False):
-            above.gotoEndOfParagraph(True)
-            above_text = above.String.strip()
+        paragraph, here, above_text = self.lines_at(cursor)
         named = heading and heading.strip().casefold()
         # Where the bibliography starts, so a failed command can take back what it added.
         self.placed_from = text.createTextCursorByRange(paragraph.getEnd())
@@ -1577,6 +1628,8 @@ class Writer:
                                  (property_value("TypeName", "SetRef"), property_value("NamePrefix", prefix)))
 
     def write(self, obj, edit, comments=None):
+        if edit.get("heading"):
+            self.write_heading(obj.getAnchor(), edit["heading"])
         if not edit["code"]:
             if edit["expect"] in self.survey.commented or edit["expect"] in self.survey.tracked:
                 raise WriterError("field-changed")

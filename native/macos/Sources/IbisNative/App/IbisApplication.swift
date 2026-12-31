@@ -275,6 +275,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }, isIdle: { [weak self] in
         guard let self else { return false }
         return !shortcuts.recording && !PermissionHelper.shared.isShowing && !ibisWindowOpen
+    }, showForm: { [weak self] in
+        FormHold.shared.hold() || self?.homeWindow?.showForm() == true
     })
 
     private var homeWindow: HomeWindow?
@@ -333,6 +335,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
         ibis_native_watch_own_copies()
         AccessibilityWindow.warmUp()
+        FormHold.shared.start()
         // Every way to choose a library ends in `libraries`, so an open window never keeps an earlier one.
         usedLibrary = libraries.changes.sink { [weak self] in
             guard let self else { return }
@@ -630,13 +633,23 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if quitting { return .terminateLater }
-        guard homeWindow?.store.saving == true else { return updates.canTerminate ? .terminateNow : .terminateCancel }
-        // What is being saved is nowhere else yet. If it can't be saved, it stays on screen and so does Ibis.
+        // Once an update restarts Ibis, it has already looked at the forms.
+        if !updates.restarting, FormHold.shared.hold() { return .terminateCancel }
+        guard homeWindow?.store.saving == true || Save.underWay else {
+            return updates.canTerminate ? .terminateNow : .terminateCancel
+        }
+        // What is being saved in any window is nowhere else yet. If it can't be saved, it stays on screen and so does Ibis.
         quitting = true
         Task {
-            while homeWindow?.store.saving == true { try? await Task.sleep(for: .milliseconds(100)) }
+            var form = false
+            let failed = Save.failed
+            while homeWindow?.store.saving == true || Save.underWay {
+                form = form || homeWindow?.store.saving == true
+                try? await Task.sleep(for: .milliseconds(100))
+            }
             quitting = false
-            sender.reply(toApplicationShouldTerminate: homeWindow?.store.unsaved != true && updates.canTerminate)
+            let kept = form && homeWindow?.store.unsaved == true || failed != Save.failed
+            sender.reply(toApplicationShouldTerminate: !kept && !FormHold.shared.hold() && updates.canTerminate)
         }
         return .terminateLater
     }
@@ -1287,5 +1300,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quit() {
+        // AppKit can refuse to quit over a sheet before it asks the delegate, and says nothing.
+        if !FormHold.shared.hold() { NSApp.terminate(nil) }
+    }
 }

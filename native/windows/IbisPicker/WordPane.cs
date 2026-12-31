@@ -222,6 +222,7 @@ internal static class WordPane
         {
             using var reply = JsonDocument.Parse(output);
             var root = reply.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("outside", out _)) return new PickerDocumentOutside();
             if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("unavailable", out _))
                 return new PickerDocumentWord(root.TryGetProperty("citation", out var citation) ? citation.GetString() : null,
                     root.TryGetProperty("style", out var style) ? style.GetString() : null,
@@ -245,8 +246,15 @@ internal static class WordPane
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         limit.CancelAfter(PublicDeadlines.Fields);
         var (status, output, errors) = await RunAsync("", limit.Token, ["word", action, .. args, .. style]);
-        string report = (status == 0 ? output : errors).Trim();
+        string report = status == 0 ? output.Trim() : Refusal(errors);
         return (status == 0 && report.Length > 0, report.Length > 0 ? report : SettingsDeclaration.Text("claim-word-unknown"));
+    }
+
+    /// <summary>What the command line said last, without its own name in front.</summary>
+    private static string Refusal(string errors)
+    {
+        string last = errors.Trim().Split('\n')[^1].Trim();
+        return last.StartsWith("ibis: ", StringComparison.Ordinal) ? last[6..] : last;
     }
 
     private static async Task<(int Status, string Output, string Errors)> RunAsync(string input, CancellationToken cancellation,

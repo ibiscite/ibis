@@ -17,6 +17,18 @@ pub(crate) enum Change<'a> {
     Mark(Range<usize>, &'a [String]),
 }
 
+/// How a spot is told from an earlier one with its name: a mark only Ibis reads.
+const MARK: usize = 6;
+
+/// A spot as a person reads it, without that mark.
+pub(crate) fn spot_name<'a>(document: &Document, spot: &'a str) -> &'a str {
+    let marked = |rest: &&str| rest.len() == MARK && rest.bytes().all(|byte| byte.is_ascii_hexdigit());
+    match (document, spot.rsplit_once(" (")) {
+        (Document::Text { .. }, Some((name, rest))) if rest.strip_suffix(')').is_some_and(|rest| marked(&rest)) => name,
+        _ => spot,
+    }
+}
+
 fn print(text: &str) -> Fingerprint {
     Fingerprint::of_bytes(text.as_bytes())
 }
@@ -178,6 +190,9 @@ struct At {
     beside: [[Fingerprint; 2]; 2],
 }
 
+/// How many keys, and which in what order.
+type Cited = (usize, Fingerprint);
+
 #[derive(Serialize, Deserialize)]
 struct Side {
     bytes: usize,
@@ -185,6 +200,9 @@ struct Side {
     edge: bool,
     /// How many words stand between the edge of the paragraph and the citation.
     words: usize,
+    /// The keys on this side of the paragraph, before and after the change.
+    /// Other ones there can mean that a neighbour took the place of the changed one.
+    cites: [Cited; 2],
     /// Up to and with the next edit of the same paragraph, as it was before
     /// and after the change.
     next: Option<[(usize, Fingerprint); 2]>,
@@ -202,6 +220,22 @@ fn neighbours(text: &str, at: Range<usize>) -> [Fingerprint; 2] {
     let below = tail(below).map_or("", |i| below[i..].trim());
     let below = tail(below).map_or(below, |i| below[..i].trim_end());
     [print(above), print(below)]
+}
+
+/// The keys in the paragraph with `at`, on its left and on its right.
+fn cited(text: &str, read: &Read, at: Range<usize>) -> [Cited; 2] {
+    let blank = ["\n\n", "\n\r\n"];
+    let from = blank.iter().filter_map(|blank| text[..at.start].rfind(blank)).max();
+    let to = blank.iter().filter_map(|blank| text[at.end..].find(blank)).min();
+    let to = to.map_or(text.len(), |to| at.end + to);
+    [from.unwrap_or(0)..at.start, at.end..to].map(|side| {
+        let keys = read.part(side).filter_map(|(_, item)| match item {
+            Item::Key(key, _) => Some(key.as_str()),
+            _ => None,
+        });
+        let keys: Vec<_> = keys.collect();
+        (keys.len(), print(&keys.join("\n")))
+    })
 }
 
 fn once(text: &str, piece: &str) -> Option<usize> {
@@ -379,7 +413,7 @@ pub(crate) fn following(
         let first = keys.next().ok_or(Changed)?;
         let last = keys.last().unwrap_or_else(|| first.clone());
         let beside = |old: Range<usize>, new: Range<usize>| [&before[old], &after[new]].map(|s| (s.len(), print(s)));
-        let side = |gap: &str, edge: bool, words: &str, next| Side {
+        let side = |gap: &str, edge: bool, words: &str, cites, next| Side {
             bytes: gap.len(),
             print: print(gap),
             edge,
@@ -387,8 +421,11 @@ pub(crate) fn following(
                 .split(|c: char| !c.is_alphanumeric())
                 .filter(|w| !w.is_empty())
                 .count(),
+            cites,
             next,
         };
+        let [left_old, right_old] = cited(before, &old, piece.old.clone());
+        let [left_new, right_new] = cited(after, &new, piece.new.clone());
         let earlier = (from > bom && lo == from)
             .then(|| beside(last_old.start..piece.old.start, last_new.start..piece.new.start));
         let later = pieces
@@ -401,6 +438,7 @@ pub(crate) fn following(
                 left,
                 from == bom || lo > from,
                 &after[piece.new.start - left.len()..piece.new.start + first.start],
+                [left_old, left_new],
                 earlier,
             ),
             right: side(
@@ -409,6 +447,7 @@ pub(crate) fn following(
                 after
                     .get(piece.new.start + last.end..piece.new.end + right.len())
                     .unwrap_or_default(),
+                [right_old, right_new],
                 later,
             ),
             original: original.clone(),
@@ -429,12 +468,11 @@ pub(crate) fn following(
                 bytes: None,
                 print: print(text),
                 text: Some(text.into()),
-                around: None,
             })
         };
         let mut spot = piece.name.clone();
         while !names.insert(spot.clone()) {
-            spot = format!("{} ({})", piece.name, &write::Proposals::new_id()[..6]);
+            spot = format!("{} ({})", piece.name, &write::Proposals::new_id()[..MARK]);
         }
         let mut needs = Vec::new();
         if let Some(list) = list {
@@ -476,7 +514,7 @@ struct Found<'a> {
     there: Fingerprint,
 }
 
-fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>> {
+fn found<'a>(text: &str, read: &Read, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>> {
     let at: At = serde_json::from_str(edit.at.as_deref()?).ok()?;
     let before = edit.before.as_ref()?.text.as_deref()?;
     let after = edit.after.as_ref()?.text.as_deref()?;
@@ -512,7 +550,7 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
             let part = end.checked_add(bytes).and_then(|i| text.get(end..i));
             part.is_some_and(|s| print(s) == seen)
         });
-        // One intact side needs words of its own, and both paragraphs beside it as
+        // One intact side needs the same keys on the other, words of its own, and both paragraphs beside it as
         // they were: the same words can begin a paragraph typed next to one of
         // them. Two intact sides without a word need one of them too, and the edge
         // of the file is none. A short piece can also stand in the entire
@@ -525,12 +563,20 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
                 .iter()
                 .zip(&here)
                 .any(|(was, here)| was == here && *was != print(""));
-        let words = left && at.left.words > 1 || right && at.right.words > 1;
+        let index = usize::from(now == Now::After);
+        let [on_left, on_right] = cited(text, read, start..end);
+        // A gap without a word says nothing about which of two equal keys it is beside.
+        let counts = |side: &Side, here: &Cited| side.next.is_none() || side.words > 0 || side.cites[index].0 == here.0;
+        let both = left && right && counts(&at.left, &on_left) && counts(&at.right, &on_right);
+        let one = |side: bool, next: bool, this: &Side, other: &Side, here: &Cited| {
+            (next || side && this.words > 1 && between) && other.cites[index] == *here
+        };
         let expected = if now == Now::Before { at.original } else { at.written };
-        if !(left && right && (at.left.words + at.right.words > 0 || beside)
-            || earlier
-            || later
-            || words && between
+        if !(both && (at.left.words + at.right.words > 0 || beside)
+            || (earlier && (right || later))
+            || (later && left)
+            || one(left, earlier, &at.left, &at.right, &on_right)
+            || one(right, later, &at.right, &at.left, &on_left)
             || lo.and_then(|i| text.get(i..hi)).is_some_and(|s| print(s) == expected))
         {
             return None;
@@ -540,7 +586,7 @@ fn found<'a>(text: &str, file: &Fingerprint, edit: &'a Edit) -> Option<Found<'a>
     let (own, put, here, there) = match now {
         Now::Before => (before, after, at.was, at.became),
         Now::After => (after, before, at.became, at.was),
-        Now::Changed | Now::Split(_) => return None,
+        Now::Changed | Now::Gone | Now::Split(_) => return None,
     };
     let range = start..start.checked_add(own.len())?;
     (text.get(range.clone())? == own).then_some(Found {
@@ -569,7 +615,7 @@ pub(super) fn moved(path: &Path, text: &str, file: &Fingerprint, moves: &[Move<'
     let old = Read::of(path, text)?;
     let mut places = Vec::new();
     for m in moves {
-        let place = found(text, file, m.edit).ok_or(Changed)?;
+        let place = found(text, &old, file, m.edit).ok_or(Changed)?;
         if place.now != if m.back { Now::After } else { Now::Before } {
             return Err(Changed.into());
         }
@@ -620,7 +666,7 @@ impl Carrier for Paper<'_> {
             .edits
             .iter()
             .map(|edit| {
-                let Some(place) = found(&text, &file, edit) else {
+                let Some(place) = found(&text, &read, &file, edit) else {
                     return Ok(whole(&file, edit).unwrap_or(Now::Changed));
                 };
                 Ok(if read.stamp(place.range)? == place.here {
@@ -837,7 +883,75 @@ mod tests {
         assert_eq!((left, undone), (true, [true; 3]));
     }
 
+    /// Two of three were changed to the key of the middle one, then the last was deleted.
+    #[test]
+    fn a_citation_that_had_the_key_before_keeps_it() {
+        for (file, before, after, left) in [
+            (
+                "paper.md",
+                "[@bay] [@sea] [@bay] long a.",
+                "[@sea] [@sea] [@sea] long a.",
+                "[@sea] [@sea] long a.",
+            ),
+            (
+                "paper.tex",
+                "\\cite{bay} \\cite{sea} \\cite{bay} long a.",
+                "\\cite{sea} \\cite{sea} \\cite{sea} long a.",
+                "\\cite{sea} \\cite{sea} long a.",
+            ),
+        ] {
+            let path = Path::new(file);
+            let made = step(path, before, after, Change::Keys(&[(0, "sea"), (2, "sea")])).unwrap();
+            let edit = made.edits.last().unwrap();
+            assert_eq!(made.edits.len(), 2);
+            let undone = moved(path, left, &print(left), &[Move { edit, back: true }]);
+            assert!(undone.is_err(), "{undone:?}");
+        }
+    }
+
+    /// A word typed in the paragraph doesn't take Undo away.
+    #[test]
+    fn undo_beside_another_citation_allows_other_words() {
+        let t = Trial::new("paper.md", "The north shore [@lake] was cold [@elm] then.");
+        let id = t.rename(1, "lake", "bay");
+        let typed = t.read().replace("cold", "very cold");
+        t.put(&typed);
+        t.undo(&id).unwrap();
+        assert_eq!(t.read(), typed.replace("bay", "lake"));
+    }
+
     /// The one we changed is gone, and the same words begin or end another paragraph.
+    #[test]
+    fn a_citation_beside_the_deleted_one_is_not_the_one_we_changed() {
+        for (file, cite) in [("paper.md", ["[@", "]"]), ("paper.tex", ["\\cite{", "}"])] {
+            let text = |s: &str| s.replace('<', cite[0]).replace('>', cite[1]);
+            // Each: at first, with the renamed one deleted by hand, and after Undo.
+            for (original, left, undone) in [
+                ("shore north <lake> <bay>.", "shore north <bay>.", "shore north <sea>."),
+                // Another one typed after it hides nothing.
+                (
+                    "shore north <lake> <bay>.",
+                    "shore north <bay> <elm>.",
+                    "shore north <sea> <elm>.",
+                ),
+                ("<bay> <lake> shore north.", "<bay> shore north.", "<sea> shore north."),
+                // The one renamed with it proves its own side only.
+                (
+                    "First <lake> and north <lake> <bay>.",
+                    "First <sea> and north <bay>.",
+                    "First <lake> and north <sea>.",
+                ),
+            ] {
+                let t = Trial::new(file, &text(original));
+                let id = t.rename(1, "lake", "sea");
+                t.put(&text(left));
+                t.rename(1, "bay", "sea");
+                let _ = t.undo(&id);
+                assert_eq!(t.read(), text(undone));
+            }
+        }
+    }
+
     #[test]
     fn the_same_words_typed_elsewhere_are_not_the_one_we_changed() {
         let original = "Intro of the paper.\n\nThe north shore [@lake] was very cold.\n\nEast.\n\nWest.";

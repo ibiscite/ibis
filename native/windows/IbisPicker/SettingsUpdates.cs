@@ -242,7 +242,7 @@ internal sealed class SettingsUpdates
     internal static bool Relaunch()
     {
         bool started = true;
-        ((App)Application.Current).Quit(() => started = StartReplacement());
+        ((App)Application.Current).Quit(() => started = StartReplacement(), replaced: true);
         return started;
     }
 

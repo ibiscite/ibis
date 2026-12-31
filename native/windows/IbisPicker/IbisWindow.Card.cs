@@ -259,6 +259,7 @@ public sealed partial class IbisWindow
             if (row.Input is { } input)
             {
                 var box = new TextBox { Header = input.Label, Text = typed.GetValueOrDefault(row.Id, input.Value) };
+                OpenForms.Watch(box, this);
                 box.TextChanged += (_, _) =>
                 {
                     typed[row.Id] = box.Text;

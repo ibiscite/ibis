@@ -208,7 +208,7 @@ fn summary_reply(
         ),
         Reply::Project(data) => Some(project_report(&data.value)),
         Reply::Bib(data) => Some(bib_report(data, out)),
-        Reply::Check(data) => Some(check_report(&data.value)),
+        Reply::Check(data) => Some(check_report(&data.value, out.width.is_some())),
         Reply::Authorities(data) => Some(authorities_report(data)),
         Reply::Trials(data) => Some(trials_report(data)),
         Reply::Entry(data) => match &data.value {
@@ -827,7 +827,7 @@ pub(super) fn project_report(result: &ProjectResult) -> String {
 }
 
 /// One line per problem, at its line and column, then what was read.
-fn check_report(result: &CheckResult) -> String {
+fn check_report(result: &CheckResult, person: bool) -> String {
     use ibis_engine::ManuscriptKind;
     let checked = match result {
         CheckResult::Refused { file, reason } => return check_refusal(*file, *reason),
@@ -840,7 +840,7 @@ fn check_report(result: &CheckResult) -> String {
         let places = revision
             .places
             .iter()
-            .map(|place| check_place(Some(*place)))
+            .map(|place| check_place(Some(*place), person))
             .collect::<Vec<_>>()
             .join(", ");
         report.push(format!(
@@ -857,7 +857,7 @@ fn check_report(result: &CheckResult) -> String {
             .key
             .as_ref()
             .is_some_and(|key| checked.revisions.contains_key(key));
-        check_finding(finding, !shown)
+        check_finding(finding, !shown, person)
     }));
     let checked = &checked.read;
     let counts = [
@@ -1022,15 +1022,17 @@ fn trials_report(read: &ibis_engine::trials::Trials) -> String {
         .join("\n")
 }
 
-fn check_place(place: Option<ibis_core::contract::Place>) -> String {
+/// A person at a terminal reads the line in words; a program gets line:column.
+fn check_place(place: Option<ibis_core::contract::Place>, person: bool) -> String {
     match place {
         None => "-".to_owned(),
         Some(place) if place.aside => cli("cli-check-aside", &[]),
+        Some(place) if person => cli("cli-check-line", &[("line", &place.line.to_string())]),
         Some(place) => format!("{}:{}", place.line, place.column),
     }
 }
 
-fn check_finding(finding: &Finding, show_revision: bool) -> String {
+fn check_finding(finding: &Finding, show_revision: bool, person: bool) -> String {
     let key = finding.key.as_deref().map(field).unwrap_or_default();
     let current = finding.current.as_deref().map(field).unwrap_or_default();
     let problem = match finding.problem {
@@ -1044,7 +1046,10 @@ fn check_finding(finding: &Finding, show_revision: bool) -> String {
         DocumentProblem::TooLong => cli("cli-check-too-long", &[]),
         DocumentProblem::Missing => cli("cli-check-missing", &[]),
         DocumentProblem::Ambiguous => cli("cli-check-ambiguous", &[]),
-        DocumentProblem::Duplicate => cli("cli-check-duplicate", &[]),
+        DocumentProblem::Duplicate => {
+            let at = finding.current.as_ref().map(|lines| format!(" (lines {lines})"));
+            cli("cli-check-duplicate", &[("at", &at.unwrap_or_default())])
+        }
         DocumentProblem::Damaged => cli("cli-check-damaged", &[]),
         DocumentProblem::CutShort => cli("cli-check-cut-short", &[]),
         DocumentProblem::Invalid => cli("cli-check-invalid", &[]),
@@ -1077,7 +1082,7 @@ fn check_finding(finding: &Finding, show_revision: bool) -> String {
             &[("line", &finding.line.unwrap_or_default().to_string())],
         ),
     };
-    let place = check_place(finding.place);
+    let place = check_place(finding.place, person);
     let mut line = format!("{place}\t{key}\t{problem}");
     if show_revision && let Some(revision) = &finding.revision {
         line.push_str(&format!("\n\t\t{}", revision.message(field, cli)));
@@ -1397,6 +1402,8 @@ pub(super) struct Citing {
     pub flags: Vec<Vec<&'static str>>,
     pub output: String,
     pub form: CitationForm,
+    /// What to say of the keys that several entries share.
+    pub repeated: Vec<String>,
 }
 impl Citing {
     fn label(&self, item: usize) -> String {
@@ -1611,6 +1618,24 @@ pub(super) fn zotero_failure(error: EngineError, profiles: &[String]) -> String 
     cli("cli-zotero-unreadable", &[("reason", &reason)])
 }
 
+/// Where the entries that share a key are, in brackets.
+fn on_lines(lines: &[usize]) -> String {
+    match lines {
+        [] => String::new(),
+        [line] => format!(" (line {line})"),
+        [rest @ .., last] => format!(
+            " (lines {} and {last})",
+            rest.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
+
+/// A key several entries share, of which the first was used.
+pub(super) fn repeated_key(repeated: &ibis_engine::RepeatedKey) -> String {
+    let at = on_lines(&repeated.lines);
+    cli("cli-key-repeated", &[("key", &field(&repeated.key)), ("at", &at)])
+}
+
 /// Why a citation key did not select exactly one reference.
 pub(super) fn key_failure(
     key: &str,
@@ -1622,17 +1647,7 @@ pub(super) fn key_failure(
     let shown = field(&key.chars().take(80).collect::<String>());
     let lines: Vec<usize> = warnings.iter().filter_map(|warning| warning.line).collect();
     match (error.code, error.reason) {
-        (_, Some(ErrorReason::DuplicateKey)) => {
-            let at = match lines.as_slice() {
-                [] => String::new(),
-                [line] => format!(" (line {line})"),
-                [rest @ .., last] => format!(
-                    " (lines {} and {last})",
-                    rest.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
-                ),
-            };
-            cli("cli-key-duplicate", &[("key", &shown), ("at", &at)])
-        }
+        (_, Some(ErrorReason::DuplicateKey)) => cli("cli-key-duplicate", &[("key", &shown), ("at", &on_lines(&lines))]),
         (_, Some(ErrorReason::DamagedEntry)) => {
             let at = lines.first().map(|line| format!(" on line {line}")).unwrap_or_default();
             let why = warnings
@@ -1687,6 +1702,7 @@ fn test_library(id: &str, objects: usize) -> LibraryInfo {
         repeats: Vec::new(),
         damaged_keys: Default::default(),
         cut_short: false,
+        last: Vec::new(),
         zotero_read: None,
     }
 }

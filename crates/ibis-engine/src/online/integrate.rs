@@ -44,6 +44,9 @@ pub struct AddRequest {
     pub pdf: Option<PathBuf>,
     /// The token returned by a preview of these exact inputs and destination.
     pub confirm: Option<Fingerprint>,
+    /// Create the `.bib` file named in `destination` when nothing is there yet.
+    #[serde(default)]
+    pub create: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -59,13 +62,16 @@ pub struct AdditionPreview {
     /// What saving also sends, when Crossref is asked about the new DOI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sends: Option<String>,
+    /// The file saving creates first, when it isn't there yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub creates: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "destination", rename_all = "kebab-case")]
 pub enum Added {
     Preview {
-        preview: AdditionPreview,
+        preview: Box<AdditionPreview>,
     },
     Existing {
         record: Box<Record>,
@@ -106,17 +112,19 @@ pub struct Undone {
     pub claims: Vec<Claim>,
 }
 
-/// What saving a record with this DOI also sends, said beside the question; `None` when nothing is sent.
-fn asks_crossref(engine: &Engine, record: &Value) -> Option<String> {
-    let doi = super::doi_value(record.get("DOI")?)?;
+/// The DOI that saving this record also sends, from its URL too, and how the
+/// question says so; `None` when nothing is sent.
+fn asks_crossref(engine: &Engine, record: &Value) -> Option<(String, String)> {
+    let doi = ibis_core::identifier::csl_doi(&serde_json::from_value(record.clone()).ok()?)?;
     let http = engine.online_http(&Cancellation::default()).ok()?;
-    http.allows(super::OnlineService::Crossref)
-        .then(|| crate::catalogue::say(crate::catalogue::language(), "cli-add-checks", &[("doi", &doi)]))
+    let line = crate::catalogue::say(crate::catalogue::language(), "cli-add-checks", &[("doi", &doi)]);
+    http.allows(super::OnlineService::Crossref).then_some((doi, line))
 }
 
 pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
     let sends = asks_crossref(engine, &request.record);
-    let mut result = add_reference(engine, request, cancel)?;
+    let line = sends.as_ref().map(|(_, line)| line.clone());
+    let mut result = add_saying(engine, request, None, line.clone(), cancel)?;
     if let Added::Bibtex { undo, .. } | Added::Zotero { undo, .. } = &mut result.data {
         let book = engine
             .write_settings()
@@ -127,21 +135,16 @@ pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -
                 .is_some_and(|(id, book)| book.undo_lasts(&id))
         });
     }
-    if let (Added::Preview { preview }, Some(line)) = (&mut result.data, sends) {
+    if let (Added::Preview { preview }, Some(line)) = (&mut result.data, line) {
         let text = result.text.get_or_insert_default();
         text.push('\n');
         text.push_str(&line);
         preview.sends = Some(line);
     }
-    // A new work is checked for retractions while Crossref is switched on.
-    let record = match &result.data {
-        Added::Bibtex { record, .. }
-        | Added::Zotero {
-            record: Some(record), ..
-        } => Some(record),
-        _ => None,
-    };
-    if let Some(doi) = record.and_then(|record| ibis_core::identifier::record_doi(record))
+    // A new work is checked for retractions while Crossref is switched on. Only
+    // the DOI the question named is sent.
+    if matches!(result.data, Added::Bibtex { .. } | Added::Zotero { .. })
+        && let Some((doi, _)) = sends
         && let Ok(settings) = engine.online_permission(cancel)
         && let Ok(http) = engine.online_http(cancel)
         && let Some(line) = super::check_added(settings, &http, &doi, cancel)
@@ -154,16 +157,23 @@ pub(crate) fn add(engine: &Engine, request: AddRequest, cancel: &Cancellation) -
     Ok(result)
 }
 
-pub(crate) fn add_reference(engine: &Engine, request: AddRequest, cancel: &Cancellation) -> Answer<Added> {
-    add_checked(engine, request, None, cancel)
-}
-
 /// A picker draft was read from a particular PDF. Check the bytes that
 /// will actually be stored, including on the first review.
 pub(crate) fn add_checked(
     engine: &Engine,
     request: AddRequest,
     expected: Option<&Fingerprint>,
+    cancel: &Cancellation,
+) -> Answer<Added> {
+    add_saying(engine, request, expected, None, cancel)
+}
+
+/// `also` is what the question says besides the record. The yes covers it too.
+fn add_saying(
+    engine: &Engine,
+    request: AddRequest,
+    expected: Option<&Fingerprint>,
+    also: Option<String>,
     cancel: &Cancellation,
 ) -> Answer<Added> {
     let Value::Object(fields) = request.record else {
@@ -189,6 +199,7 @@ pub(crate) fn add_checked(
         return Err(input());
     }
     let settings = engine.write_settings().map_err(EngineError::from)?;
+    let mut creates = None;
     let target = match request.destination {
         Destination::Zotero { library } => {
             let library = library
@@ -199,9 +210,23 @@ pub(crate) fn add_checked(
                 .map_err(EngineError::from)?
         }
         Destination::Bibtex { path } => {
-            let (path, _) = bibliography(&path)?;
-            let file = write::bib::target(Chosen::saved(&path)).map_err(EngineError::from)?;
-            write::Destination::Bibtex { file }
+            let new = std::fs::symlink_metadata(&path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+            let file = if request.create && new && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) {
+                creates = path.file_name().map(|name| {
+                    crate::catalogue::say(
+                        crate::catalogue::language(),
+                        "cli-add-creates",
+                        &[("name", &name.to_string_lossy())],
+                    )
+                });
+                write::bib::new_target(&path)
+            } else {
+                let (path, _) = bibliography(&path)?;
+                write::bib::target(Chosen::saved(&path))
+            };
+            write::Destination::Bibtex {
+                file: file.map_err(EngineError::from)?,
+            }
         }
         Destination::Library { library } => engine
             .add_destination(&settings, library.as_ref())
@@ -225,7 +250,11 @@ pub(crate) fn add_checked(
         .add(
             &settings,
             write::ReferenceRequest::by_person(target, fields.plain().clone()),
-            write::Review::Confirm(request.confirm),
+            write::Review::Confirm {
+                shown: request.confirm,
+                create: creates.is_some(),
+                also,
+            },
             pdf,
             cancel,
         )
@@ -233,12 +262,19 @@ pub(crate) fn add_checked(
     let (proposal, record, attachment_saved) = match outcome {
         write::AddOutcome::Preview(preview) => {
             // A .bib file gets this text. What Zotero gets is no text a person reads.
-            let contents = if zotero { in_words(&projected) } else { preview.contents };
+            let contents = if zotero {
+                let words = in_words(&projected);
+                let rest = the_rest(&preview.contents, &words);
+                [words, rest].join("\n\n").trim_end().to_owned()
+            } else {
+                preview.contents
+            };
             return review(AdditionPreview {
                 changes: preview.changes,
                 contents,
                 attachment: title,
                 sends: None,
+                creates,
             });
         }
         write::AddOutcome::Existing(record) => return existing(record, with_pdf),
@@ -297,6 +333,56 @@ fn in_words(record: &Value) -> String {
         .join("\n")
 }
 
+/// What a person calls a field or role of a Zotero item. One without a name keeps Zotero's own.
+fn item_field(name: &str) -> String {
+    write::bibtools::field_name(match name {
+        "abstractNote" => "abstract",
+        "publicationTitle" => "journal",
+        "ISBN" => "isbn",
+        "DOI" => "doi",
+        name => name,
+    })
+}
+
+/// Everything else the new item gets, field by field, which the words above it don't say.
+fn the_rest(item: &str, words: &str) -> String {
+    let said: Vec<_> = words.split(['\n', '·']).map(str::trim).collect();
+    let item: serde_json::Map<String, Value> = serde_json::from_str(item).unwrap_or_default();
+    let named = |field: &str| {
+        let titles = ["title", "publicationTitle", "bookTitle", "proceedingsTitle"];
+        titles.contains(&field) || field == "DOI"
+    };
+    let mut lines = Vec::new();
+    for (name, value) in &item {
+        match value {
+            Value::Array(people) if name == "creators" => {
+                for person in people.iter().filter(|person| person["creatorType"] != "author") {
+                    let name = ["name", "lastName", "firstName"].map(|part| person[part].as_str().unwrap_or_default());
+                    let name: Vec<_> = name.into_iter().filter(|part| !part.is_empty()).collect();
+                    let role = person["creatorType"].as_str().unwrap_or_default();
+                    lines.push(format!("{}: {}", item_field(role), name.join(", ")));
+                }
+            }
+            // Words that another field holds too are named for each of them.
+            Value::String(text)
+                if text.is_empty()
+                    || (named(name) || name == "date" && text.len() == 4) && said.contains(&text.trim()) => {}
+            Value::String(text) => {
+                lines.push(format!("{}: {text}", item_field(name)));
+            }
+            Value::Array(_) => {}
+            other => lines.push(format!("{}: {other}", item_field(name))),
+        }
+    }
+    if !lines.is_empty() {
+        lines.insert(
+            0,
+            crate::catalogue::say(crate::catalogue::language(), "cli-add-also", &[]),
+        );
+    }
+    lines.join("\n")
+}
+
 #[cfg(test)]
 #[test]
 fn a_reference_to_save_to_zotero_is_shown_in_words() {
@@ -304,9 +390,34 @@ fn a_reference_to_save_to_zotero_is_shown_in_words() {
         "title":"An invented tide","type":"article-journal","DOI":"10.5555/tide","container-title":"Invented Letters",
         "author":[{"family":"Reed","given":"Ana"},{"literal":"Tide Group"}],"issued":{"date-parts":[[2023,4]]},
     });
+    let words = in_words(&record);
     assert_eq!(
-        in_words(&record),
+        words,
         "An invented tide\nReed, Ana; Tide Group · 2023\nInvented Letters\n10.5555/tide"
+    );
+    // Below them stands all the rest that is sent.
+    let item = json!({
+        "itemType":"journalArticle","title":"An invented tide","DOI":"10.5555/tide","date":"2023-04",
+        "publicationTitle":"Invented Letters","url":"https://example.org/tide","abstractNote":"Not published yet",
+        "creators":[{"creatorType":"author","lastName":"Reed","firstName":"Ana"},
+            {"creatorType":"editor","lastName":"Moor","firstName":"Eli"}],
+    });
+    let rest = the_rest(&item.to_string(), &words);
+    for line in [
+        "URL: https://example.org/tide",
+        "Abstract: Not published yet",
+        "Date: 2023-04",
+        "Editor: Moor, Eli",
+    ] {
+        assert!(rest.lines().any(|shown| shown == line), "{rest}");
+    }
+    assert!(!rest.contains("Reed") && !rest.contains("Letters"), "{rest}");
+    // An abstract that repeats the title is sent too.
+    let item = json!({"title":"An invented tide","abstractNote":"An invented tide"});
+    let rest = the_rest(&item.to_string(), &words);
+    assert!(
+        rest.contains("Abstract: An invented tide") && !rest.contains("Title:"),
+        "{rest}"
     );
 }
 
@@ -354,6 +465,10 @@ fn file_label(path: &Path, fallback: &str) -> String {
 
 fn review(preview: AdditionPreview) -> Answer<Added> {
     let mut text = format!("Save to {}\n{}", preview.changes.file, preview.contents);
+    if let Some(line) = &preview.creates {
+        text.push('\n');
+        text.push_str(line);
+    }
     if let Some(attachment) = &preview.attachment {
         text.push_str(&format!("\nPDF: {attachment}"));
     }
@@ -361,7 +476,13 @@ fn review(preview: AdditionPreview) -> Answer<Added> {
         "\nConfirm with --confirm {}",
         preview.changes.confirm.as_str()
     ));
-    answer(Added::Preview { preview }, text, false)
+    answer(
+        Added::Preview {
+            preview: Box::new(preview),
+        },
+        text,
+        false,
+    )
 }
 
 pub(crate) fn undo(engine: &Engine, request: UndoRequest, cancel: &Cancellation) -> Answer<Undone> {

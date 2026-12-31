@@ -34,6 +34,11 @@ fn answers(path: &str, headers: &str, body: &[u8]) -> Option<Option<(&'static st
         "/api/deposit/depositions" if by("quiet-token") => {
             created(json!({"id": 79, "links": {"bucket": bucket("zenodo.org", 79)}}))
         }
+        "/api/deposit/depositions" if by("lost-draft") => return Some(None),
+        "/api/deposit/depositions" if by("lost-file") => {
+            created(json!({"id": 80, "links": {"bucket": bucket("zenodo.org", 80)}}))
+        }
+        "/api/files/bucket-80/References.bib" => return Some(None),
         "/api/deposit/depositions" if by("invented-token") => {
             created(json!({"id": 77, "links": {"bucket": bucket("zenodo.org", 77)}}))
         }
@@ -246,6 +251,60 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
     );
     assert_eq!(files.len(), gist.files.len());
     assert!(files.keys().all(|n| !n.ends_with(".pdf")));
+}
+
+/// Turning Online actions off stops a file on its way, and says what is already there.
+#[test]
+fn an_upload_stops_with_online_actions_and_says_what_left() {
+    let server = Server::answering(answers);
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(
+        folder.path().join("fen.pdf"),
+        [b"%PDF-1.7\n".as_slice(), &[b'x'; 1 << 20]].concat(),
+    )
+    .unwrap();
+    let library = folder.path().join("refs.bib");
+    let keys: Vec<_> = (0..200).map(|n| format!("fen2026{n:03}")).collect();
+    let entries = keys.iter().map(|key| {
+        let file = if key == "fen2026000" { ", file={fen.pdf}" } else { "" };
+        format!("@book{{{key}, author={{Fen, Rui}}, title={{Invented lanterns {key}}}, year={{2026}}{file}}}\n")
+    });
+    let entries: String = entries.collect();
+    std::fs::write(&library, &entries).unwrap();
+    let items: Vec<_> = keys.iter().map(|key| json!({"by": "key", "value": key})).collect();
+    let cancel = Cancellation::default();
+    for (to, token, after, last) in [
+        ("zenodo", "invented-token", 200_000, ".pdf"),
+        ("gist", "invented-gist-token", 20_000, "/gists"),
+    ] {
+        let engine = server.engine(folder.path(), true);
+        dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
+        let request = json!({"id": "upload", "send": {"pack": {"items": items, "pdfs": true}, "to": to}});
+        let request = serde_json::from_value(request).unwrap();
+        let read = |_: ibis_os::secrets::Account<'_>| Ok(Some(token.to_owned()));
+        let review = engine.review_send_with(&request, &cancel, read).unwrap();
+        *server.turns_off.lock().unwrap() = Some((folder.path().join("settings.json"), after, 0));
+        let done = review.send_with(&engine, &cancel, read).unwrap();
+        let (_, _, left) = server.turns_off.lock().unwrap().take().unwrap();
+        assert!(left > after && left < after + 100_000, "{to}: {left}");
+        // What was on its way never arrived whole.
+        let requests = server.requests.lock().unwrap();
+        assert!(requests.iter().all(|request| !request.line.contains(last)));
+        assert_eq!(done.state, SendState::Partial);
+        assert!(done.message.contains("Stopped"), "{}", done.message);
+        if to == "zenodo" {
+            let (there, not) = done.message.split_once("Not uploaded:").unwrap();
+            assert!(
+                there.contains("References.bib") && !there.contains(".pdf"),
+                "{}",
+                done.message
+            );
+            assert!(not.contains(".pdf"), "{}", done.message);
+            assert!(!done.files.is_empty());
+        } else {
+            assert!(done.files.is_empty());
+        }
+    }
 }
 
 /// A request only shows the pack. The yes belongs to what a person was shown,
@@ -513,6 +572,28 @@ fn send(
         .unwrap()
 }
 
+/// The service can have what its lost answer was about, so Ibis says so and
+/// sends nothing a second time.
+#[test]
+fn a_lost_answer_never_sends_anything_again() {
+    for (to, token, state) in [
+        ("zenodo", "lost-draft", SendState::Unknown),
+        ("zenodo", "lost-file", SendState::Partial),
+        ("gist", "lost-gist", SendState::Unknown),
+    ] {
+        let (server, engine, _folder) = noted_library();
+        let done = send(&engine, review(&engine, to, token), token);
+        assert_eq!(done.state, state, "{token}");
+        assert!(!done.files.iter().any(|name| name == "References.bib"), "{token}");
+        let mut arrived: Vec<_> = server.requests.lock().unwrap().iter().map(|r| r.line.clone()).collect();
+        assert!(!arrived.is_empty());
+        let all = arrived.len();
+        arrived.sort();
+        arrived.dedup();
+        assert_eq!(arrived.len(), all, "{token}: {arrived:?}");
+    }
+}
+
 /// Slow files, and someone who saves meanwhile.
 #[test]
 fn a_slow_upload_is_recorded_and_holds_up_no_other_change() {
@@ -552,4 +633,63 @@ fn a_slow_upload_is_recorded_and_holds_up_no_other_change() {
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
             .any(|name| name.starts_with("uploading-"))
     );
+}
+
+/// One yes in the window is one upload. Pressed again, or after the file
+/// changed, nothing more arrives.
+#[test]
+fn a_yes_in_the_window_uploads_once_and_only_what_was_shown() {
+    use crate::home::tests::{Fixture, LIBRARY};
+    use ibis_core::contract::home::*;
+    use std::fs;
+    crate::service::accounts::IN_TEST
+        .set(("Zenodo", "invented-token"))
+        .unwrap();
+    for changes in [false, true] {
+        let server = Server::answering(answers);
+        let mut fixture = Fixture::new();
+        fixture.http = Some(std::sync::Arc::new(server.http()));
+        fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
+        fs::write(
+            &fixture.library,
+            LIBRARY.replace("doi={not-a-doi}", "file={:local.pdf:PDF}"),
+        )
+        .unwrap();
+        let pdf = fixture.path("local.pdf");
+        fs::write(&pdf, b"%PDF-1.7\ninvented").unwrap();
+        let path = fixture.path("notes.md");
+        fs::write(&path, "Read [@lantern2026].\n").unwrap();
+        fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        let choice = HomeShareChoice {
+            pdfs: true,
+            way: Some(HomeShareAs::Pack),
+            ..Default::default()
+        };
+        let source = HomePackSource::CheckedDocument { path };
+        let mut job = fixture.run(HomeWork::PrepareShare { source, choice });
+        let share = loop {
+            let Some(HomeResult::Share { share }) = job.result else {
+                panic!("{}", job.status)
+            };
+            let Some(revision) = share.acknowledge else { break share };
+            job = fixture.run(HomeWork::AcknowledgeShare { revision });
+        };
+        let sends = &share.handoff.as_ref().unwrap().sends;
+        let yes = sends.iter().find_map(|offer| offer.confirmation.clone()).unwrap();
+        let arrived = || server.requests.lock().unwrap().len();
+        assert_eq!(arrived(), 0);
+        if changes {
+            fs::write(&pdf, b"%PDF-1.7\nsomething private").unwrap();
+        }
+        let first = fixture.run(HomeWork::Send {
+            confirmation: yes.clone(),
+        });
+        assert_eq!(first.result.is_some(), !changes, "{}", first.status);
+        let once = arrived();
+        assert_eq!(once > 0, !changes);
+        let again = fixture.run(HomeWork::Send { confirmation: yes });
+        assert!(again.result.is_none());
+        assert_eq!(again.status, Words(Language::default()).get("send-changed"));
+        assert_eq!(arrived(), once);
+    }
 }

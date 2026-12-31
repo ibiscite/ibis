@@ -38,6 +38,7 @@ jobs:
       mac: ${{ steps.changed.outputs.mac }}
       mac-core: ${{ steps.changed.outputs.core }}
       swift: ${{ steps.changed.outputs.swift }}
+      tests: ${{ steps.changed.outputs.tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,6 +56,9 @@ jobs:
             [ "$(state "$head")" = success ] ||
               [ "$(gh api "$REPO/commits/$head/check-runs?check_name=${1// /%20}" --jq '.check_runs[0].conclusion')" = success ]
           }
+          # A pull request that only changes pages nothing reads needs no build. Main tests every merge.
+          tests=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then tests=$(python3 scripts/verify.py HEAD^1 --needs-tests); fi
           mac=$(python3 scripts/verify.py HEAD^1 --needs-macos)
           # Only the Mac build notices Swift that no longer fits the contract or the bridge to Rust.
           swift=$(python3 scripts/verify.py HEAD^1 --needs-swift)
@@ -72,11 +76,13 @@ jobs:
           elif git diff --quiet HEAD^1 -- crates/ibis-os crates/ibis-native crates/ibis-native-ffi .github/workflows/ci.yml; then
             core=false
           fi
-          printf 'mac=%s\ncore=%s\nswift=%s\n' "$mac" "$core" "$swift" >> "$GITHUB_OUTPUT"
+          printf 'mac=%s\ncore=%s\nswift=%s\ntests=%s\n' "$mac" "$core" "$swift" "$tests" >> "$GITHUB_OUTPUT"
 
   # Only one main workflow runs at a time. Its independent jobs start together.
   # Pull requests read the caches saved by those same jobs on main.
   test:
+    needs: scope
+    if: needs.scope.outputs.tests == 'true'
     name: >-
       ${{ fromJSON('{"rust":"Quick check","rust-cli":"Test CLI","rust-daemon":"Test daemon",
         "windows":"Build Windows","linux":"Build and test Linux"}')[matrix.part] }}
@@ -245,7 +251,8 @@ jobs:
   # These tests use neither the WinUI bundle nor the desktop it runs on.
   windows-core:
     name: Test Windows core
-    if: ${{ !github.event.pull_request.draft }}
+    needs: scope
+    if: needs.scope.outputs.tests == 'true' && !github.event.pull_request.draft
     runs-on: windows-2025
     timeout-minutes: 30
     env:
@@ -391,8 +398,9 @@ jobs:
             echo "::error::No Mac was free, and this changes the Mac app, so it must build there. Run scripts/dev.sh check pull NUMBER on our own Mac."
             exit 1
           fi
-          jq -e '(.scope.outputs | {mac, "mac-core"} | map_values(. == "false")) as $unneeded | to_entries | all(.value.result == "success"
-            or ((.key | startswith("mac")) and (.value.result == "abandoned" or ($unneeded[.key] and .value.result == "skipped"))))' <<< "$NEEDS"
+          jq -e '(.scope.outputs | {mac, "mac-core", test: .tests, "windows-core": .tests} | map_values(. == "false")) as $unneeded
+            | to_entries | all(.value.result == "success" or ($unneeded[.key] and .value.result == "skipped")
+            or ((.key | startswith("mac")) and .value.result == "abandoned"))' <<< "$NEEDS"
           if jq -e 'any(.result == "abandoned")' <<< "$NEEDS" > /dev/null; then
             echo "::warning::No Mac was free, so this commit was not fully checked on a Mac."
           fi

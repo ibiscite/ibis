@@ -424,7 +424,7 @@ impl Document for Remote<'_> {
                 fields,
             )? {
                 Reversal::Ready(pending, back) => (pending, back),
-                Reversal::Left(claims) => return Outcome::back(claims, false),
+                Reversal::Left(claims) => return Outcome::back(claims),
             };
             *self.writing = Some((*pending, back.prefs.clone()));
             *self.back = Some(back);
@@ -433,11 +433,10 @@ impl Document for Remote<'_> {
         match back.place(self, self.app, snapshot) {
             Err(Problem::Changed) => {
                 let (pending, _) = self.writing.take().ok_or(Problem::Changed)?;
-                return Outcome::back(pending.left().map_err(|_| Problem::Changed)?, false);
+                return Outcome::back(pending.left().map_err(|_| Problem::Changed)?);
             }
             result => result?,
         }
-        let list = back.takes_list();
         if self.said.len() == 0 {
             let until = self.writing.as_ref().ok_or(Problem::Changed)?.0.until();
             self.step.get_or_init(|| Step::Write {
@@ -449,7 +448,7 @@ impl Document for Remote<'_> {
         }
         let (reply, claims) = self.result()?;
         reply?;
-        Outcome::back(claims, list)
+        Outcome::back(claims)
     }
 
     fn linking(&self) -> bool {

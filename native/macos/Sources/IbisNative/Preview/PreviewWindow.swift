@@ -113,7 +113,7 @@ final class PreviewReader: ObservableObject {
     private var marksTask: Task<Void, Never>?
     private var actTask: Task<Void, Never>?
     private var readTask: Task<Void, Never>?
-    @Published private var keys: [PreviewClient.Shortcut] = []
+    @Published private(set) var keys: [PreviewClient.Shortcut] = []
     private var nextJump = 0
     private var compactOpening = false
     var didOpen: ((PreviewDocumentInfo) -> Void)?
@@ -764,15 +764,6 @@ final class PreviewReader: ObservableObject {
         }
         if action == .readPage { readTask = task } else { actTask = task }
     }
-
-    func opensFullPreview(_ event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags.intersection([.option, .shift, .command, .control])
-        let character = event.keyCode == 76 ? "\r" : event.shortcutCharacter
-        return openKey?.matches(character, modifiers: modifiers) == true
-    }
-
-    /// The key that opens the paper in its own window.
-    var openKey: PickerActionKey? { PickerActionKey(keys.first { $0.id == "open-preview" }?.key) }
 
     private func textView(_ text: String, title: String) -> (NSScrollView, NSTextView) {
         let scroll = NSTextView.scrollableTextView()

@@ -33,7 +33,7 @@ pub(super) struct Browser {
     pub stale: Cell<bool>,
     /// What a change did, until the list that offers its Undo is read.
     pub done: RefCell<Option<(String, Option<Fingerprint>, bool)>>,
-    problem: RefCell<Option<String>>,
+    pub problem: RefCell<Option<String>>,
     /// Each AI request carries the actions offered for this review.
     asked: RefCell<Vec<AiAdditionConfirmation>>,
     /// The page asks again soon for what a read beside it finds.
@@ -41,6 +41,8 @@ pub(super) struct Browser {
     pub reading: Cell<bool>,
     pub pending: RefCell<std::collections::VecDeque<HomeLibraryChange>>,
     pub source_generation: Cell<u64>,
+    /// The message shown is the receipt of a file just written.
+    pub wrote: Cell<bool>,
     /// Of the rows on the page. It outlives the overview, which goes before the rows do.
     pub basis: RefCell<Option<HomeBasis>>,
     pub card: RefCell<Option<Rc<super::card::Sheet>>>,
@@ -227,7 +229,10 @@ impl Home {
         self.library.clear_requests();
         self.library.view.take();
         self.library.done.take();
-        self.toast.dismiss_all();
+        // A file that was written stays, and so does its receipt.
+        if !self.library.wrote.get() {
+            self.toast.dismiss_all();
+        }
         let mut query = self.library.query.borrow_mut();
         let list = query.list.take().filter(|list| {
             !matches!(
@@ -393,7 +398,7 @@ impl Home {
 
     /// Saves what a form or review holds, right away or after the work under way. The dialog stays until it is saved.
     pub(super) fn save_from(self: &Rc<Self>, dialog: adw::Dialog, error: gtk::Label, work: HomeWork) {
-        dialog.set_can_close(false);
+        crate::forms::set_working(&dialog, true);
         if self.busy.get() {
             self.library.saves.borrow_mut().push_back((dialog, error, work));
             return;
@@ -836,6 +841,8 @@ impl Home {
                         .lines(count)
                         .ellipsize(gtk::pango::EllipsizeMode::End)
                         .css_classes(classes)
+                        // The row says all of it, and a reader would say the title twice.
+                        .accessible_role(gtk::AccessibleRole::Presentation)
                         .build(),
                 );
             }
@@ -1986,7 +1993,7 @@ fn name_button(button: &gtk::MenuButton, name: &str) {
 }
 
 /// Names the menu's items for screen readers each time it opens.
-fn spoken(button: gtk::MenuButton) -> gtk::MenuButton {
+pub(super) fn spoken(button: gtk::MenuButton) -> gtk::MenuButton {
     if let Some(menu) = button.popover() {
         menu.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
     }
@@ -2015,6 +2022,7 @@ pub(crate) fn reference_rows(wrap: bool) -> gtk::SignalListItemFactory {
                         gtk::pango::EllipsizeMode::End
                     })
                     .css_classes(classes)
+                    .accessible_role(gtk::AccessibleRole::Presentation)
                     .build(),
             );
         }

@@ -114,3 +114,6 @@ impl Work {
         Ok(HomeResult::Report { report })
     }
 }
+
+#[cfg(test)]
+mod tests;

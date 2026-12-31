@@ -7,6 +7,13 @@ use std::io::{self, IsTerminal, Write};
 
 fn main() -> std::process::ExitCode {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let [_, ask, file] = arguments.as_slice()
+        && ask == ibis_os::atomic_file::ASK_ARGUMENT
+    {
+        return ibis_engine::write::answer_idle(file.as_ref()).into();
+    }
+    #[cfg(target_os = "macos")]
+    ibis_os::atomic_file::ask_in_child();
     #[cfg(target_os = "macos")]
     if arguments.len() == 2 && arguments[1] == "__install_image" {
         return if ibis_engine::updates::install_image().is_ok() {
@@ -136,6 +143,11 @@ fn main() -> std::process::ExitCode {
         stderr: io::stderr().is_terminal(),
         stdin: io::stdin().is_terminal(),
     };
+    // A Windows console shows colour codes as text until a program switches them on.
+    #[cfg(windows)]
+    for console in [console::Term::stdout(), console::Term::stderr()] {
+        let _ = console.features().colors_supported();
+    }
     let status = guarded(stdout, ibis::json_before_options_end(&arguments), |output| {
         if arguments.len() == 2
             && matches!(
@@ -155,7 +167,9 @@ fn main() -> std::process::ExitCode {
                 code
             }
         } else {
-            ibis::run(arguments, io::stdin().lock(), output, io::stderr(), mode)
+            let status = ibis::run(arguments, io::stdin().lock(), output, io::stderr(), mode);
+            ibis::tell_news(&mut io::stderr(), mode);
+            status
         }
     });
     #[cfg(unix)]

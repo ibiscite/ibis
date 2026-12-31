@@ -22,7 +22,8 @@ pub(super) static ABILITY: Ability = Ability {
     help: include_str!("help.md"),
     after_help: Some(
         "Works that cite at least one of the draft's references, the most shared first. OpenAlex gets\n\
-         the DOIs of up to 100 references and the date, never the draft, its path or its label.\n\n\
+         the DOIs of up to 100 references, its own numbers for those works and the dates,\n\
+         never the draft, its path or its label.\n\n\
          Example:\n  ibis new-works chapter.docx --since 2026-01-31 --label \"Chapter 2\"",
     ),
     reads: Reads::AnyLibrary,

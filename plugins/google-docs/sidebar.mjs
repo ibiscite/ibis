@@ -264,6 +264,11 @@ async function lookAgain() {
 addEventListener("focus", lookAgain);
 document.documentElement.onmouseenter = lookAgain;
 
+// What stands in the way of writing a citation again, by its id.
+const held = fields => id => ({
+  suggestion: words.heldSuggestion, break: words.heldBreak, object: words.heldObject, split: words.heldSplit,
+})[fields.find(f => f.id === id)?.held] ?? words.heldSplit;
+
 async function listDocument(result, doc = googleDocument(), late = () => false) {
   const snapshot = await doc.read(), shown = await doc.held();
   // What is chosen in this list is for the tab it lists.
@@ -282,10 +287,13 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
   styleWaits(false);
   get("edit-bibliography").hidden = !bibliography;
   get("bibliography").hidden = !!bibliography;
-  const edited = settings.list?.issues.length ? element("button", words.restore) : null;
+  const why = held(shown.fields);
+  const listHeld = settings.list?.issues.includes("held");
+  const edited = settings.list?.issues.length && !listHeld ? element("button", words.restore) : null;
   if (edited) edited.onclick = () => perform(() => change("restore", { field: bibliography, original: surveyed.list }));
-  get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited] : []));
-  get("unlink").hidden = !citations.length && !bibliography;
+  get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited]
+    : listHeld ? [element("small", why(bibliography))] : []));
+  get("unlink").hidden = get("download").hidden = !citations.length && !bibliography;
   await listPlain(doc, late).catch(() => { get("plain-area").hidden = true; });
   if (late()) return;
   listed = listing(shown);
@@ -302,7 +310,7 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
     rows.append(card);
     const { issues, actions } = settings.fields[at];
     card.open = !!(issues.length || actions.length || original.damaged);
-    if (issues.length) body.append(element("small", issues.map(id => words[id]).join(" · ")));
+    if (issues.length) body.append(element("small", issues.map(id => id === "held" ? why(original.id) : words[id]).join(" · ")));
     for (const action of actions) {
       const choice = element("button", words[action]);
       choice.onclick = () => perform(() => change(action, { field: original.id, original }));
@@ -331,12 +339,13 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
   }
   if (!result) return;
   const left = new Set(result.kept.map(f => f.id));
-  const texts = left.size ? (await doc.read()).fields.filter(f => left.has(f.id) && !isBibliography(f)).map(f => f.text) : [];
-  const named = () => [words.kept, ...texts].join("\n");
+  const texts = left.size ? (await doc.read()).fields.filter(f => left.has(f.id) && !isBibliography(f)) : [];
+  const stay = new Set(result.kept.filter(({ reason }) => reason === "held").map(f => f.id));
   const settle = leftToSettle(result, {
-    edited: named, held: named, list: () => words.listEdited, library: () => words.libraryKept,
+    edited: () => [words.kept, ...texts.filter(f => !stay.has(f.id)).map(f => f.text)].join("\n"),
+    held: () => texts.filter(f => stay.has(f.id)).map(f => `${f.text}: ${why(f.id)}`).join("\n"),
+    list: () => words.listEdited, library: () => words.libraryKept,
   });
-  // Kept and held ones are named together, once.
   if (result.unresolved) settle.push(words.notUpdated);
   if (settle.length) tell([...new Set(settle)].join("\n"));
   else if (!result.written) tell(words.noUpdates);

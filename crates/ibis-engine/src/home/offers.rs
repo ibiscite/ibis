@@ -157,6 +157,8 @@ pub(super) struct Offers {
     pub engine: Option<Engine>,
     /// The document names its own bibliography, so another library changes nothing in it.
     pub own: bool,
+    /// The library a report was read from. The overview says none.
+    pub library: Option<Fingerprint>,
 }
 
 /// Unique across connections, so an offer made before a reconnect finds
@@ -166,12 +168,20 @@ pub(super) fn revision() -> Result<u64, EngineError> {
     Ok((bits >> 11).max(1))
 }
 
+/// What one document's report said Check Document would send, and which of it
+/// the person has sent. A later check of the document sends only that again.
+#[derive(Clone, Default)]
+pub(crate) struct Asked {
+    pub path: String,
+    pub shown: crate::online::Outgoing,
+    pub approved: crate::online::Outgoing,
+}
+
 /// A document's report, a library check's report and the overview are shown
 /// at once, and each ends only when a newer one of its kind arrives.
 #[derive(Default)]
 pub(super) struct Memory {
-    /// The document last checked with Check Document, which may ask online services.
-    pub online: Option<String>,
+    pub online: Asked,
     /// The selected document survives a report refresh. Only a new selection
     /// or a closed session retires its file buttons.
     pub files: Vec<(HomeOffer, Target)>,
@@ -219,6 +229,7 @@ impl Memory {
             saves: None,
             checked: None,
             own: false,
+            library: None,
             engine: None,
         });
         Ok(actions)

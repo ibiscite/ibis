@@ -339,7 +339,12 @@ impl Session {
             message(words, vec![]);
         }
         if let Some(reason) = self.refused {
-            message(say(reason), vec![]);
+            let mut actions = vec![];
+            if reason == crate::picker::correction::NEEDS_AUTOMATION {
+                let allow = Press::Permission(PickerPermission::Automation);
+                actions.push(controls.add("allow-word", say("picker-allow-word"), allow));
+            }
+            message(say(reason), actions);
         } else if let Some(change) = &self.correction {
             let (plan, live) =
                 self.known
@@ -1322,8 +1327,10 @@ impl Session {
                 Press::OpenIdentifier(link),
             ));
         }
+        let adds = commands::command(Id::AddReference).installed();
         if (self.desktop() || pane)
-            && self.person.field.is_empty()
+            // Without a library there is nothing to search, whatever is typed.
+            && (self.person.field.is_empty() || self.source.is_none())
             && screen.sections.is_empty()
             && self.person.draft.is_empty()
         {
@@ -1343,7 +1350,7 @@ impl Session {
                 Some(lib) if lib.condition == Ready && self.references == Some(0) => Some((
                     named("library-empty-title", &lib.name),
                     Some(say("setup-empty-line")),
-                    (!pane).then_some(("picker-add-reference", Id::AddReference)),
+                    (!pane && adds).then_some(("picker-add-reference", Id::AddReference)),
                 )),
                 _ => None,
             };
@@ -1368,6 +1375,7 @@ impl Session {
             && !self.person.field.is_empty()
             && !screen.searching
             && self.correction.is_none()
+            && adds
         {
             miss.buttons.push(controls.add(
                 "add-reference",
@@ -1601,11 +1609,14 @@ impl Session {
                 } else {
                     "picker-online-bibtex"
                 }),
-                text: std::iter::once(preview.contents.clone())
+                text: std::iter::once(few_names(&preview.contents, language))
                     .chain(file.iter().map(|p| p.display().to_string()))
                     .chain(preview.attachment.clone())
                     .collect(),
-                changes: Some(preview.changes.clone()),
+                changes: Some(ibis_core::contract::change::ChangeSet {
+                    diff: few_names(&preview.changes.diff, language),
+                    ..preview.changes.clone()
+                }),
                 sends: None,
                 buttons: actions,
             });
@@ -1721,8 +1732,9 @@ impl Session {
         let mut footer = Vec::new();
         let mut main = None;
         let mut row_menus = Vec::new();
-        let no_source = self.known.front.pane && self.source.is_none() && status.is_empty();
-        let mut says = self.messages(&screen, &mut controls, format, status, no_source);
+        let pane = self.known.front.pane;
+        let no_source = self.source.is_none() && status.is_empty() && (pane || self.known.library.is_none());
+        let mut says = self.messages(&screen, &mut controls, format, status, pane && no_source);
         let front = &self.known.front;
         let written = self.known.citation_now();
         let style = self.current_style();
@@ -1926,9 +1938,16 @@ impl Session {
             tour_step: None,
             announcement: None,
         };
+        // Its button is grey, and Return does nothing: the reason stands where the matches would.
+        if let Some(why) = self.search_refusal().filter(|_| self.panel.is_none())
+            && let Some(empty) = &mut scene.empty
+        {
+            empty.detail = Some(empty.detail.take().map_or(why.clone(), |old| format!("{why}\n{old}")));
+        }
         if !practice && self.panel.is_none() && self.review.is_none() && self.paper.is_none() && self.reading.is_none()
         {
             self.commands(&screen, &mut scene, &mut bindings);
+            self.open_on_return(&screen, &mut scene, &bindings);
             if self.menu.is_some() {
                 // They speak of the search behind the menu.
                 scene.count = None;
@@ -1959,6 +1978,12 @@ impl Session {
             bindings.retain(|binding| allowed(&binding.0));
             scene.footer.clear();
             scene.row_menus.clear();
+            // A page is typed and Return ends it, as in any one-line field.
+            if let Some(PickerPanel::Details { close, .. }) = &scene.panel
+                && let Some(done) = scene.buttons.iter_mut().find(|b| b.id == *close)
+            {
+                done.keys.extend(key("Return", vec![]));
+            }
         }
         if !self.embedded() {
             self.shortcuts(
@@ -1991,4 +2016,53 @@ impl Session {
         self.remember(shown);
         scene
     }
+}
+
+/// What is saved, with a long list of authors cut short: a card's buttons stay in reach.
+fn few_names(contents: &str, language: Language) -> String {
+    const SHOWN: usize = 5;
+    let lines = contents.lines().map(|line| {
+        let field = line.split('=').next().unwrap_or_default();
+        let field = field.trim_start_matches(['+', '-']).trim();
+        let (between, end) = if matches!(field, "author" | "editor") {
+            (" and ", '}')
+        } else {
+            ("; ", '·')
+        };
+        let names: Vec<_> = line.split(between).collect();
+        if names.len() <= 2 * SHOWN {
+            return line.to_owned();
+        }
+        let count = (names.len() - SHOWN).to_string();
+        let more = crate::catalogue::say(language, "home-share-more", &[("count", &count)]);
+        let last = names[names.len() - 1];
+        let end = last.rfind(end).map_or("", |at| &last[at..]);
+        let space = if end.starts_with('·') { " " } else { "" };
+        format!("{} {more}{space}{end}", names[..SHOWN].join(between))
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn a_long_list_of_authors_is_cut_short_on_the_save_card() {
+    let names: Vec<_> = (1..=300).map(|n| format!("Reed{n}, Ana")).collect();
+    let few = |text: &str| few_names(text, Language::English);
+    let bib = format!(
+        "@article{{reed,\n  author = {{{}}},\n  title = {{Tide}}\n}}",
+        names.join(" and ")
+    );
+    assert_eq!(
+        few(&bib),
+        "@article{reed,\n  author = {Reed1, Ana and Reed2, Ana and Reed3, Ana and Reed4, Ana and Reed5, Ana and 295 more},\n  title = {Tide}\n}"
+    );
+    assert_eq!(
+        few(&format!("+  author = {{{}}},", names.join(" and "))),
+        "+  author = {Reed1, Ana and Reed2, Ana and Reed3, Ana and Reed4, Ana and Reed5, Ana and 295 more},"
+    );
+    assert_eq!(
+        few(&format!("Tide\n{} · 2023\n10.5555/tide", names.join("; "))),
+        "Tide\nReed1, Ana; Reed2, Ana; Reed3, Ana; Reed4, Ana; Reed5, Ana and 295 more · 2023\n10.5555/tide"
+    );
+    let short = "Tide\nReed, Ana; Tide Group · 2023";
+    assert_eq!(few(short), short);
 }

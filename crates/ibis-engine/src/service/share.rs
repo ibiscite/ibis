@@ -388,6 +388,33 @@ impl Engine {
         })
     }
 
+    /// Which of `items` have a PDF that is there, by the library files that name
+    /// them. Each file is read once, however many of its references are asked for.
+    pub(crate) fn with_pdf_here<'a>(
+        &self,
+        items: impl Iterator<Item = &'a ItemRef>,
+        cancel: &Cancellation,
+    ) -> HashSet<ItemRef> {
+        let Ok(state) = self.state() else { return HashSet::new() };
+        let picks: Vec<_> = items
+            .filter_map(|item| {
+                let selector = ItemSelector::Id(item.clone());
+                select(state.index.snapshot(), &state.libraries, &selector).ok()
+            })
+            .filter(|pick| matches!(self.owner(&state, pick), Ok(Owner::File(_))))
+            .map(|pick| (0, pick.clone()))
+            .collect();
+        let found = self.attachment_paths(&state, &picks, false, true, cancel);
+        let there = |found: &Attachments<AttachedPath>| {
+            let mut files = found.files.iter();
+            files.any(|file| file.pdf && ibis_sources::openable_file(&file.path).is_some())
+        };
+        std::iter::zip(&picks, found.unwrap_or_default())
+            .filter(|(_, found)| there(found))
+            .map(|((_, pick), _)| pick.object.id().clone())
+            .collect()
+    }
+
     /// Whether a library file names a PDF for `item`, there or not.
     pub(crate) fn names_pdf(&self, item: &ItemRef) -> bool {
         let named = || {

@@ -27,6 +27,8 @@ const CONNECT: Duration = Duration::from_secs(5);
 const REQUEST: Duration = Duration::from_secs(15);
 /// One page of zotero.org items: 50 full items, with room for long notes and abstracts.
 const ZOTERO_WEB_BODY: u64 = 16 * 1024 * 1024;
+/// How long a transfer goes on before it looks again whether it still may.
+const ASK_AGAIN: Duration = Duration::from_millis(200);
 pub(crate) const REDIRECTS: usize = 5;
 
 /// Dynamic addresses are accepted only as part of a checked, typed search.
@@ -89,6 +91,26 @@ fn spacing(url: &Url) -> Duration {
         Some("api.crossref.org") => Duration::from_millis(210),
         Some("api.openalex.org") => Duration::from_millis(110),
         _ => Duration::ZERO,
+    }
+}
+
+/// Reads on only while the person allows it, so a long upload or download
+/// stops soon after they turn it off, wherever it is.
+pub(super) struct Allowed<'a, R> {
+    http: &'a Http,
+    body: R,
+    asked: Option<Instant>,
+}
+
+impl<R: Read> Read for Allowed<'_, R> {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if self.asked.is_none_or(|at| at.elapsed() >= ASK_AGAIN) {
+            if self.http.stopped().is_some() {
+                return Err(std::io::Error::other("stopped"));
+            }
+            self.asked = Some(Instant::now());
+        }
+        self.body.read(out)
     }
 }
 
@@ -258,6 +280,21 @@ impl Http {
         })
     }
 
+    /// `body`, for as long as this client may go online.
+    pub(super) fn allowed<R: Read>(&self, body: R) -> Allowed<'_, R> {
+        Allowed {
+            http: self,
+            body,
+            asked: None,
+        }
+    }
+
+    /// Why this client may no longer go online. A transfer that broke off then
+    /// was stopped, whatever the connection says.
+    pub(crate) fn stopped(&self) -> Option<EngineError> {
+        self.permission(None).err()
+    }
+
     #[cfg(test)]
     pub(crate) fn local(url: Url) -> Self {
         Self::new(Some(url))
@@ -377,16 +414,17 @@ impl Http {
         self.cancel.check()
     }
 
-    /// Send `body` with a bearer `token`, for what the person asked
+    /// Send `size` bytes of `body` with a bearer `token`, for what the person asked
     /// for. Only to `url`'s own host, never following a redirect, and with
-    /// up to ten minutes for a large file.
+    /// up to ten minutes for a large file, unless the person stops it.
     pub(crate) fn send(
         &self,
         method: &str,
         url: &Url,
         token: &str,
         content_type: &str,
-        body: impl ureq::AsSendBody,
+        body: impl Read,
+        size: u64,
     ) -> Result<Response<Body>, EngineError> {
         let url = self.target(url, None)?;
         let authorization = format!("Bearer {token}");
@@ -395,15 +433,28 @@ impl Http {
             "PUT" => self.agent.put(url.as_str()),
             _ => return Err(service()),
         };
-        request
+        let request = request
             .header("Authorization", authorization.as_str())
             .header("Content-Type", content_type)
-            .header("Accept", "application/json")
+            .header("Accept", "application/json");
+        self.upload(request, body, size, Duration::from_secs(600))
+    }
+
+    /// Send `body` with a request made elsewhere, for as long as the person allows it.
+    pub(crate) fn upload(
+        &self,
+        request: ureq::RequestBuilder<ureq::typestate::WithBody>,
+        body: impl Read,
+        size: u64,
+        within: Duration,
+    ) -> Result<Response<Body>, EngineError> {
+        request
+            .header("Content-Length", size)
             .config()
-            .timeout_global(Some(Duration::from_secs(600)))
+            .timeout_global(Some(within))
             .build()
-            .send(body)
-            .map_err(unreached)
+            .send(ureq::SendBody::from_reader(&mut self.allowed(body)))
+            .map_err(|error| self.stopped().unwrap_or_else(|| unreached(error)))
     }
 
     /// Only send the printed reporter triples, never names or the pasted reference list.

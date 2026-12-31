@@ -66,7 +66,8 @@ function cursor_(doc, ctx) {
     section = up;
     kind = up.getType();
   } while ([type.TABLE_CELL, type.TABLE_ROW, type.TABLE].includes(kind));
-  let segment = null, content = ctx.body.body.content;
+  // The text itself is "", a note is its ID. Google drops null on the way to the sidebar.
+  let segment = "", content = ctx.body.body.content;
   if (kind === type.FOOTNOTE_SECTION) {
     // Apps Script doesn't name the note. Two notes that say the same can't be told apart.
     // It also leaves out what is no text, such as an equation.
@@ -168,7 +169,7 @@ function context_(tab = DocumentApp.getActiveDocument().getActiveTab().getId()) 
 // Each range carries its own code and preferences, and marks only the citation
 // itself, in the text or in its note. A copy may have a new document, tab,
 // range and footnote ID. Never use any of those as storage keys.
-// A citation Ibis can't write again is `held`: it stays, and so does the rest.
+// A citation Ibis can't write again is `held`, with what stands in the way: it stays, and so does the rest.
 function snapshot_(ctx) {
   const { id, tab, revision, cursor, body, main, notes, names } = ctx;
   const grouped = new Map();
@@ -180,12 +181,11 @@ function snapshot_(ctx) {
       if (!names.has(key)) names.set(key, []);
       names.get(key).push(named.namedRangeId);
       const [first] = named.ranges, last = named.ranges.at(-1);
-      const segment = first.segmentId || null;
+      const segment = first.segmentId || "";
       const from = first.startIndex ?? 0, to = last.endIndex;
-      const entry = grouped.get(key) || { from, to, segment, count: +count, parts: new Map(), held: false };
+      const entry = grouped.get(key) || { from, to, segment, count: +count, parts: new Map(), held: null };
       // Docs can split a range when somebody edits inside it.
-      entry.held = entry.held || named.ranges.length !== 1 || entry.from !== from || entry.to !== to ||
-        entry.segment !== segment;
+      if (named.ranges.length !== 1 || entry.from !== from || entry.to !== to || entry.segment !== segment) entry.held = "split";
       entry.parts.set(+n, chunk);
       grouped.set(key, entry);
     }
@@ -216,15 +216,15 @@ function snapshot_(ctx) {
       lead: lead_(story, from),
       code: data?.code || (bibl ? " ADDIN ZOTERO_BIBL {" : " ADDIN ZOTERO_ITEM CSL_CITATION {"),
       broken: !data?.code,
-      held: held || text.includes("\ufffc") || (!bibl && text.includes("\n")) ||
-        story.suggested.some(e => e.startIndex < to && from < e.endIndex),
+      held: story.suggested.some(e => e.startIndex < to && from < e.endIndex) ? "suggestion"
+        : text.includes("\ufffc") ? "object" : !bibl && text.includes("\n") ? "break" : held,
       text: text.replaceAll("\n", "\r"),
       around: [story.plain.slice(Math.max(0, from - 24), from), story.plain.slice(to, to + 24)] });
   }
   sort_(fields);
   fields.forEach((f, i) => {
     const last = fields[i - 1];
-    if (last && last.segment === f.segment && f.from < last.to) f.held = last.held = true;
+    if (last && last.segment === f.segment && f.from < last.to) for (const each of [f, last]) each.held = each.held || "split";
   });
   // What a note says decides whether its citations can leave it.
   const said = Object.fromEntries(main.refs.map(r => {
@@ -582,7 +582,7 @@ function findPlain(before, texts) {
       }
     }
   };
-  look(ctx.main, null);
+  look(ctx.main, "");
   ctx.main.refs.forEach((r, i) => look(ctx.notes[r.footnoteReference.footnoteId], r.footnoteReference.footnoteId, r.startIndex, i));
   return sort_(spots);
 }
@@ -602,13 +602,13 @@ function attachWord(before, fields, prefs, edits, source, sure) {
   const ctx = context_();
   if (ctx.id !== before.id || ctx.tab !== before.tab || !unchanged_(ctx, before) ||
       snapshot_(ctx).prefs || !fields.length || edits && fields.length !== edits.length) return false;
-  let last = { at: 0, to: 0, segment: null };
+  let last = { at: 0, to: 0, segment: "" };
   const unsure = [];
   for (const f of fields) {
     const text = f.text.replaceAll("\r", "\n");
     const ref = f.note ? ctx.refs[f.note - 1] : null;
     if (!text || text.includes("\ufffc") || f.note && (!ref || f.id === "bibl")) return false;
-    const segment = ref?.footnoteReference.footnoteId ?? null;
+    const segment = ref?.footnoteReference.footnoteId ?? "";
     const story = segment ? ctx.notes[segment] : ctx.main, { plain, lines } = story;
     const [from, again] = said_(story, text);
     if (from == null || again != null) return false;

@@ -1215,11 +1215,11 @@ picker-word-refused =
         [selection] 挿入されませんでした。ここには引用を追加できません。本文をクリックして、もう一度お試しください。
         [protected] 挿入されませんでした。この書類は保護されているか、読み取り専用です。Wordで編集を許可して、もう一度お試しください。
         [zotero] 挿入されませんでした。この書類の引用はZoteroが管理しています。Ibisに切り替えるには、書類のコピーを作成し、そのコピーでWordの「ホーム」タブからIbisを開いて「引用を更新」を選択してください。引用はピッカーに残っています。
-        [unreadable] 挿入されませんでした。この書類にすでにある引用を読み込めませんでした。
+        [unreadable] 挿入されませんでした。この書類にすでにある引用を読み込めませんでした。Wordの「ホーム」タブからIbisを開き、表示される引用を確認してから、もう一度お試しください。
         [reference] 挿入されませんでした。参考文献がライブラリに見つかりませんでした。
         [another-work] 挿入されませんでした。{ word-pane-refusal-another-work }
-        [citation] 挿入されませんでした。書類の引用スタイルでは、この引用の書式を設定できません。
-        [locator] 挿入されませんでした。書類の引用スタイルでは、入力したページや節を表示できません。
+        [citation] 挿入されませんでした。書類の引用スタイルでは、この引用の書式を設定できません。参考文献の情報を確認するか、別のスタイルを選んでから、もう一度お試しください。
+        [locator] 挿入されませんでした。書類の引用スタイルでは、入力したページや節を表示できません。それを削除するか、別のスタイルを選んでから、もう一度お試しください。
         [style] 挿入されませんでした。 「設定」›「引用」で.cslファイルを追加するか、別のスタイルを選択してください。
         [too-large] 挿入されませんでした。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
@@ -1353,7 +1353,6 @@ home-checked =
        *[other] {" · "}要確認 { $findings } 件
     }
 home-local-check = オフラインで確認しました。DOIも確認するには、オンライン操作をオンにしてください。
-home-local-first = オフラインで確認しました。DOIも確認するには、「{ home-check-document }」を選んでください。
 home-incomplete-check = 書類の一部を確認できませんでした。
 home-check-marker = 読み取れない引用マーカー
 home-check-field = 情報が壊れた引用です。挿入し直してください
@@ -2097,7 +2096,6 @@ bib-change-none = 変更はありません。
 ## picks by the number. Write the number as `{ $count }`, not as a word.
 
 obsidian-no-matches = 一致する参考文献がありません
-obsidian-type-to-search = 入力して参考文献を検索
 obsidian-update-ibis = Ibis：新しいバージョンの ibisコマンドが必要です。Ibisをアップデートしてから、もう一度お試しください。
 obsidian-not-installed = Ibis：ibisコマンドが見つかりませんでした。ibiscite.orgからIbisをインストールするか、このプラグインの設定でコマンドのパスを指定してください。
 obsidian-failed = Ibis：{ $reason }
@@ -2109,8 +2107,6 @@ obsidian-not-in-libraries-to-edit = Ibis：{ $key } がライブラリにない�
 obsidian-shared-key = Ibis：{ $key } を使う文献が複数あるため、ここではこの引用を編集できません。
 obsidian-put-cursor = Ibis：編集するには、[@key, p. 4] のような引用にカーソルを置いてください。
 obsidian-no-note-at = Ibis：{ $path } にノートがありません。
-obsidian-search-placeholder = 著者、タイトル、年、キーで検索。p 12のようにページを追加
-obsidian-edit-placeholder = 参考文献を追加するか、Enterキーで引用を更新
 obsidian-key-insert = 挿入
 obsidian-key-update = 更新
 obsidian-key-add = もう1件追加
@@ -2120,30 +2116,7 @@ obsidian-link-note = ノートにリンク
 obsidian-key-keep = 保持して検索を続ける
 obsidian-key-back = 検索に戻る
 obsidian-key-cancel = キャンセル
-obsidian-chip = { $title }。クリックすると、ページ番号や文言を変更できます。
-obsidian-remove = 削除
-obsidian-page-or-place = ページまたは箇所
-obsidian-before = 前に付けるテキスト
-obsidian-before-example = 参照
-obsidian-after = 後ろに付けるテキスト
-obsidian-after-example = 強調は引用者
-obsidian-place-kind = 場所の種類
-obsidian-author = 著者
-obsidian-author-brackets = 括弧内
-obsidian-author-sentence = 文中
-obsidian-author-none = 省略
-obsidian-add-another = もう1件追加
-obsidian-insert = 挿入
-obsidian-update = 更新
-obsidian-insert-row = { $citation } を挿入
-obsidian-update-row = { $citation } に更新
-obsidian-no-key-to-cite = Ibis：この参考文献に引用キーがありません。
-obsidian-missing-details = Ibis：この検索結果には引用に必要な情報がありません。検索し直してください。
-obsidian-no-key = 引用キーなし
-obsidian-author-left-out = 著者名を省略
-obsidian-chosen = 選択済み
 obsidian-in-this-note = このノート内
-obsidian-recent = 最近
 obsidian-note-changed = Ibis：引用中にノートが変更されたため、挿入できませんでした。もう一度お試しください。
 obsidian-missing = ライブラリにありません。
 obsidian-missing-keys = ライブラリにありません：{ $keys }。
@@ -2204,9 +2177,6 @@ obsidian-open-note-for = { $key } のノートを開く
 # How many works a note cites, in the References view and the status bar.
 obsidian-byline-pair = { $first }、{ $second }
 obsidian-byline-others = { $first }{ row-et-al }
-obsidian-picked-count = { $count ->
-   *[other] 参考文献 { $count } 件
-}
 obsidian-cited-count = { $count } 件を引用
 # How many of a note's citations are not in the libraries, after the above.
 obsidian-missing-count = 見つからない参考文献{ $count }件
@@ -2322,7 +2292,6 @@ word-pane-more = その他
 word-pane-prefix = 前に付けるテキスト
 word-pane-suffix = 後ろに付けるテキスト
 word-pane-omit-author = 著者名を省略
-word-pane-author-omitted = 著者名を省略
 word-pane-in-citation = この引用に含まれる参考文献
 word-pane-remove = { $title } を削除
 word-pane-citations = 引用
@@ -2335,8 +2304,6 @@ word-pane-missing = 文献情報が不足
 word-pane-held = 承諾または元に戻す必要がある変更を含んでいます
 word-pane-keep = 保持
 word-pane-restore = 復元
-word-pane-citation-copied = 引用をコピーしました。
-word-pane-pdf-open-failed = この PDF を開けませんでした。
 word-pane-update-citation = 引用を更新
 word-pane-swap = 置き換え
 word-pane-cancel = キャンセル
@@ -2382,7 +2349,6 @@ word-pane-action-selection = ここには追加できません。本文をクリ
 word-pane-action-protected = この書類は保護されているか、読み取り専用です。Wordで編集を許可してから、もう一度お試しください。
 word-pane-action-halfway = 変更の途中でWordが停止しました。文書が元の状態に戻るまで［元に戻す］を選び、もう一度実行してください。
 word-pane-action-citation-changed = 選択した引用が変更されました。引用を読み込み直してください。
-word-pane-action-style-placement = 引用の位置が本文内または注のまま変わらないスタイルを選んでください。
 word-pane-action-clues-changed = 文書が変更されました。仮の引用を検索し直してください。
 word-pane-action-field-missing = Wordに新しいフィールドが保持されませんでした。
 word-pane-action-clues-not-formatted = Ibisで選択した仮の引用すべての書式を設定できませんでした。
@@ -2445,9 +2411,9 @@ app-library-zotero-web-try-again = zotero.orgを読み込めませんでした�
 picker-native-zotero-web = zotero.org
 settings-zotero-web-my-library = マイライブラリ
 settings-zotero-web = zotero.org
-settings-zotero-web-line = Zoteroアプリなしでzotero.orgのライブラリを使えます。Ibisはキーで読み込み、オフラインでも使えるようにこのコンピュータにコピーを保存します。読み取り専用です。
+settings-zotero-web-line = Zoteroアプリなしでzotero.orgのライブラリを使えます。Ibisはキーで読み込み、オフラインでも使えるようにこのコンピュータにコピーを保存します。文献が追加されるのは、あなたが確認した後だけです。
 settings-zotero-web-key = APIキー
-settings-zotero-web-key-line = キーは設定ファイルではなく、このコンピュータのパスワード保管庫に保存されます。読み取り専用のキーで十分です。
+settings-zotero-web-key-line = キーは設定ファイルではなく、このコンピュータのパスワード保管庫に保存されます。検索と引用には読み取り専用のキーで十分です。
 settings-zotero-web-key-saved = このコンピュータに保存済み
 settings-zotero-web-key-none = 未追加
 account-identity = { $name } · キー ID { $id }
@@ -2524,7 +2490,7 @@ libreoffice-addon-selection = 本文または脚注にカーソルを置いて�
 libreoffice-addon-not-in-citation = 引用にカーソルを置いてやり直してください。
 libreoffice-addon-kept-edited = 引用または文献リストが手作業で変更されているため、Ibisはそのまま残しました。Ibisでもう一度書き込むには、「引用を更新」を選んでください。
 libreoffice-addon-restore-edited = 引用または文献リストが手作業で変更されているため、Ibisはそのまま残しました。変更をIbisの内容に置き換えますか？
-libreoffice-addon-kept-held = 引用または文献リストのテキストに、承認待ちの変更、注、画像のいずれかが含まれているため、Ibisはそのまま残しました。先にそれを処理してから、「引用を更新」を選んでください。
+libreoffice-addon-kept-held = 引用または文献リストのテキストに、承認待ちの変更、リンク、注、画像のいずれかが含まれているため、Ibisはそのまま残しました。先に変更を承認または却下するか、それを取り除いてから、「引用を更新」を選んでください。
 libreoffice-addon-copied = 引用のように見えて更新できないテキストがあるため、Ibisはそのまま残しました。LibreOfficeはコピーした引用を通常のテキストとして貼り付けます。更新可能な引用にしたい場所では、文献をもう一度引用してください。
 libreoffice-addon-typed-protected = この引用は文書の保護された部分にあるため、テキストのまま残します。
 libreoffice-addon-file-kept = このファイル内の引用をWriterで更新可能にできませんでした。別の形式で保存する前に「引用を更新」を選んでください。
@@ -2626,12 +2592,9 @@ word-pane-include-paginated-urls = ページ番号のある論文のURLを参考
 word-pane-use-medline-abbreviations = MEDLINEの雑誌略名を使う
 word-pane-reconnected = Ibisの再起動に伴いウィンドウを再読み込みしました。やり直してください。
 word-pane-action-automation-failed = { word-pane-word-error }
-word-pane-action-automation-code = Wordでこの操作を完了できませんでした（エラー { $code }）。
 word-pane-action-need-key = --keyで文献を指定してください。
 word-pane-action-need-field = readの一覧から--fieldで引用を選んでください。
 word-pane-action-unknown-command = 不明なコマンド：{ $command }
-word-pane-action-unknown-field = 該当するフィールドがありません：{ $id }
-word-pane-action-document-switched = 別の文書が前面に移動したため、Ibisは変更を中止しました。
 word-pane-other-citations = { $count ->
    *[other] { $app } の引用 { $count } 件は変更されません。{ $app } で更新してください。
 }
@@ -2798,12 +2761,12 @@ demo-slide-latex-line = Ibisはアプリごとに形式を記憶します。こ�
 demo-slide-markdown = 文を書きながら引用
 demo-slide-markdown-line = ショートカットを押し、著者とページを入力すると、その位置に引用が入ります。Pandocが文献リストと一緒に整形します。
 demo-slide-word = Wordで編集できる引用
-demo-slide-word-line = Wordで更新できる引用フィールドと対応する文献リストの項目を挿入します。
+demo-slide-word-line = Wordで更新できる引用フィールドを挿入します。文献リストは必要なときに追加します。
 demo-slide-check = 送信前に出典の抜けを発見
 demo-slide-share = 引用した文献を共有
 demo-slide-share-line = 共同作業者が自分のツールで開ける読書リストとライブラリファイルです。
 demo-slide-ai = AIアプリがライブラリに問い合わせ
-demo-slide-ai-line = AIアプリがIbisのMCPツールで検索、引用、検証し、実在する文献を使います。
+demo-slide-ai-line = AIアプリがIbisにつながると、ライブラリを検索し、そこから引用し、引用した内容を確認します。
 demo-explain-how = Ibisの仕組み
 demo-explain-how-line = Ibisはライブラリを元の場所で読み取り、エディタに合った形式で各引用を書き込みます。
 demo-explain-library = 自分のライブラリ
@@ -3211,7 +3174,7 @@ cli-check-near = { $keys } のことですか？
 cli-check-candidate = 候補：{ $work }
 cli-check-add = 引用キーに { $source } を追加：ibis bib add REFS.bib { $key }={ $source }
 cli-check-ambiguous = 複数の文献に一致するキーです
-cli-check-duplicate = ライブラリ内でキーが重複するため、どちらも使いません
+cli-check-duplicate = ライブラリの複数の項目がこのキーを使っているため{ $at }、別の文献を引用するおそれがあります
 cli-check-damaged = ライブラリの項目を読み取れません
 cli-check-cut-short = 大きすぎて読み切れなかったライブラリにキーがある可能性があります
 cli-check-invalid = Ibisで検索できないキーです
@@ -3252,7 +3215,7 @@ cli-bib-renamed-cited = { $key } が { $new } に変わります。{ $documents 
 cli-bib-file-renamed = ファイル { $from } が { $to } に変わります。
 cli-bib-free-pdf = { $key }：{ $url } の無料PDF（{ $version }）を { $to } として保存します。
 claim-pdf-missing = { $key }：無料PDFをダウンロードできません。文献のリンクから保存してください。
-cli-bib-kept = @commentブロックのグループに記載されているため { $key } のキーを維持します。
+cli-bib-kept = 複数の項目が使っているか、@commentブロックのグループに記載されているため { $key } のキーを維持します。
 cli-bib-missing = { $key } が引用されていますが、ファイルに項目がありません。
 cli-bib-skipped = { $name } の { $line } 行目を読み取れないため項目を除外します。
 cli-bib-damaged-at = { $line } 行目を読み取れないためファイルは変更しません。修正して再実行してください。ibis bib check で問題を一覧表示できます。
@@ -3312,7 +3275,6 @@ preview-next-page = 次のページ
 preview-find-count = 全{ $count }件中{ $index }件目
 preview-match-count = 全{ $count }件中{ $index }件目
 preview-find-incomplete = 検索が完了しませんでした
-preview-no-matches = 一致する結果はありません
 preview-no-text = このページはテキストのない画像です
 preview-page-text = ページのテキスト
 preview-fit-width = 幅に合わせる
@@ -3336,7 +3298,6 @@ preview-link-file = この PDF を登録済み
 preview-link-id = 識別子が一致
 preview-link-title = タイトルが一致
 preview-cite = 引用
-preview-cite-page = このページを引用
 preview-cite-range = { $label } ページを引用
 preview-cite-through-page = このページまで引用
 preview-since-cited = 前回の引用箇所からこのページまで
@@ -3355,7 +3316,6 @@ preview-original-needed = 別のPDFで原文を選択し、「{ preview-use-orig
 preview-different-pdf = 別のPDFから訳文を選んでください。
 preview-copy-with-citation = 引用文をコピー
 preview-review-scan = 認識したテキストを確認
-preview-recognized = 認識したテキスト
 preview-error-print = このPDFをプリントできませんでした
 preview-error-scan = このページのテキストを認識できませんでした
 preview-share = 共有
@@ -3370,7 +3330,6 @@ preview-retry = 再試行
 preview-loading = PDFを開いています…
 preview-page-loading = ページを描画しています…
 preview-page-failed = このページを描画できませんでした
-preview-page-thumbnail = ページのサムネイル
 preview-print = 印刷…
 preview-page-indicator = 印刷ページ { $label } · PDF { $page } / { $count }ページ
 preview-page-unknown = PDF { $page } / { $count }ページ · 印刷ページ番号なし

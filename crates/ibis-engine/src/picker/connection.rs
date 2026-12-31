@@ -270,10 +270,8 @@ impl<'a> Connection<'a> {
         let _speaking = crate::catalogue::speak(self.language);
         self.check_history();
         let mut events = Vec::new();
-        if let Some(changes) = &self.changes
-            && let Some(path) = self.home.outdated(changes)
-        {
-            events.push(Event::Document { path });
+        if let Some(changes) = &self.changes {
+            events.extend(self.home.outdated(changes));
         }
         for job in self.preview.ready() {
             let reply = self
@@ -573,18 +571,7 @@ impl<'a> Connection<'a> {
                     self.settings_window.updates = Some(status);
                 }
                 let mut window = std::mem::take(&mut self.settings_window);
-                let recent = self
-                    .history()
-                    .formats
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .clone();
-                let screen = window.act(input, &saved, |request| {
-                    settings::detail::read(request, &saved, &recent, &self.engine, || {
-                        let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
-                        self.ai_settings(crate::agent_apps::settings(&home))
-                    })
-                });
+                let screen = window.act(input, &saved, |request| self.settings_detail(request, &saved));
                 self.settings_window = window;
                 saved.screen = Some(screen?);
                 Ok(saved)
@@ -711,9 +698,12 @@ impl<'a> Connection<'a> {
                 saved.recent_copies = history.recent_copies(&self.settings);
                 Ok(saved)
             }),
-            ShellMethod::SettingsSearch => {
-                answer::<shell_methods::SettingsSearch>(params, |request| Ok(settings::declaration::search(&request)))
-            }
+            ShellMethod::SettingsSearch => answer::<shell_methods::SettingsSearch>(params, |request| {
+                use ibis_core::contract::settings::SettingsReadRequest;
+                self.settings_window.search(&request.query, |request| {
+                    self.settings_detail(request, &self.read_settings(SettingsReadRequest::Read {})?)
+                })
+            }),
             ShellMethod::SettingsAi => answer::<shell_methods::SettingsAi>(params, |_| {
                 let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
                 self.ai_settings(crate::agent_apps::settings(&home))
@@ -894,6 +884,9 @@ impl<'a> Connection<'a> {
     }
 
     fn read_additions(&self) {
+        if self.ai_files.is_some() {
+            self.owner().additions.tell();
+        }
         if let Ok((state, waiting)) = crate::write::state_with_pending(&self.settings, self.language, 0) {
             self.owner().additions.set_awaiting_confirmation(waiting);
             if self.ai_files.is_some()
@@ -1169,6 +1162,23 @@ impl<'a> Connection<'a> {
             self.start_loading(selection, Some(opening), result.revision)?;
         }
         Ok(result)
+    }
+
+    fn settings_detail(
+        &self,
+        request: ibis_core::contract::settings::SettingsDetailRequest,
+        saved: &ibis_core::contract::settings::SettingsResult,
+    ) -> Result<settings::detail::SettingsDetailResult, EngineError> {
+        let recent = self
+            .history()
+            .formats
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        settings::detail::read(request, saved, &recent, &self.engine, || {
+            let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+            self.ai_settings(crate::agent_apps::settings(&home))
+        })
     }
 
     fn ai_settings(

@@ -136,6 +136,16 @@ impl Switching {
         path.to_str().unwrap().to_owned()
     }
 
+    /// Changes some settings and keeps the others, such as the chosen library.
+    fn set(&self, changed: Value) {
+        let mut saved: Value = serde_json::from_slice(&std::fs::read(&self.settings).unwrap()).unwrap();
+        saved
+            .as_object_mut()
+            .unwrap()
+            .extend(changed.as_object().unwrap().clone());
+        std::fs::write(&self.settings, saved.to_string()).unwrap();
+    }
+
     /// A picker as an app that just started has it.
     fn picker(&self) -> Switcher<'_> {
         let send = self.send.clone();
@@ -800,18 +810,20 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
         language: Language::English,
         library_file: None,
         basis: serde_json::from_value(page["basis"].clone()).unwrap(),
-        work: HomeWork::PrepareShare {
+        work: HomeWork::ShareCard {
             source: HomePackSource::Selection {
                 items: vec![selected, view.rows[0].item.clone()],
             },
-            choice: HomeShareChoice {
-                way: Some(HomeShareAs::Pack),
-                ..Default::default()
-            },
+            style: None,
+            way: Some(HomeShareAs::Pack),
         },
     };
     let result = run_home_job(&mut window, request);
-    assert!(matches!(result, HomeResult::Share { share } if share.preview.len() == 2));
+    let HomeResult::Card { card } = result else {
+        panic!("no share card")
+    };
+    let row = card.rows.iter().find(|row| row.preview.is_some()).unwrap();
+    assert_eq!(row.preview.as_ref().unwrap().entries, 2, "{:?}", row.details);
 }
 
 fn run_home_job(
@@ -838,6 +850,35 @@ fn run_home_job(
             }
         }
     }
+}
+
+/// A save that reached a replaced file can come to light long after the change.
+#[test]
+fn an_open_app_is_told_at_once_of_another_programs_save() {
+    use ibis_core::contract::events::Event;
+    let rig = Switching::new();
+    let mut desktop = rig.picker();
+    desktop.call(ShellMethod::ChangesSubscribe, json!({"desktop": true}));
+    let store = crate::write::Proposals::beside(&rig.settings);
+    std::fs::create_dir_all(store.dir()).unwrap();
+    desktop.picker.drain_changes();
+    let kept = "weather (other save 1).bib";
+    let notice = crate::catalogue::Notice::OtherSave {
+        file: "weather.bib".into(),
+        kept: kept.into(),
+    };
+    store.report(notice).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let told = |events: Vec<Event>| {
+        events.iter().any(
+            |event| matches!(event, Event::ProjectAdditions { notice: Some(notice), .. } if notice.text.contains(kept)),
+        )
+    };
+    while !told(desktop.picker.drain_changes().into_iter().collect()) {
+        assert!(std::time::Instant::now() < until, "nobody was told");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(store.news(Language::English).is_none());
 }
 
 #[test]
@@ -2836,6 +2877,9 @@ fn the_picker_opens_the_named_library_list_without_staging_it() {
         ("cmd-CheckLibrary", "check-library"),
         ("cmd-AddReference", "add-reference"),
     ] {
+        if matches!(expected, "check-library" | "add-reference") && crate::abilities::find(expected).is_none() {
+            continue;
+        }
         p.press(&first, button(id), 1);
         let (scene, tasks) = p.settle();
         assert!(
@@ -2987,6 +3031,73 @@ fn remembered_search_is_selected_and_never_replaces_new_typing() {
     p.type_in(again, 1, "tide");
     p.press(&scene, button("cite"), 1);
     assert_eq!(cited(&p.scene())[0].label, "Tide Tables");
+}
+
+#[test]
+fn over_zotero_return_opens_the_paper_only_when_chosen() {
+    let app = match crate::SYSTEM {
+        ibis_core::destination::System::Macos => "org.zotero.zotero",
+        ibis_core::destination::System::Windows => "zotero.exe",
+        _ => "zotero",
+    };
+    let returns = |scene: &PickerScene, id: &str| {
+        let button = scene.buttons.iter().find(|b| b.id == id).unwrap();
+        button.keys.iter().any(|k| k.key == "Return" && k.modifiers.is_empty())
+    };
+    for (on, app, more, opens) in [
+        (true, app, "url={https://example.org/atlas}", true),
+        (true, app, "file={atlas.pdf}", true),
+        (false, app, "url={https://example.org/atlas}", false),
+        (true, "org.example.editor", "url={https://example.org/atlas}", false),
+        // Nothing to open, so Return cites.
+        (true, app, "", false),
+        (true, app, "file={gone.pdf}", false),
+    ] {
+        let rig = Switching::new();
+        rig.file("settings.json", &json!({"return_opens_in_zotero": on}).to_string());
+        rig.file("atlas.pdf", "%PDF-1.4\n");
+        let mut p = rig.picker();
+        let atlas = format!("@book{{atlas,title={{Island Atlas}},author={{Vale, Ann}},year={{2021}},{more}}}");
+        p.choose(&rig.file("atlas.bib", &atlas));
+        let opening = p.open_with(json!({"language":"en-US","app":app}));
+        let found = p.search(opening, 1, "atlas");
+        let main = if opens { "cmd-OpenReference" } else { "cite" };
+        assert_eq!(found.main.as_deref(), Some(main));
+        assert!(returns(&found, main) && returns(&found, "cite") != opens);
+        // Citing stays one key away, and what is gathered is always cited.
+        let added = p.touch(&found, button("add"), 0);
+        assert_eq!(added.main.as_deref(), Some("cite"));
+        assert!(returns(&added, "cite"));
+    }
+}
+
+#[test]
+fn settings_choose_what_a_row_of_the_open_picker_says() {
+    let rig = Switching::new();
+    let mut p = rig.picker();
+    let atlas = "@article{atlas,title={Island Atlas},author={Vale, Ann},year={2021},journal={Invented Tides},doi={10.5555/atlas}}";
+    p.choose(&rig.file("atlas.bib", atlas));
+    let line = |p: &mut Switcher, words: &str| {
+        let scene = p.start(words);
+        let row = &scene.sections[0].rows[0];
+        (row.bylines.first().cloned().unwrap_or_default(), row.date_text.clone())
+    };
+    assert_eq!(
+        line(&mut p, "atlas"),
+        ("Ann Vale · Invented Tides".into(), Some("2021".into()))
+    );
+    rig.set(json!({"row_authors": false, "row_year": false, "row_venue": false, "row_citekey": true, "row_doi": true}));
+    assert_eq!(line(&mut p, "island"), ("atlas · 10.5555/atlas".into(), None));
+}
+
+#[test]
+fn a_library_left_out_of_search_is_said_instead_of_searching_on() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    rig.set(json!({"search_library": false}));
+    let scene = p.start("atlas");
+    assert!(!scene.searching);
+    assert!(scene.empty.as_ref().is_some_and(|empty| !empty.buttons.is_empty()));
 }
 
 #[test]
@@ -3484,6 +3595,22 @@ fn word_bibliography_closes_only_on_its_own_confirmed_receipt() {
         }
         assert!(!json!(scene.says).to_string().contains("Nothing was written"));
     }
+}
+
+#[test]
+fn words_read_late_from_the_app_leave_the_commands_open() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    p.open_with(json!({"language":"en-US","presentation":{"paste_ready":true}}));
+    let scene = p.scene();
+    let commands = p.touch(&scene, button("cmd-Actions"), 0);
+    assert!(commands.panel.is_some());
+    let read = p.touch(&scene, json!({"touch":"browser","url":"https://example.org/paper"}), 0);
+    assert!(read.panel.is_some());
+    let read = p.touch(&scene, json!({"touch":"selected","text":"atlas"}), 0);
+    assert!(read.panel.is_some());
+    let back = p.touch(&read, button("cmd-Actions"), 0);
+    assert!(back.panel.is_none());
 }
 
 #[cfg(any(target_os = "macos", windows))]

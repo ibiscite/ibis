@@ -180,7 +180,7 @@ pub(super) fn words(id: &str, args: &[(&str, &str)]) -> String {
     crate::catalogue::text(id, None, args).unwrap_or_default()
 }
 
-pub(super) fn field_name(field: &str) -> String {
+pub(crate) fn field_name(field: &str) -> String {
     let id = match field {
         "volume" => "locator-volume",
         "pages" => "preview-pages",
@@ -193,6 +193,7 @@ pub(super) fn field_name(field: &str) -> String {
         "journal" | "journaltitle" => "bib-merge-journal",
         "publisher" => "record-publisher",
         "editor" => "record-editor",
+        "translator" => "record-translator",
         "edition" => "bib-merge-edition",
         "issue" | "number" => "locator-issue",
         "note" => "locator-note",

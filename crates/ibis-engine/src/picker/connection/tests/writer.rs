@@ -1,6 +1,12 @@
 //! The same one-use, standard-input opening as the Writer menu. No office process.
 use super::*;
 
+const WRITER: &str = if cfg!(target_os = "macos") {
+    "org.libreoffice.script"
+} else {
+    "soffice.bin"
+};
+
 fn setup(rig: &Switching, remember: bool) -> Switcher<'_> {
     std::fs::write(
         &rig.settings,
@@ -38,8 +44,8 @@ fn launch(rig: &Switching, p: &mut Switcher<'_>, path: Option<&str>, step: &str)
     }))
     .unwrap();
     let token = opening.offer_beside(&rig.settings).unwrap();
-    let request = json!({"language":"en-US","app":"soffice.bin","writer_token":token,
-        "app_run":"a".repeat(32),"summoned":true,"resume":true,"presentation":{}});
+    let request = json!({"language":"en-US","app":WRITER,"writer_token":token,
+        "app_run":"a".repeat(32),"summoned":true,"resume":true,"presentation":{"paste_ready":true}});
     p.open_with(request.clone());
     (request, p.scene())
 }
@@ -129,5 +135,76 @@ fn no_writer_history_or_bibliography_before_the_first_write_after_unlink_or_in_p
             assert!(history(&p).is_empty());
             assert!(!offers(&scene));
         }
+    }
+}
+
+/// The token and the claim of the citation a slow Writer works on.
+static AT_WORK: std::sync::Mutex<Option<(String, std::fs::File)>> = std::sync::Mutex::new(None);
+
+#[test]
+fn a_slow_writer_holds_up_no_window_and_still_says_how_it_ended() {
+    use crate::libreoffice::{Answer, Refusal, STAND_IN, TAKES, answer, held};
+    STAND_IN.store(true, std::sync::atomic::Ordering::Relaxed);
+    *TAKES.lock().unwrap() = Some(|token| *AT_WORK.lock().unwrap() = Some((token.to_owned(), held(token))));
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let mut number = 0;
+    for (end, again) in [
+        (Some(Answer::Arrived), false),
+        (Some(Answer::Refused(Refusal::Failed)), false),
+        // The add-on's process ended without an answer.
+        (None, false),
+        // The person opens the picker again before Writer is done.
+        (Some(Answer::Arrived), true),
+    ] {
+        number += 1;
+        let step = stamp(&number.to_string(), "b");
+        launch(&rig, &mut p, Some(&format!("/invented/{number}.odt")), &step);
+        let opening = p.picker.runner.as_ref().unwrap().opening();
+        let scene = p.search(opening, number, "atlas");
+        p.press(&scene, button("cite"), 1);
+        let (_, tasks) = p.settle();
+        let left = matches!(&tasks[..], [task] if matches!(task.task, PickerTask::Away {}));
+        assert!(left);
+        p.done(&tasks[0], json!({"outcome":"done"}));
+        // Asked while Writer works: nothing is said yet, and Ibis can do anything else.
+        let news = p.picker.drain_changes();
+        assert!(!news.iter().any(|event| matches!(event, Event::Task { .. })));
+        assert!(p.picker.runner.as_ref().unwrap().deadline().is_some());
+        assert!(settings::with_delivery_settings(&rig.settings, |saved| saved.is_some()).unwrap());
+        if again {
+            p.open_with(json!({"language":"en-US","app":WRITER,"summoned":true,"presentation":{}}));
+            p.scene();
+        }
+        let (token, claim) = AT_WORK.lock().unwrap().take().unwrap();
+        if let Some(end) = &end {
+            answer(&token, end.clone());
+        }
+        drop(claim);
+        let news = p.picker.drain_changes();
+        let tasks: Vec<_> = news
+            .iter()
+            .filter_map(|event| match event {
+                Event::Task { task } => Some(&task.task),
+                _ => None,
+            })
+            .collect();
+        match (again, &end) {
+            (true, _) => assert!(tasks.is_empty()),
+            (_, Some(Answer::Arrived)) => assert!(matches!(tasks[..], [PickerTask::Close {}])),
+            _ => {
+                assert!(matches!(tasks[..], [PickerTask::Back {}]));
+                let scene = p.scene();
+                assert!(!scene.says.is_empty());
+                // Only the person knows whether that one went in.
+                let asks = scene.buttons.iter().any(|b| b.id == "arrived");
+                assert_eq!(asks, end.is_none());
+                if asks {
+                    p.press(&scene, button("arrived"), 1);
+                    p.settle();
+                }
+            }
+        }
+        assert!(p.picker.runner.as_ref().unwrap().deadline().is_none());
     }
 }

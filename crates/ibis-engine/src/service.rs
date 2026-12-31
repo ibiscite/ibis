@@ -71,8 +71,8 @@ pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, CitedRevision, CorrectedCite, ExportRequest,
     ExportResult, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal,
     FieldsRequest, FieldsResult, Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest,
-    FormatResult, KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PageCorrection, PagesRefusal,
-    PagesRequest, PagesResult, PagesReview, PagesWritten, PlacementRequest, PlacementResult,
+    FormatResult, HeadingEdit, KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PageCorrection,
+    PagesRefusal, PagesRequest, PagesResult, PagesReview, PagesWritten, PlacementRequest, PlacementResult,
     Problem as DocumentProblem, QuotedFile, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, ReviewRequest,
     Revision, RevisionChange, RevisionReview, SetOffer, SpacedCitation, UnresolvedPage, UnresolvedReason, Which,
     WithoutPdf, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep, bibliography_files,
@@ -141,12 +141,57 @@ pub struct LibraryInfo {
     #[serde(skip)]
     #[schemars(skip)]
     pub cut_short: bool,
+    /// The last references of a file, in its order.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub last: Vec<ItemRef>,
     /// How Zotero was read, set when the read was published; diagnostics only.
     #[serde(skip)]
     #[schemars(skip)]
     pub zotero_read: Option<ibis_core::contract::diagnostics::ZoteroRead>,
 }
+/// A key several entries share, of which the first answers, as in LaTeX.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepeatedKey {
+    pub key: String,
+    /// Where each of its entries starts.
+    pub lines: Vec<usize>,
+}
+
 impl LibraryInfo {
+    /// The lines of the entries that share `key`.
+    pub(crate) fn repeated_lines(&self, key: &str) -> Vec<usize> {
+        let entries = self.duplicate_keys.get(key).into_iter().flatten();
+        entries.filter_map(|warning| warning.line).collect()
+    }
+
+    /// `key`, if several entries share it and the first one answers.
+    pub fn repeated(&self, key: &str) -> Option<RepeatedKey> {
+        let first = self.duplicate_keys.get(key)?.first()?;
+        (first.code == ibis_sources::WarningCode::RepeatedKey).then(|| RepeatedKey {
+            key: key.to_owned(),
+            lines: self.repeated_lines(key),
+        })
+    }
+
+    /// The repeated keys whose later entries, which no search finds, hold every word.
+    pub fn repeated_with(&self, words: &str) -> impl Iterator<Item = RepeatedKey> {
+        let words = ibis_core::same_paper::words(words);
+        self.repeats.iter().filter_map(move |work| {
+            let key = work.key.as_deref()?;
+            let said = [Some(key), work.title.as_deref(), work.year.as_deref()];
+            let said: Vec<_> = said
+                .into_iter()
+                .flatten()
+                .chain(work.authors.iter().map(String::as_str))
+                .collect();
+            let said = ibis_core::same_paper::words(&said.join(" "));
+            (!words.is_empty() && words.iter().all(|word| said.contains(word)))
+                .then(|| self.repeated(key))
+                .flatten()
+        })
+    }
+
     fn clean(id: LibraryId, kind: LibraryKind, capabilities: &[SourceCapability], revision: Fingerprint) -> Self {
         Self {
             id,
@@ -166,6 +211,7 @@ impl LibraryInfo {
             repeats: Vec::new(),
             damaged_keys: Default::default(),
             cut_short: false,
+            last: vec![],
             zotero_read: None,
         }
     }

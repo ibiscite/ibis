@@ -1,7 +1,7 @@
 //! Native command intents shared by the socket client and the in-process CLI.
 //! Public RPC connections go straight to the engine's method dispatcher.
 use crate::app_libraries::Selection;
-use crate::{Failure, keys, settings_backup, sources, writings};
+use crate::{Failure, human, keys, settings_backup, sources, writings};
 use ibis_core::contract::{
     CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, LibraryId, Problem, SnapshotObject,
 };
@@ -9,8 +9,8 @@ use ibis_engine::health::Checked;
 use ibis_engine::request::{KeyCitationRequest, ShowRequest};
 use ibis_engine::settings::{Owner, Watching, backup, writings::Writing};
 use ibis_engine::{
-    Cancellation, DispatchResult, Engine, FileLoads, Formatting, LibrariesResult, LibraryInfo, Method, Reply,
-    SourceWarning, WritingCitation,
+    Cancellation, DispatchResult, Engine, FileLoads, Formatting, LibrariesResult, LibraryInfo, Method, RepeatedKey,
+    Reply, SourceWarning, WritingCitation,
 };
 use ibis_link::transport::{Connection, Endpoint};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -116,6 +116,10 @@ pub(super) enum Intent {
         key: String,
         reason: Option<ErrorReason>,
     },
+    Repeated {
+        keys: Vec<String>,
+        words: Option<String>,
+    },
     Edit {
         edit: writings::Edit,
     },
@@ -144,6 +148,8 @@ struct MethodReply<T = Value> {
     citation_text: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     left_out_labels: Vec<String>,
+    #[serde(default)]
+    more_matches: bool,
 }
 
 impl MethodReply<Reply> {
@@ -164,10 +170,12 @@ impl MethodReply<Reply> {
             Reply::ExportBib(export) => std::mem::take(&mut export.value.left_out_labels),
             _ => Vec::new(),
         };
+        let more_matches = matches!(&result.data, Reply::Search(search) if search.more_matches);
         Self {
             result,
             citation_text,
             left_out_labels,
+            more_matches,
         }
     }
 }
@@ -183,6 +191,9 @@ impl MethodReply {
         }
         if let Reply::ExportBib(export) = &mut result.data {
             export.value.left_out_labels = self.left_out_labels;
+        }
+        if let Reply::Search(search) = &mut result.data {
+            search.more_matches = self.more_matches;
         }
         Ok(result)
     }
@@ -227,6 +238,21 @@ fn key_advice(engine: &Engine, key: &str, reason: Option<ErrorReason>) -> KeyAdv
         suggestions,
         libraries,
     }
+}
+
+/// Of `keys`, those several entries share, and any whose left-out entries hold `words`.
+fn repeated(engine: &Engine, keys: &[String], words: Option<&str>) -> Vec<RepeatedKey> {
+    let mut found: Vec<RepeatedKey> = vec![];
+    for library in engine.libraries().map(|result| result.libraries).unwrap_or_default() {
+        let named = keys.iter().filter_map(|key| library.repeated(key));
+        let left_out = words.into_iter().flat_map(|words| library.repeated_with(words));
+        for repeated in named.chain(left_out) {
+            if !found.contains(&repeated) {
+                found.push(repeated);
+            }
+        }
+    }
+    found
 }
 
 fn cite_keys(
@@ -334,6 +360,7 @@ impl Host {
             .entry(path.clone())
             .or_insert_with(|| {
                 let owner = Arc::new(Owner::open(path.clone()));
+                ibis_engine::write::Proposals::beside(&path).watch_replaced();
                 let clear = move |loaded: &ibis_engine::settings::Loaded| {
                     if loaded.cites().is_ok_and(|settings| {
                         !settings.portable.recent_citations() || !settings.portable.learn_search()
@@ -383,7 +410,8 @@ impl Host {
             | Intent::OpenFile { .. }
             | Intent::CiteKeys { .. }
             | Intent::CiteWriting { .. }
-            | Intent::KeyAdvice { .. } => answer_here(engine, &intent, cancel),
+            | Intent::KeyAdvice { .. }
+            | Intent::Repeated { .. } => answer_here(engine, &intent, cancel),
             Intent::KeepFolder { folder, skip } => {
                 let (_, settings) =
                     settings_backup::settings_file().map_err(|failure| EngineError::new(failure.code()))?;
@@ -435,6 +463,7 @@ fn answer_here(engine: &Engine, intent: &Intent, cancel: &Cancellation) -> Resul
         Intent::CiteKeys { request, writing } => encode(cite_keys(engine, request, writing.as_ref(), cancel)?),
         Intent::CiteWriting { request, writing } => encode(engine.cite_writing(writing, request, cancel)?),
         Intent::KeyAdvice { key, reason } => encode(key_advice(engine, key, *reason)),
+        Intent::Repeated { keys, words } => encode(repeated(engine, keys, words.as_deref())),
         Intent::Select { selection, .. } => encode(selection.open(engine, cancel)?),
         Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } | Intent::StartMcp(_) => {
             Err(offline())
@@ -572,7 +601,9 @@ fn request<T: DeserializeOwned>(
         Intent::Method { method, params } => method.requested(params).deadline(),
         Intent::Search { .. } => Method::Search.deadline(),
         Intent::OpenFile { .. } | Intent::OpenSource { .. } | Intent::Select { .. } => Method::Libraries.deadline(),
-        Intent::CiteKeys { .. } | Intent::CiteWriting { .. } | Intent::KeyAdvice { .. } => Method::Cite.deadline(),
+        Intent::CiteKeys { .. } | Intent::CiteWriting { .. } | Intent::KeyAdvice { .. } | Intent::Repeated { .. } => {
+            Method::Cite.deadline()
+        }
         Intent::KeepFolder { .. } | Intent::Edit { .. } | Intent::Restore { .. } => ibis_engine::Deadline::Change,
         Intent::StartMcp(_) => ibis_engine::Deadline::Startup,
     };
@@ -791,6 +822,21 @@ impl<'a> Backend<'a> {
         }
     }
 
+    /// What to say of the repeated keys an answer used, or whose left-out entries
+    /// hold the words of a search.
+    pub fn repeated(&self, keys: Vec<String>, words: Option<&str>) -> Vec<String> {
+        let found = match self {
+            Self::Local(engine) => repeated(engine, &keys, words),
+            Self::Remote(remote) => {
+                let words = words.map(str::to_owned);
+                let ask = Intent::Repeated { keys, words };
+                locked(remote).call(&ask, true).unwrap_or_default()
+            }
+        };
+        // A few are a warning; a whole library of them is what `ibis libraries` lists.
+        found.iter().take(5).map(human::repeated_key).collect()
+    }
+
     pub fn edit(&self, path: PathBuf, edit: writings::Edit) -> Result<Writing, Failure> {
         match self {
             Self::Local(_) => edit.save(&Owner::open(path)).map_err(writings::failure),
@@ -932,6 +978,32 @@ mod tests {
         };
         assert!(!export.value.left_out.is_empty());
         assert_eq!(export.value.left_out_labels, ["Lamps (same)", "Tides (same)"]);
+    }
+
+    #[test]
+    fn shared_engine_keeps_whether_more_works_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("invented.bib");
+        std::fs::write(
+            &path,
+            "@book{one, title={Harbour Lamps}}\n@book{two, title={Harbour Tides}}\n",
+        )
+        .unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        let cancel = Cancellation::default();
+        answer_here(&engine, &Intent::OpenFile { path }, &cancel).unwrap();
+        for (limit, more) in [(1, true), (2, false)] {
+            let params = serde_json::json!({"query": "harbour", "limit": limit});
+            let search = Intent::Method {
+                method: Method::Search,
+                params,
+            };
+            let reply: MethodReply = serde_json::from_value(answer_here(&engine, &search, &cancel).unwrap()).unwrap();
+            let Reply::Search(found) = reply.into_result(Method::Search).unwrap().data else {
+                panic!("not a search");
+            };
+            assert_eq!((found.hits.len(), found.more_matches), (limit, more));
+        }
     }
 
     #[test]

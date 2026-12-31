@@ -16,7 +16,7 @@ system and what Ibis does today.
 | System search | Spotlight items and App Intents | Windows search or Command Palette extension | Search provider over D-Bus, activatable before the app runs | All three, off until chosen for a library. Windows uses the Command Palette extension |
 | Settings | One window, sidebar of panes, controls from the system (SwiftUI `Form`) | Settings page with `SettingsCard` and `SettingsExpander` (WinUI community toolkit look) | `AdwPreferencesDialog` with pages and groups | All three, from one engine declaration |
 | First run | [An introduction](design/choice-screens.md#welcome-window) on the page the person writes in | Same | Same | All three, from one engine declaration |
-| Updates | Sparkle-style check in Settings with a channel picker | MSIX or an installer that updates itself (winget for discovery) | Distribution package or Flatpak; the app does not update itself | Mac (Sparkle); Windows and GNOME: Ibis checks GitHub and says when a version is out; Windows swaps in the checked files and relaunches, GNOME hands the checked `.deb` to App Center or Software |
+| Updates | Sparkle-style check in Settings with a channel picker | MSIX or an installer that updates itself (winget for discovery) | Distribution package or Flatpak; the app does not update itself | Mac (Sparkle); Windows and GNOME: Ibis checks GitHub and says when a version is out; both swap in the checked files and relaunch; a copy from a package is updated by its package manager |
 | Uninstall and reset | Drag to Bin plus a Reset in Settings; remove what the app added to other apps first | Settings > Apps runs the uninstaller | Package manager | Settings > General > More Options: Repair Ibis and Remove Ibis (takes out what Ibis added, turns off login, then hands over to the system's way); `ibis uninstall` and `ibis repair` |
 | Office add-in | Task pane add-in from a manifest; ribbon buttons on Home and the tab that fits (References); sideloaded add-ins open once from Add-ins > Developer Add-ins | Same | n/a | Done; first-open help in Settings |
 | Accessibility | Every control labelled, keyboard reachable, announcements for results | Same with UI Automation names | Same with AT-SPI | Partly checked |
@@ -567,8 +567,38 @@ The build finds it, and deleting the folder takes it out again. `docs/cli.md` an
   the files that were shown. Settings, `ibis accounts` and the Share sheet list what is declared.
   Give each service its row in [PRIVACY.md](../PRIVACY.md).
 
+`run` in the declaration says how it is started. Take the first row that fits:
+
+| What a person gets | `run` | Copy |
+|---|---|---|
+| A list, a report, a question or a change they then confirm | `Plan` | `reading_week` |
+| A button beside a checked document or one of its findings | `Document` | `repair_key` |
+| A switch of `ibis bib fix` | `Fix` | `sort_entries` |
+| A command of `ibis bib` with values of its own | `Bib` | `change_keys` |
+| A form or a dropped file in the Library | `Library` | `attach_pdf` |
+| A pack sent to a service | `Send` | `upload` |
+
+The other ways each belong to one or two features that a window treats in its own way, such as
+a button that opens a file dialog (`reply`) or a report on the whole library (`check_library`).
+Don't copy them. They were weighed against one common way and kept: a common one would end an
+open report when the window refreshes, or still need the file dialog beside it.
+
+To try it: write `mod.rs` and its words, run `node scripts/gen.mjs`, then
+`cargo nextest run -p ibis-engine -E 'test(abilities::)'`. Every folder here can be deleted and
+Ibis still builds; keep it so. What the compiler then calls unused was only there for that
+feature and goes with it.
+
 The command, the menu entries, the window's view or card and the AI tool are made from the
-declaration on every system. Copy the ability there that is nearest to yours.
+declaration on every system. A picker command that runs one names its folder under
+`needs` in `picker_commands.rs`, and goes when the folder does. Copy the ability there that is nearest to yours.
+
+### A press in the picker
+
+`picker/citing/press.rs` lists every press once. An open question takes a press first
+(`settle`). A press that needs more than a few lines gets a function: beside the list, or in
+`composing.rs` when it changes or hands over the citation. Before it acts, it checks its screen:
+`unchanged` for the search, `add_stands` for what Add offered. The random test presses every
+button, also on old screens.
 
 ### Help and feedback
 

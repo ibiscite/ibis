@@ -233,6 +233,12 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
         ("event-date", "eventdate"),
     ] {
         if let Some(date) = fields.get(csl) {
+            let read = date
+                .get("raw")
+                .and_then(Value::as_str)
+                .filter(|_| date.get("date-parts").is_none());
+            let read = read.map(crate::dates::from_raw);
+            let date = read.as_ref().unwrap_or(date);
             if classic
                 && csl == "issued"
                 && let Some(year) = date.pointer("/date-parts/0/0").and_then(Value::as_i64)
@@ -272,7 +278,7 @@ pub(super) fn write_entry(out: &mut impl Write, key: &str, fields: &CitableField
                     out.write_all(b"~")?;
                 }
                 out.write_all(b"},\n")?;
-            } else if let Some(text) = date.get("literal").or_else(|| date.get("raw")).and_then(Value::as_str) {
+            } else if let Some(text) = date.get("literal").and_then(Value::as_str) {
                 field(out, if csl == "issued" { "year" } else { bib }, text, classic)?;
             }
         }

@@ -35,6 +35,16 @@ public sealed partial class IbisWindow : Window
     internal bool Saving { get; private set; }
     /// <summary>The last save didn't succeed, so what it held is only on screen.</summary>
     internal bool Unsaved { get; private set; }
+
+    /// <summary>Brings an open form to the front, and says whether there is one.</summary>
+    internal bool ShowForm()
+    {
+        if (Navigation.XamlRoot is not { } root ||
+            !Microsoft.UI.Xaml.Media.VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is ContentDialog)) return false;
+        AppWindow.Show();
+        Activate();
+        return true;
+    }
     private bool canCancel;
     private CancellationTokenSource? cancelJob;
 
@@ -64,7 +74,7 @@ public sealed partial class IbisWindow : Window
             DrawSelection();
             RefreshControls();
         };
-        AppWindow.Closing += (_, args) => args.Cancel = Saving;
+        AppWindow.Closing += (_, args) => args.Cancel = Saving || OpenForms.Hold(this);
         Closed += (_, _) =>
         {
             closing.Cancel();
@@ -251,7 +261,7 @@ public sealed partial class IbisWindow : Window
         {
             if (!ReferenceEquals(inlinePreview, rows)) return;
             ClearPreview();
-            ReadSavedDocument();
+            ReadSaved();
         };
         actions.Children.Add(cancel);
         rows.Children.Add(actions);
@@ -533,8 +543,12 @@ public sealed partial class IbisWindow : Window
         // The page at drop time decides, even when the provider responds later.
         var place = ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? DropPlace.Library : DropPlace.Window;
         var basis = PageBasis;
-        // The container can be recycled while the provider supplies the files.
-        var row = place == DropPlace.Library ? LibraryHit(args.OriginalSource as DependencyObject)?.Entry.Row : null;
+        // The container can be recycled while the provider supplies the files. The whole window takes
+        // the drop, so the row is the one under the pointer and never the event's own source.
+        var row = place == DropPlace.Library
+            ? Microsoft.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(args.GetPosition(null), LibraryRows)
+                .Select(LibraryHit).FirstOrDefault(hit => hit is not null)?.Entry.Row
+            : null;
         var (paths, text) = await DroppedPaths.ReadAsync(args, allowText: place == DropPlace.Library);
         if (closing.IsCancellationRequested)
             return;
@@ -672,15 +686,37 @@ public sealed partial class IbisWindow : Window
         {
             if (client != engine) return;
             savedDocument = path;
-            ReadSavedDocument();
+            ReadSaved();
+        });
+        client.LibrarySaved += () => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (client != engine) return;
+            librarySaved = true;
+            ReadSaved();
         });
         return client;
     }
 
     // The checked document was saved again. Its list is read again once nothing else runs.
     private string? savedDocument;
+    // Something else wrote the list the Library page shows. Any reading of that page settles it.
+    private bool librarySaved;
     // The list on screen is being read again. It stays there until the new one takes its place.
     private bool refreshing;
+
+    private void ReadSaved()
+    {
+        if (librarySaved && !busy && inlinePreview is null && !closing.IsCancellationRequested &&
+            ReferenceEquals(Navigation.SelectedItem, LibraryItem))
+            _ = RunAsync(async client =>
+            {
+                double? place = FindScroll(LibraryRows)?.VerticalOffset;
+                await ReadLibraryAsync(client);
+                LibraryRows.UpdateLayout();
+                FindScroll(LibraryRows)?.ChangeView(null, place, null, disableAnimation: true);
+            }, reading: true);
+        else ReadSavedDocument();
+    }
 
     /// <summary>Asks nothing online, and leaves any other report or an open review alone.</summary>
     private void ReadSavedDocument()
@@ -783,7 +819,7 @@ public sealed partial class IbisWindow : Window
                     _ = FilterLibraryAsync(query);
                 else if (pendingSearch is { } text)
                     _ = SearchLibraryAsync(text);
-                else ReadSavedDocument();
+                else ReadSaved();
             }
         }
     }
@@ -828,8 +864,8 @@ public sealed partial class IbisWindow : Window
         {
             tools = checkedTools;
             if (work is HomeWorkOpenDocument) LibraryFilePicker.RememberDocument(tools.Path);
-            if (tools.Items.Length > 0)
-                await DocumentBibliographyAsync(client);
+            // Also with nothing to list: the last list must go.
+            await DocumentBibliographyAsync(client);
         }
         return job.Result;
     }

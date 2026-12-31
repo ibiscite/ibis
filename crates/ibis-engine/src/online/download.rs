@@ -19,7 +19,8 @@ pub(crate) fn pdf(
     dir: &Path,
     cancel: &Cancellation,
 ) -> Result<tempfile::NamedTempFile, EngineError> {
-    save(response(http, url, cancel)?, dir)
+    let file = save(http, response(http, url, cancel)?, dir);
+    file.map_err(|error| http.stopped().unwrap_or(error))
 }
 
 fn response(http: &Http, url: &str, cancel: &Cancellation) -> Result<ureq::http::Response<ureq::Body>, EngineError> {
@@ -43,12 +44,14 @@ fn response(http: &Http, url: &str, cancel: &Cancellation) -> Result<ureq::http:
 /// Keep the one-off check in memory, bounded by the PDF child's input limit.
 pub(crate) fn snapshot(http: &Http, url: &str, cancel: &Cancellation) -> Result<Vec<u8>, EngineError> {
     let mut response = response(http, url, cancel)?;
-    let mut body = response.body_mut().with_config().limit(MAX_FILE_BYTES).reader();
+    let mut body = http.allowed(response.body_mut().with_config().limit(MAX_FILE_BYTES).reader());
     let mut bytes = Vec::new();
     let mut chunk = [0; 32 * 1024];
     loop {
         cancel.check()?;
-        let n = body.read(&mut chunk).map_err(|_| service())?;
+        let n = body
+            .read(&mut chunk)
+            .map_err(|_| http.stopped().unwrap_or_else(service))?;
         if n == 0 {
             return has_mark(&bytes).then_some(bytes).ok_or_else(service);
         }
@@ -59,13 +62,17 @@ pub(crate) fn snapshot(http: &Http, url: &str, cancel: &Cancellation) -> Result<
     }
 }
 
-fn save(mut response: ureq::http::Response<ureq::Body>, dir: &Path) -> Result<tempfile::NamedTempFile, EngineError> {
+fn save(
+    http: &Http,
+    mut response: ureq::http::Response<ureq::Body>,
+    dir: &Path,
+) -> Result<tempfile::NamedTempFile, EngineError> {
     let mut file = tempfile::Builder::new()
         .prefix(".ibis-")
         .suffix(".part")
         .tempfile_in(dir)
         .map_err(|_| service())?;
-    let mut body = response.body_mut().with_config().limit(MAX_PDF).reader();
+    let mut body = http.allowed(response.body_mut().with_config().limit(MAX_PDF).reader());
     let mut head = [0u8; MARK_WITHIN];
     let mut read = 0;
     while read < head.len() {

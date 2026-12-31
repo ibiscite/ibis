@@ -88,6 +88,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private var lastSize: PickerSize?
     private var showingDetails = false
     private var closing: AnyCancellable?
+    private var screens: AnyCancellable?
     var pickerIsOpen: Bool { isVisible || opening }
     private(set) var word: AccessibilityWindow.WordDestination?
     private(set) var target: NSRunningApplication?
@@ -175,6 +176,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
                     target?.activate()
                 }
             }
+        screens = NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
+            .sink { [weak self] _ in self?.screensChanged() }
         activation = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)
             .sink { [weak self] note in
                 guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
@@ -250,6 +253,17 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         if reset { placement.reset(on: area) }
         let writing = store.pickerPlacement == .sentence ? PickerPlacement.writing(in: target) : nil
         placement.open(on: area, placement: store.pickerPlacement, restore: !reset, writing: writing)
+        settle()
+    }
+
+    /// A display unplugged or rearranged takes the open picker along.
+    private func screensChanged() {
+        guard isVisible else { return }
+        placement.screensChanged(NSScreen.screens.map { .init($0, visible: $0.visibleFrame) })
+        settle()
+    }
+
+    private func settle() {
         guard let request = placement.request(size: store.scene?.size ?? .standard) else { return }
         placeTask?.cancel()
         placeTask = Task { [weak self] in

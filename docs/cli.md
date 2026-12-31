@@ -135,14 +135,15 @@ accepts the request. The Reader shows the match or explains why it refused the r
 
 ## Install
 
-The Mac app includes the matching `ibis` command. Install a standalone copy
+The app includes the matching `ibis` command. Install a standalone copy
 to use `ibis` from your terminal and run `ibis agents setup` for your AI apps.
 See [AI agents](#ai-agents-mcp).
 
-Standalone downloads, Homebrew and winget remain available. Download the CLI
-archive for Apple silicon or Intel from a [release](https://github.com/ibiscite/ibis/releases/latest) or
-[Nightly](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true). The
-[0.3.13 release](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) has the Windows and Linux archives. Unpack it onto PATH. From a checkout:
+With Homebrew on Mac or Linux, `brew install ibiscite/tap/ibis` installs
+0.3.13 until the next numbered release updates it. For the newest, download the CLI archive for your system from the
+newest [Nightly](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true)
+and unpack it onto PATH. The [0.3.13 release](https://github.com/ibiscite/ibis/releases/tag/v0.3.13)
+is the last with an archive for Intel Macs. From a checkout:
 `cargo run -p ibis -- --help`.
 
 With Nix, `nix profile add github:ibiscite/ibis#ibis` installs the CLI and
@@ -185,7 +186,8 @@ with `--file` or choose it as a library in Ibis.
 
 Without explicit libraries, `search`, `show`, `cite`, `libraries` and `call`
 of the first three use the library chosen in the app. Without a choice they
-exit with code 2 and say to choose one or name a file. Commands leave the source
+read the one `.bib` in the current folder and say so. With several there, or
+none, they exit with code 2 and say what to name. Commands leave the source
 unchanged. Explicit libraries and a manuscript's own bibliography are read on
 their own.
 
@@ -453,8 +455,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--shared-bib URL` | Read the copy of a shared .bib that `ibis shared-bib URL` fetched; never goes online |
 | `--app-libraries` | Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named. |
 
-**`ibis libraries`**: List the libraries and their warnings
-
 **`ibis search`**: Find references
 
 | Option | Does |
@@ -477,16 +477,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--text WORDS` | Print a web page link containing these exact words from the page |
 | `--page N` | Print a direct PDF link at the file’s own page, counting from 1 |
 | `--question` | Print a question with shareable citation details for this work |
-
-**`ibis zotero-link`**: Print a link to a reference or PDF in Zotero
-
-| Option | Does |
-| --- | --- |
-| `KEY` | The citation key of the reference |
-| `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
-| `--pdf` | Link to the reference's PDF |
-| `--attachment KEY` | Choose the PDF by its Zotero attachment key |
-| `--page N` | Open at the file's own page, counting from 1 |
 
 **`ibis cite`**: Write a citation
 
@@ -513,14 +503,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--suffix TEXT` | Text after the key before it |
 | `--omit-author` | Leave out the author of the key before it |
 
-**`ibis lookup`**: Look up or import one reference from an identifier, software package, web URL, legal citation, text, or a local PDF
-
-| Option | Does |
-| --- | --- |
-| `REFERENCE` | An identifier, grant:NUMBER (optionally followed by funder:10.13039/ID), software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title, search phrase or catalogue search (dnb:, bnf:, swisscovery:, canada:, lab:) |
-| `--pdf FILE` | Read this local PDF before looking up an identifier. |
-| `--style STYLE` | CSL style ID. Defaults to APA. |
-
 **`ibis add`**: Preview a reference for BibTeX or Zotero, and save it after confirmation
 
 | Option | Does |
@@ -533,13 +515,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--pdf FILE` | Attach this local PDF to the new reference; a BibTeX file gets a copy beside it |
 | `--confirm TOKEN` | Save the exact addition from an earlier preview |
 | `--yes` | Save the addition without asking |
-
-**`ibis undo`**: Undo an unchanged addition to BibTeX or Zotero
-
-| Option | Does |
-| --- | --- |
-| `ADDITION` | The change to undo, as Ibis printed it |
-| `--yes` | Undo the change without asking |
 
 **`ibis carry`**: Bring along the papers a paragraph copied from another text cites, and settle keys that mean two papers
 
@@ -555,85 +530,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `BIB_FILE` | The project's own .bib file |
 | `KEY…` | Citation keys, exactly as the document uses them |
-
-**`ibis bib`**: Check or change a .bib file, with every change shown first and one exact undo
-
-**`ibis bib check`**: Check a .bib file without changing it
-
-| Option | Does |
-| --- | --- |
-| `BIB_FILE` | The .bib file to check |
-
-**`ibis bib fix`**: Tidy a .bib file: capitals, journal spellings, key style and order
-
-| Option | Does |
-| --- | --- |
-| `BIB_FILE` | The .bib file to change |
-| `--key-style PATTERN` | Rename keys that don’t follow PATTERN, such as author-year-word (vale2024paper) |
-| `--document MANUSCRIPT` | With --key-style, report which renamed keys this manuscript cites |
-| `--journals` | Give each journal the spelling the file uses most |
-| `--protect-capitals` | Put capitals a style would lowercase in braces, such as {DNA} |
-| `--sort` | Sort entries by key |
-| `--rename-files` | Rename attached files in the .bib file's folder after their references, such as Author 2026 - Title.pdf |
-| `--free-pdfs` | Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online) |
-| `--missing-keys` | Give entries without a citation key one in the file's own pattern; until then no library has them |
-| `--dois` | Tidy DOIs, and add ones Crossref finds by exact title and year (online) |
-| `--names` | Write authors' full given names where ORCID has them (online) |
-| `--yes` | Write the change without asking |
-
-**`ibis bib replace`**: Find and replace text in chosen fields
-
-| Option | Does |
-| --- | --- |
-| `BIB_FILE` | The .bib file to change |
-| `--find REGEX` | The regular expression to find |
-| `--replace TEXT` | The replacement; $1 names a group |
-| `--field FIELD` | A field to change, such as journal; repeat for more |
-| `--yes` | Write the change without asking |
-
-**`ibis bib merge`**: Choose which references and fields to take from another .bib file
-
-| Option | Does |
-| --- | --- |
-| `BIB_FILE` | Your .bib file |
-| `OTHER_BIB` | Their .bib file |
-| `--take LINE` | Take KEY or KEY:FIELD from their file. Repeat for more lines |
-| `--leave LINE` | Leave out KEY or KEY:FIELD. Repeat for more lines |
-| `--revision TOKEN` | Stop if any file changed since this preview |
-| `--document TEXT` | Check their text for citations to change. Repeat for more texts |
-| `--change-text` | Also change the citations shown in their text when you say yes |
-| `--yes` | Write the selected changes without asking |
-
-**`ibis bib add`**: Add library references under the keys a manuscript already cites
-
-| Option | Does |
-| --- | --- |
-| `BIB_FILE` | The .bib file to add to |
-| `CITED=SOURCE…` | The key the manuscript cites, = and the library reference's citation key |
-| `--yes` | Write the change without asking |
-
-**`ibis bib export`**: Write a .bib of chosen references, for Overleaf's Git or Dropbox sync
-
-| Option | Does |
-| --- | --- |
-| `KEY…` | Citation keys of the references |
-| `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
-| `--all` | Every reference in the open libraries, as Settings › Libraries › Keep a .bib does |
-| `--document MANUSCRIPT` | Use the references this manuscript cites |
-| `--from BIB_FILE` | Take the references from this .bib file instead of the open libraries |
-| `--to PATH` | Keep this .bib file, such as one in an Overleaf Git or Dropbox folder |
-| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
-| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
-| `--ibis-entries` | Write Ibis's own entries even when Better BibTeX could write them |
-| `--yes` | Write the change without asking |
-
-**`ibis bib undo`**: Undo a write if the file is unchanged since
-
-| Option | Does |
-| --- | --- |
-| `FILE` | The bibliography or text file the write changed |
-| `TOKEN` | The token the write printed |
-| `--keep-files` | End a merge that stopped halfway, and leave every file as it is |
 
 **`ibis authorities`**: A brief's table of authorities: its cases, statutes, rules and other authorities, with the lines that cite them
 
@@ -662,52 +558,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--online CHECK` | Ask an online service: identifiers, retractions, links, open-access or names |
 | `--library` | With --online: check every open library |
 | `--item DOI_OR_URL` | With --online: check this one DOI, or link for links |
-
-**`ibis verify`**: Verify citations or a reference list, against the library and, when asked, online services
-
-| Option | Does |
-| --- | --- |
-| `TEXT` | Citations or a reference list, or a text file that holds one. Omit to read stdin. |
-| `--online` | Look up identifiers and cases the library lacks online, and check every matched DOI for retractions, if Online actions are enabled. |
-| `--search` | With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or one no service knows. |
-| `--related DIRECTION` | With --online and one DOI, ask OpenAlex for up to 25 references or citing works |
-
-**`ibis import-preview`**: Preview which entries a BibTeX, RIS or EndNote XML file can supply
-
-| Option | Does |
-| --- | --- |
-| `FILE` | The BibTeX, RIS or EndNote XML file to check |
-
-**`ibis format`**: Write a static Word or OpenDocument copy with its citations and bibliography formatted in a CSL style
-
-| Option | Does |
-| --- | --- |
-| `DOCX_OR_ODT` | The original document with citation markers |
-| `--to NEW_FILE` | A new file of the same document type |
-| `--style STYLE` | The CSL style to apply |
-| `--locale LOCALE` | Override the style's output locale |
-
-**`ibis correct-pages`**: Find the new pages of quotations whose source was replaced, and write the ones you choose in a copy of the manuscript
-
-| Option | Does |
-| --- | --- |
-| `DOCUMENT` | The manuscript that cites the replaced source; it is never changed |
-| `--apply ID` | Make this correction from the review; repeat it for each one you checked |
-| `--to NEW_FILE` | A new file of the same kind for the corrected copy |
-
-**`ibis reference-set`**: Edit a project's CSL-JSON reference set or review and create a Zotero collection from a manuscript
-
-| Option | Does |
-| --- | --- |
-| `FILE` | The project’s CSL-JSON set, or a manuscript with --collection |
-| `--collection LIBRARY_ID` | Preview a collection named after the manuscript in the library from ibis libraries |
-| `--cited KEY` | Compare KEY with recent citations on this computer. Use a new CSL-JSON file for the library version |
-| `--confirm TOKEN` | Use the preview token to create the collection or save the reviewed reference |
-| `--mint KEY` | Save a reference by its current library key |
-| `--id ID_JSON` | Save a reference by the item id from search --json and mint a key if needed |
-| `--forget KEY` | Remove an old key from the set |
-| `--bibliography BIB_FILE` | Use this project's bibliography to avoid keys in use |
-| `--undo TOKEN` | Move the collection that --confirm created to Zotero’s trash. Its items stay |
 
 **`ibis entry`**: Print a reference's original BibTeX entry, with what it needs to stand alone
 
@@ -738,15 +588,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `WORDS` | The words to find, ignoring case; quote several words |
 | `--quotation` | Compare a quotation with this edition and show exact and approximate passages for review |
 | `--keys` | Print only the citation key and the page to cite, one line per page |
-
-**`ibis index`**: Queue the local PDFs of a reference for background text indexing
-
-| Option | Does |
-| --- | --- |
-| `KEY` | The citation key of the reference |
-| `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
-
-**`ibis index-status`**: Get progress of the PDF text index on this computer
 
 **`ibis quote`**: Find and quote words from a PDF with their page citation
 
@@ -800,14 +641,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--limit N` | Return at most N styles, up to 20000 |
 | `--offset N` | Skip the first N styles |
 | `--locales` | List citation languages instead of styles |
-
-**`ibis outputs`**: List the outputs cite writes: key syntaxes, templates and common styles
-
-**`ibis schema`**: Print the JSON Schema of each method
-
-| Option | Does |
-| --- | --- |
-| `METHOD` | Print only this method's schema; leave out for every method |
 
 **`ibis call`**: Call a method with JSON parameters
 
@@ -865,6 +698,131 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
 | `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
 
+**`ibis sources`**: Check that a library's source keeps Ibis's promises, or keep a folder's PDFs as references
+
+| Option | Does |
+| --- | --- |
+| `ACTION` | check: read the libraries named here again and check what every source promises; keep: read each new PDF in the folders named with --file and keep what it says in the folder's ibis-references.bib |
+| `--expect FILE` | CSL-JSON records the library should hold exactly, without their ids, in any order |
+| `--changed-from REVISION` | A revision an earlier check printed: check that the library changed since |
+
+**`ibis zotero-web`**: Use zotero.org libraries without the Zotero app: save your API key, list, sync or forget them
+
+| Option | Does |
+| --- | --- |
+| `ACTION` | key: check the API key read from stdin with zotero.org and save it in this computer's password store; list: the libraries the key reads; sync: bring the kept copies of the libraries named up to date now; forget: remove the kept copies of the libraries named, and the key with --key |
+| `LIBRARY` | A zotero.org library, user/ID or group/ID, as list shows it |
+| `--key` | With forget: remove the saved API key too |
+
+**`ibis shared-bib`**: Fetch a group's .bib from its https address, to search and cite from it, read only
+
+| Option | Does |
+| --- | --- |
+| `URL` | The public https address of the .bib file |
+
+**`ibis accounts`**: Save, list or forget the tokens of the online services that need one
+
+| Option | Does |
+| --- | --- |
+| `ACTION` | list: which tokens are saved; save: keep the token you type, which stays hidden, or the one on stdin; forget: remove one |
+| `ACCOUNT` | The service the token is for |
+
+**`ibis help`**: Print this message or the help of the given command
+
+| Option | Does |
+| --- | --- |
+| `COMMAND` | The command to explain, such as cite |
+
+**`ibis libraries`**: List the libraries and their warnings
+
+**`ibis zotero-link`**: Print a link to a reference or PDF in Zotero
+
+| Option | Does |
+| --- | --- |
+| `KEY` | The citation key of the reference |
+| `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
+| `--pdf` | Link to the reference's PDF |
+| `--attachment KEY` | Choose the PDF by its Zotero attachment key |
+| `--page N` | Open at the file's own page, counting from 1 |
+
+**`ibis lookup`**: Look up or import one reference from an identifier, software package, web URL, legal citation, text, or a local PDF
+
+| Option | Does |
+| --- | --- |
+| `REFERENCE` | An identifier, grant:NUMBER (optionally followed by funder:10.13039/ID), software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title, search phrase or catalogue search (dnb:, bnf:, swisscovery:, canada:, lab:) |
+| `--pdf FILE` | Read this local PDF before looking up an identifier. |
+| `--style STYLE` | CSL style ID. Defaults to APA. |
+
+**`ibis undo`**: Undo an unchanged addition to BibTeX or Zotero
+
+| Option | Does |
+| --- | --- |
+| `ADDITION` | The change to undo, as Ibis printed it. Without it, Ibis shows the last change and asks |
+| `--yes` | Undo the change without asking |
+
+**`ibis verify`**: Verify citations or a reference list, against the library and, when asked, online services
+
+| Option | Does |
+| --- | --- |
+| `TEXT` | Citations or a reference list, or a text file that holds one. Omit to read stdin. |
+| `--online` | Look up identifiers and cases the library lacks online, and check every matched DOI for retractions, if Online actions are enabled. |
+| `--search` | With `online`: also search Crossref, then OpenAlex, by title for references that have no identifier or one no service knows. |
+| `--related DIRECTION` | With --online and one DOI, ask OpenAlex for up to 25 references or citing works |
+
+**`ibis import-preview`**: Preview which entries a BibTeX, RIS or EndNote XML file can supply
+
+| Option | Does |
+| --- | --- |
+| `FILE` | The BibTeX, RIS or EndNote XML file to check |
+
+**`ibis format`**: Write a static Word or OpenDocument copy with its citations and bibliography formatted in a CSL style
+
+| Option | Does |
+| --- | --- |
+| `DOCX_OR_ODT` | The original document with citation markers |
+| `--to NEW_FILE` | A new file of the same document type |
+| `--style STYLE` | The CSL style to apply |
+| `--locale LOCALE` | Override the style's output locale |
+
+**`ibis correct-pages`**: Find the new pages of quotations whose source was replaced, and write the ones you choose in a copy of the manuscript
+
+| Option | Does |
+| --- | --- |
+| `DOCUMENT` | The manuscript that cites the replaced source; it is never changed |
+| `--apply ID` | Make this correction from the review; repeat it for each one you checked |
+| `--to NEW_FILE` | A new file of the same kind for the corrected copy |
+
+**`ibis reference-set`**: Edit a project's CSL-JSON reference set or review and create a Zotero collection from a manuscript
+
+| Option | Does |
+| --- | --- |
+| `FILE` | The project’s CSL-JSON set, or a manuscript with --collection |
+| `--collection LIBRARY_ID` | Preview a collection named after the manuscript in the library from ibis libraries |
+| `--cited KEY` | Compare KEY with recent citations on this computer. Use a new CSL-JSON file for the library version |
+| `--confirm TOKEN` | Use the preview token to create the collection or save the reviewed reference |
+| `--mint KEY` | Save a reference by its current library key |
+| `--id ID_JSON` | Save a reference by the item id from search --json and mint a key if needed |
+| `--forget KEY` | Remove an old key from the set |
+| `--bibliography BIB_FILE` | Use this project's bibliography to avoid keys in use |
+| `--undo TOKEN` | Move the collection that --confirm created to Zotero’s trash. Its items stay |
+
+**`ibis index`**: Queue the local PDFs of a reference for background text indexing
+
+| Option | Does |
+| --- | --- |
+| `KEY` | The citation key of the reference |
+| `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
+
+**`ibis index-status`**: Get progress of the PDF text index on this computer
+
+**`ibis outputs`**: List the outputs cite writes: key syntaxes, templates and common styles
+
+**`ibis schema`**: Print the JSON Schema of each method
+
+| Option | Does |
+| --- | --- |
+| `METHOD` | Print only this method's schema; leave out for every method |
+
 **`ibis serve`**: Serve JSON-RPC to other programs over stdio
 
 | Option | Does |
@@ -903,7 +861,114 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `--idea` | Suggest an idea instead of reporting a problem |
 
+**`ibis uninstall`**: Take out what Ibis added to Word, LibreOffice Writer, Obsidian and AI apps, and clear its caches
+
+| Option | Does |
+| --- | --- |
+| `--dry-run` | Show the plan and change nothing |
+| `--yes` | Do it without asking; needed when no one can answer, such as in a script |
+| `--plan FINGERPRINT` | Go ahead only if the plan is still the one --dry-run showed with this fingerprint |
+
+**`ibis repair`**: Put right what Ibis set up: the Word pane, the Obsidian plugin, AI app entries, and its caches
+
+| Option | Does |
+| --- | --- |
+| `--dry-run` | Show the plan and change nothing |
+| `--yes` | Do it without asking; needed when no one can answer, such as in a script |
+| `--plan FINGERPRINT` | Go ahead only if the plan is still the one --dry-run showed with this fingerprint |
+
+**`ibis completions`**: Print shell completions
+
+| Option | Does |
+| --- | --- |
+| `SHELL` | The shell to generate completions for |
+
+**`ibis bib`**: Check or change a .bib file, with every change shown first and one exact undo
+
+**`ibis bib add`**: Add library references under the keys a manuscript already cites
+
+| Option | Does |
+| --- | --- |
+| `BIB_FILE` | The .bib file to add to |
+| `CITED=SOURCE…` | The key the manuscript cites, = and the library reference's citation key |
+| `--yes` | Write the change without asking |
+
+**`ibis bib export`**: Write a .bib of chosen references, for Overleaf's Git or Dropbox sync
+
+| Option | Does |
+| --- | --- |
+| `KEY…` | Citation keys of the references |
+| `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
+| `--all` | Every reference in the open libraries, as Settings › Libraries › Keep a .bib does |
+| `--document MANUSCRIPT` | Use the references this manuscript cites |
+| `--from BIB_FILE` | Take the references from this .bib file instead of the open libraries |
+| `--to PATH` | Keep this .bib file, such as one in an Overleaf Git or Dropbox folder |
+| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
+| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
+| `--ibis-entries` | Write Ibis's own entries even when Better BibTeX could write them |
+| `--yes` | Write the change without asking |
+
+**`ibis bib check`**: Check a .bib file without changing it
+
+| Option | Does |
+| --- | --- |
+| `BIB_FILE` | The .bib file to check |
+
+**`ibis bib fix`**: Tidy a .bib file: capitals, journal spellings, key style and order
+
+| Option | Does |
+| --- | --- |
+| `BIB_FILE` | The .bib file to change |
+| `--key-style PATTERN` | Rename keys that don’t follow PATTERN, such as author-year-word (vale2024paper) |
+| `--document MANUSCRIPT` | With --key-style, report which renamed keys this manuscript cites |
+| `--journals` | Give each journal the spelling the file uses most |
+| `--protect-capitals` | Put capitals a style would lowercase in braces, such as {DNA} |
+| `--sort` | Sort entries by key |
+| `--rename-files` | Rename attached files in the .bib file's folder after their references, such as Author 2026 - Title.pdf |
+| `--free-pdfs` | Save free PDFs Unpaywall finds for entries without a file beside the .bib, and attach them (online) |
+| `--missing-keys` | Give entries without a citation key one in the file's own pattern; until then no library has them |
+| `--dois` | Tidy DOIs, and add ones Crossref finds by exact title and year (online) |
+| `--names` | Write authors' full given names where ORCID has them (online) |
+| `--yes` | Write the change without asking |
+
+**`ibis bib replace`**: Find and replace text in chosen fields
+
+| Option | Does |
+| --- | --- |
+| `BIB_FILE` | The .bib file to change |
+| `--find REGEX` | The regular expression to find |
+| `--replace TEXT` | The replacement; $1 names a group |
+| `--field FIELD` | A field to change, such as journal; repeat for more |
+| `--yes` | Write the change without asking |
+
+**`ibis bib merge`**: Choose which references and fields to take from another .bib file
+
+| Option | Does |
+| --- | --- |
+| `BIB_FILE` | Your .bib file |
+| `OTHER_BIB` | Their .bib file |
+| `--take LINE` | Take KEY or KEY:FIELD from their file. Repeat for more lines |
+| `--leave LINE` | Leave out KEY or KEY:FIELD. Repeat for more lines |
+| `--revision TOKEN` | Stop if any file changed since this preview |
+| `--document TEXT` | Check their text for citations to change. Repeat for more texts |
+| `--change-text` | Also change the citations shown in their text when you say yes |
+| `--yes` | Write the selected changes without asking |
+
+**`ibis bib undo`**: Undo a write if the file is unchanged since
+
+| Option | Does |
+| --- | --- |
+| `FILE` | The bibliography or text file the write changed |
+| `TOKEN` | The token the write printed |
+| `--keep-files` | End a merge that stopped halfway, and leave every file as it is |
+
 **`ibis agents`**: Connect Ibis to the AI apps on this computer, show them, or disconnect them
+
+**`ibis agents status`**: Show which AI apps have Ibis connected
+
+| Option | Does |
+| --- | --- |
+| `--client APP` | Only this app; repeat for several |
 
 **`ibis agents setup`**: Add Ibis's MCP server to each AI app found here, after showing what it writes where
 
@@ -913,12 +978,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--dry-run` | Show what would change and change nothing |
 | `--yes` | Do it without asking; needed when no one can answer, such as in a script |
 | `--replace` | Replace a different ibis entry without asking |
-
-**`ibis agents status`**: Show which AI apps have Ibis connected
-
-| Option | Does |
-| --- | --- |
-| `--client APP` | Only this app; repeat for several |
 
 **`ibis agents remove`**: Take Ibis's server out of each AI app; other servers are kept
 
@@ -1012,35 +1071,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `ID` | The request's id, as ibis proposals list prints it |
 
-**`ibis sources`**: Check that a library's source keeps Ibis's promises, or keep a folder's PDFs as references
-
-| Option | Does |
-| --- | --- |
-| `ACTION` | check: read the libraries named here again and check what every source promises; keep: read each new PDF in the folders named with --file and keep what it says in the folder's ibis-references.bib |
-| `--expect FILE` | CSL-JSON records the library should hold exactly, without their ids, in any order |
-| `--changed-from REVISION` | A revision an earlier check printed: check that the library changed since |
-
-**`ibis zotero-web`**: Use zotero.org libraries without the Zotero app: save your API key, list, sync or forget them
-
-| Option | Does |
-| --- | --- |
-| `ACTION` | key: check the API key read from stdin with zotero.org and save it in this computer's password store; list: the libraries the key reads; sync: bring the kept copies of the libraries named up to date now; forget: remove the kept copies of the libraries named, and the key with --key |
-| `LIBRARY` | A zotero.org library, user/ID or group/ID, as list shows it |
-| `--key` | With forget: remove the saved API key too |
-
-**`ibis shared-bib`**: Fetch a group's .bib from its https address, to search and cite from it, read only
-
-| Option | Does |
-| --- | --- |
-| `URL` | The public https address of the .bib file |
-
-**`ibis accounts`**: Save, list or forget the tokens of the online services that need one
-
-| Option | Does |
-| --- | --- |
-| `ACTION` | list: which tokens are saved; save: keep the token you type, which stays hidden, or the one on stdin; forget: remove one |
-| `ACCOUNT` | The service the token is for |
-
 **`ibis gdocs`**: Serve the Google Docs sidebar on this computer
 
 **`ibis gdocs files`**: Write the files of the Google Docs sidebar into a folder
@@ -1054,9 +1084,9 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 
-**`ibis word setup`**: Set up the Ibis pane in Word: a localhost certificate this account trusts, and the add-in
-
 **`ibis word status`**: Show whether the Ibis pane is set up in Word and running
+
+**`ibis word setup`**: Set up the Ibis pane in Word: a localhost certificate this account trusts, and the add-in
 
 **`ibis word remove`**: Remove the Ibis pane from Word, with its certificate
 
@@ -1107,34 +1137,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 **`ibis libreoffice status`**: Say whether LibreOffice and the Ibis add-on are installed
 
 **`ibis libreoffice setup`**: Open the Ibis add-on in LibreOffice, which asks before installing it
-
-**`ibis uninstall`**: Take out what Ibis added to Word, LibreOffice Writer, Obsidian and AI apps, and clear its caches
-
-| Option | Does |
-| --- | --- |
-| `--dry-run` | Show the plan and change nothing |
-| `--yes` | Do it without asking; needed when no one can answer, such as in a script |
-| `--plan FINGERPRINT` | Go ahead only if the plan is still the one --dry-run showed with this fingerprint |
-
-**`ibis repair`**: Put right what Ibis set up: the Word pane, the Obsidian plugin, AI app entries, and its caches
-
-| Option | Does |
-| --- | --- |
-| `--dry-run` | Show the plan and change nothing |
-| `--yes` | Do it without asking; needed when no one can answer, such as in a script |
-| `--plan FINGERPRINT` | Go ahead only if the plan is still the one --dry-run showed with this fingerprint |
-
-**`ibis completions`**: Print shell completions
-
-| Option | Does |
-| --- | --- |
-| `SHELL` | The shell to generate completions for |
-
-**`ibis help`**: Print this message or the help of the given command
-
-| Option | Does |
-| --- | --- |
-| `COMMAND` | The command to explain, such as cite |
 
 #### About `ibis add`
 
@@ -1269,8 +1271,8 @@ Review the other file against the open bibliography and choose which entries and
 `ibis new-works chapter.docx --since 2026-01-31 --label "Chapter 2"` lists works
 published since that day that cite at least one reference of the draft. The most
 shared references come first, then the newest, and each work names the
-references it shares. OpenAlex gets the DOIs of up to 100 references and the
-dates; the draft, its path and the label stay on this computer. The date is the
+references it shares. OpenAlex gets the DOIs of up to 100 references, its own
+numbers for those works and the dates; the draft, its path and the label stay on this computer. The date is the
 day of publication OpenAlex lists, so a work it added late can be missed. With
 `--json`, `complete` is false when OpenAlex had more works than Ibis read or
 stopped answering, `not_checked` counts the DOIs left out and `unknown` names
@@ -1290,7 +1292,8 @@ link to that annotation in Zotero. Group libraries can include other readers' ma
 
 The same list opens from the Library menu. It uses the local highlight
 inventory, skips missing or invalid creation times and ignores later edits
-when dating a mark. It shows the newest 100 entries that fit. In `--json`,
+when dating a mark. It shows the newest 100 entries, and the window's filter for
+marks with comments looks only among these. In `--json`,
 `notice` says that marks were left out, `item` identifies the library and paper,
 and `facts` holds the kind, page and UTC time.
 
@@ -1426,34 +1429,36 @@ and `last_successful_read_ms`. `source-warnings` gives the `count` of entries
 skipped or read with problems. Later refreshes cannot change a result's health.
 
 Exit 0 means success, including empty results. Exit 1 means findings: refusals,
-losses, source warnings or `source_health` problems in libraries read.
+losses, or a library that couldn’t be read again. Damaged entries that the
+answer doesn’t use leave exit 0, except in `libraries` and the checks.
 Closing the output pipe early preserves the command's exit status. Other
 output-write failures and unexpected panics exit 70 (`internal`). With `--json`,
 a panic produces an internal error envelope if stdout is still empty.
 
 <!-- gen:errors -->
 
-| Exit | Error code |
-| --- | --- |
-| 2 | `usage` |
-| 3 | `bad-input` |
-| 4 | `not-found` |
-| 5 | `source-unavailable` |
-| 5 | `resource-limit` |
-| 6 | `newer-format` |
-| 70 | `internal` |
-| 130 | `cancelled` |
-| 5 | `timed-out` |
-| 130 | `already-delivered` |
+| Exit | Meaning | Error codes |
+| --- | --- | --- |
+| 0 | ok |  |
+| 1 | findings |  |
+| 2 | usage | `usage` |
+| 3 | bad input | `bad-input` |
+| 4 | not found | `not-found` |
+| 5 | source unavailable, resource limit or timed out | `source-unavailable`, `resource-limit`, `timed-out` |
+| 6 | newer format | `newer-format` |
+| 7 | sent, but not confirmed |  |
+| 70 | internal | `internal` |
+| 130 | cancelled or already delivered | `cancelled`, `already-delivered` |
 
 <!-- /gen:errors -->
 
 Exit 0 is success and exit 1 is findings: the command ran and found something to
-act on, or a library could not be read again, so the answer may be out of date. A
-broken entry elsewhere in the library leaves exit 0; `source_health` still counts it.
+act on, or a library could not be read again, so the answer may be out of date.
+`source_health` counts damaged entries even when the exit code is 0.
 Findings come from `check`, `check --online`, `bib check`, `project`, `libraries`,
 `agents status` when an app is stale, and a write that left some references out.
-Every other code is a failure.
+Exit 7 means that something was sent and Ibis couldn’t confirm all of it: look
+before you try again. Every other code is a failure.
 
 [Release notes](https://github.com/ibiscite/ibis/releases) call out contract changes;
 `ibis schema` describes the version you have.
@@ -1783,9 +1788,13 @@ If the destination already contains the reference, Ibis returns the
 existing record. Use `--to-zotero --pdf FILE` to include a dropped PDF, and
 `--library ID` to choose a Zotero group: without it, only My Library is used. Open Zotero and use
 **Ask Zotero** in **Settings › Libraries** to allow writes. `add` prints
-the command that undoes it while the addition is unchanged. `undo` says what it
-removes and asks first, unless you add `--yes`. It moves a Zotero item and its
+the command that undoes it while the addition is unchanged. `undo` alone takes
+the last change. It says what it removes and asks first; a script names the
+change and adds `--yes`. It moves a Zotero item and its
 PDF to Trash.
+
+No `.bib` file yet? Name the one you want: `add` creates it, and says so before
+it asks.
 
 A BibTeX file with damaged entries or repeated keys takes additions too, at its
 end, and every byte before them stays. Ibis refuses, and names the line, when
@@ -1892,8 +1901,8 @@ ibis lookup path/to/CITATION.cff     # read locally; no request is made
 
 Each online source sends only the name to its own registry: pypi.org, crandb
 (CRAN), registry.npmjs.org, raw.githubusercontent.com and api.github.com,
-zenodo.org. They are Online actions like any other lookup and stay off until
-you turn them on. A CITATION.cff file's own top-level reference is the
+zenodo.org. They need only **Online actions**, which is on in a new profile,
+because you name the package or record yourself. A CITATION.cff file's own top-level reference is the
 software; its `preferred-citation` is not used.
 
 See [Privacy](../PRIVACY.md#network-and-diagnostics) for the destinations and
@@ -1912,7 +1921,7 @@ list. Otherwise it appears at the end. Ibis accepts Pandoc citations and
 the five-field Zotero Scan markers produced by `cite --format scannable-cite`.
 Open the Zotero libraries named by those markers to resolve them by item ID.
 Markers in headers and notes are reported for review. Run `format` again
-on the original to change the style. The Mac's **Finish Document…** action
+on the original to change the style. **Finish Document…** in the Ibis window
 uses the same formatter.
 
 ### Checking a manuscript
@@ -2400,7 +2409,7 @@ Reindex Item for a file with no text. In `.bib` libraries, plain text, Markdown,
 web pages and EPUB books are read by the document reader, without pages.
 
 AI apps need a separate choice for each library, off by default. In the Ibis
-settings file (**Settings › General › More options › Settings file**), set
+settings file (**Settings › General › More options › Settings file**),
 `"attachment_text": ["lib_example_library"]` names complete opaque library
 ids from `ibis libraries --json`, including the Zotero profile's identity.
 Choosing one profile's personal library or group never opens another profile's.
@@ -2539,8 +2548,8 @@ and `csl` front matter, using plain or quoted scalars. It selects a unique match
 project; ambiguity refuses. Nearby files, names, titles and URLs never select one.
 
 Only key outputs check the bibliography. When a project has a `.bib`, Ibis
-appends missing entries when you cite unless you turn off appending. On Mac,
-use Ibis's menu-bar Undo action for the latest append. Missing, uncertain or unreadable entries keep citation
+appends missing entries when you cite unless you turn off appending. Undo
+the latest append from Ibis's menu in the menu bar or tray. Missing, uncertain or unreadable entries keep citation
 text with exit 1. A known conflicting DOI withholds it. `--strict`
 returns an error unless a complete current read finds every emitted key
 unambiguously. It changes no setting and grants no paste permission.
@@ -2807,7 +2816,9 @@ client fetches them from the network.
 
 MCP excludes notes, source paths, local links and credentialed addresses, and
 gives highlights and comments only through the `highlights` tool. A dead link check
-of a manuscript or library leaves out addresses that aren't public and says how many. Bibliographic field overrides in Extra still count as fields.
+of a manuscript or library leaves out addresses that aren't public and says how many.
+The online tools check a file only when the person chose it as a library or
+project file, or when it is in or below the folder of one they chose. Bibliographic field overrides in Extra still count as fields.
 Search/show remove markup and unsafe invisible characters; cite returns the
 printed citation. Values and answers are bounded (256 KiB per answer). Raw
 CLI search/show JSON uses a different projection. With Online actions enabled, identifier lookup can contact the catalogue. An AI client can send received data to its own service.

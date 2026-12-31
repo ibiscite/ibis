@@ -364,9 +364,11 @@ public sealed partial class PickerWindow
         }
     }
 
-    /// <summary>What is being saved is nowhere else yet, so Quit waits for it. If it can't be saved, it stays on screen and so does Ibis.</summary>
+    /// <summary>What is being saved is nowhere else yet, so Quit waits for it. If it can't be saved, it stays on screen and so does Ibis.
+    /// What was typed in a form is saved or cancelled first.</summary>
     /// <param name="last">Runs just before Ibis closes. False keeps it open.</param>
-    internal async void Quit(Func<bool>? last = null)
+    /// <param name="replaced">An update or the installer asks. It waits for any open form.</param>
+    internal async void Quit(Func<bool>? last = null, bool replaced = false)
     {
         if (quitting) return;
         quitting = true;
@@ -378,7 +380,8 @@ public sealed partial class PickerWindow
             await Task.Delay(100);
         }
         quitting = false;
-        if (closing.IsCancellationRequested || form && ibisWindow is { Unsaved: true } || failed != PickerEngine.FailedSaves || last?.Invoke() == false) return;
+        if (closing.IsCancellationRequested || form && ibisWindow is { Unsaved: true } || failed != PickerEngine.FailedSaves
+            || OpenForms.Hold() || replaced && ibisWindow?.ShowForm() == true || last?.Invoke() == false) return;
         Close();
     }
 

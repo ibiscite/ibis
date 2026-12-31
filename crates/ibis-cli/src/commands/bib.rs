@@ -310,6 +310,12 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         {
             Failure::explained(error, cli("cli-bib-pattern-invalid", &[]))
         }
+        None if error.code == ErrorCode::BadInput
+            && !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")) =>
+        {
+            let path = human::field(&path.file_name().unwrap_or_default().to_string_lossy());
+            Failure::explained(error, cli("cli-bib-not-bib", &[("path", &path)]))
+        }
         _ => error.into(),
     };
     let mut result = dispatch(engine, method, &params, cancel).map_err(explain)?;

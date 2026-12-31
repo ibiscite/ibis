@@ -903,6 +903,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                         row(Preference::DoubleClickSends),
                         row(Preference::CommandsInSearch),
                         row(Preference::AlwaysAddPage),
+                        row(Preference::ReturnOpensInZotero),
                         row(Preference::PreviewPanel),
                     ],
                 ),
@@ -1441,7 +1442,7 @@ fn online_services_row() -> Row {
             "settings-online-services",
             "settings-online-services-line",
             None,
-            Detail::OnlineServices {},
+            Detail::OnlineServices { at: None },
         )
     }
 }
@@ -2295,6 +2296,8 @@ pub struct Hit {
     pub title: String,
     pub page: PageId,
     pub row: RowId,
+    /// The page behind the row, when the search was for one switch there.
+    pub detail: Option<Detail>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -2311,18 +2314,10 @@ pub struct SearchResult {
     pub hits: Vec<Hit>,
 }
 
-/// Search the Settings this system shows, in the engine's language.
-pub fn search(request: &SearchRequest) -> SearchResult {
-    let hits = compile(Platform::HERE, catalogue::language())
-        .map(|declaration| declaration.search(&request.query))
-        .unwrap_or_default();
-    SearchResult { hits }
-}
-
 impl Declaration {
     /// Rows whose words hold every word of `query`, in any case and without
     /// accents: an exact label first, then a label that starts with the query,
-    /// a label holding every word, then the pane, group, help, search and
+    /// a label or a switch behind the row holding every word, then the pane, group, help, search and
     /// choice words. Picker keys follow every other row, so "copy" finds the
     /// paste setting before the Copy key. Every system ranks the same rows the same way.
     pub fn search(&self, query: &str) -> Vec<Hit> {
@@ -2338,6 +2333,7 @@ impl Declaration {
             for group in &page.groups {
                 for row in &group.rows {
                     let label = fold(text(row.label));
+                    let detail = self.online_switch(row, &words);
                     let mut rest = vec![page.title, row.help_line, row.help];
                     rest.extend(group.title);
                     rest.extend(row.search_words);
@@ -2349,7 +2345,7 @@ impl Declaration {
                         0
                     } else if label.starts_with(&query) {
                         1
-                    } else if words.iter().all(|word| label.contains(word)) {
+                    } else if detail.is_some() || words.iter().all(|word| label.contains(word)) {
                         2
                     } else {
                         let all = rest.iter().fold(label, |all, id| {
@@ -2371,6 +2367,7 @@ impl Declaration {
                             title: text(row.label).to_owned(),
                             page: page.id,
                             row: row.id,
+                            detail,
                         },
                     ));
                 }
@@ -2382,6 +2379,24 @@ impl Declaration {
         hits.into_iter()
             .filter_map(|(_, hit)| seen.insert(hit.row).then_some(hit))
             .collect()
+    }
+
+    /// The online services page at the switch whose own name holds every word.
+    fn online_switch(&self, row: &Row, words: &[&str]) -> Option<Detail> {
+        if row.id != RowId::OnlineServices {
+            return None;
+        }
+        let id = row.search_words.iter().find(|id| {
+            let name = ibis_core::search::normalize(&self.words[*id]);
+            **id != "settings-online-services-words" && words.iter().all(|word| name.contains(word))
+        })?;
+        let at = match *id {
+            "university-title" => "university-domain",
+            id => id.strip_prefix("settings-online-service-").unwrap_or(id),
+        };
+        Some(Detail::OnlineServices {
+            at: Some(at.to_owned()),
+        })
     }
 }
 
@@ -2441,6 +2456,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "picker-word-done",
         "picker-word-restore-style",
         "picker-word-not-done",
+        "picker-word-still-changing",
         "claim-word-unknown",
         "settings-detail-refresh",
         "settings-tool-path-installed",

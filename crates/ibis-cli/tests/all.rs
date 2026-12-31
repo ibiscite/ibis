@@ -27,6 +27,7 @@ mod fidelity;
 mod for_app;
 mod formatted;
 mod import_preflight;
+mod late_answer;
 mod latex_manuscripts;
 #[cfg(unix)]
 mod linked_files;
@@ -54,6 +55,7 @@ mod zotero;
 
 mod corpus;
 mod maintenance_home;
+mod node_tests;
 #[path = "../../ibis-sources/tests/support/office.rs"]
 mod office_support;
 mod readiness;

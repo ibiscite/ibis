@@ -243,6 +243,11 @@ final class HomeStore: ObservableObject {
         self.useLibrary = useLibrary
         self.dropPDF = dropPDF
         recentDocuments = Self.recents()
+        let written = engine.savedLibraries.stream
+        Task { [weak self] in
+            // Another page reads the list again when it comes back to it.
+            for await _ in written { self?.refreshLibrary() }
+        }
         let saved = engine.savedDocuments.stream
         Task { [weak self] in
             for await path in saved {
@@ -385,7 +390,7 @@ final class HomeStore: ObservableObject {
         case .checkedDocument, .document: .thisDocument
         case .draft, .selection, .shown: .library
         }
-        run(.shareCard(source: source, style: style?.id), in: .library, on: basis(page))
+        run(.shareCard(source: source, style: style?.id, way: nil), in: .library, on: basis(page))
     }
 
     func shareDraft() { share(draft, asDraft: true) }
@@ -1250,18 +1255,19 @@ final class HomeStore: ObservableObject {
             let earlier = reports[destination]
             if destination == .thisDocument { reportCard = nil }
             reports[destination] = report
+            // Nothing it cites is known any more, so nothing asks for a new list.
+            if report.tools?.items.isEmpty != false { bibliographies[destination] = nil }
             if refreshing {
                 // The chosen line stays chosen while it is still there.
                 let chosen = evidence.flatMap { index in earlier?.findings.indices.contains(index) == true ? earlier?.findings[index] : nil }
                 evidence = report.findings.firstIndex { $0.text == chosen?.text && $0.kind == chosen?.kind }
-                if report.tools?.items.isEmpty != false { bibliographies[destination] = nil }
                 if report.message != earlier?.message { NoticeHUD.announce(report.message) }
             } else if destination == .thisDocument { evidence = nil }
             if let tools = report.tools {
                 if case .openDocument = work { remember(URL(fileURLWithPath: tools.path)) }
                 pendingBibliography = (destination, tools.items)
             }
-        case .share, .delivery: messages[destination] = PickerWords.text(.requestFailed)
+        case .delivery: messages[destination] = PickerWords.text(.requestFailed)
         case let .copied(html, message, rtf, text):
             if write(text, html: html, rtf: rtf, token: copyToken) {
                 if destination == .library { libraryNotice = LibraryNotice(text: message) }

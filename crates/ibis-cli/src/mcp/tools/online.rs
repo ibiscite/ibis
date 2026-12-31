@@ -56,9 +56,9 @@ pub(super) fn records_input() -> Value {
 
 fn target_input(value: Option<(&str, &str)>) -> Value {
     let files = if value.is_some() {
-        "The absolute path of a saved manuscript or .bib file; it is never changed."
+        "The absolute path of a saved manuscript or .bib file in the folder of a library or project file the person chose; it is never changed."
     } else {
-        "The absolute path of a saved .bib file; it is never changed."
+        "The absolute path of a saved .bib file in the folder of a library or project file the person chose; it is never changed."
     };
     let mut schema = json!({
         "type": "object",

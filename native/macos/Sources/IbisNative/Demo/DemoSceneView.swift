@@ -18,8 +18,8 @@ struct DemoSceneView: View {
         if case let .report(report)? = session.sceneResults[tab.id]?.result { report } else { nil }
     }
 
-    private var pack: HomeShare? {
-        if case let .share(pack)? = session.sceneResults[tab.id]?.result { pack } else { nil }
+    private var pack: HomeCard? {
+        if case let .card(pack)? = session.sceneResults[tab.id]?.result { pack } else { nil }
     }
 
     /// A check names each citation's works itself; a pack is read beforehand.
@@ -70,7 +70,7 @@ struct DemoSceneView: View {
         .onChange(of: session.sceneResults[tab.id]) { _, job in
             let message: String? = switch job?.result {
             case let .report(report)?: report.message
-            case let .share(pack)?: pack.scope
+            case let .card(pack)?: pack.message
             default: nil
             }
             if let message {
@@ -171,12 +171,16 @@ struct DemoSceneView: View {
                     result(report).transition(.opacity)
                 } else if let pack {
                     VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-                        Text(pack.scope).macTextStyle(.title3).fontWeight(.semibold)
+                        let made = pack.rows.first { $0.preview != nil }
+                        let lines = made?.details ?? []
+                        let first = Int(made?.preview?.first ?? 0)
+                        Text(pack.message ?? "").macTextStyle(.title3).fontWeight(.semibold)
                             .accessibilityAddTraits(.isHeader)
-                        ForEach(pack.preview.indices, id: \.self) { index in
-                            row(pack.preview[index], symbol: "text.book.closed.fill", tint: MacLayout.welcomeInk)
+                        ForEach(first ..< first + Int(made?.preview?.entries ?? 0), id: \.self) { index in
+                            row(lines[index], symbol: "text.book.closed.fill", tint: MacLayout.welcomeInk)
                         }
-                        if let detail = pack.detail {
+                        // The last line says what kind of file it is, and how large.
+                        if let detail = lines.last {
                             Divider()
                             Text(detail).foregroundStyle(supportingInk)
                         }

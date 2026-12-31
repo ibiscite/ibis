@@ -1238,11 +1238,11 @@ picker-word-refused =
         [selection] No se insertó. Ibis no puede añadir una cita aquí. Haz clic en el texto principal y vuelve a intentarlo.
         [protected] No se insertó. Este documento está protegido o es de solo lectura. Permite la edición en Word y vuelve a intentarlo.
         [zotero] No se insertó. Zotero gestiona las citas de este documento. Para pasar a Ibis, haz una copia del documento. En la copia, abre Ibis en la pestaña Inicio de Word y elige allí Actualizar citas. Tu cita sigue en el selector.
-        [unreadable] No se insertó. Ibis no pudo leer las citas que ya hay en este documento.
+        [unreadable] No se insertó. Ibis no pudo leer las citas que ya hay en este documento. Abre Ibis en la pestaña Inicio de Word, revisa las citas que aparecen allí y vuelve a intentarlo.
         [reference] No se insertó. Ibis no pudo encontrar una referencia en tu biblioteca.
         [another-work] No se insertó. { word-pane-refusal-another-work }
-        [citation] No se insertó. El estilo de cita del documento no puede dar formato a esta cita.
-        [locator] No se insertó. El estilo de cita del documento no permite mostrar la página o sección que has introducido.
+        [citation] No se insertó. El estilo de cita del documento no puede dar formato a esta cita. Revisa los datos de la referencia o elige otro estilo y vuelve a intentarlo.
+        [locator] No se insertó. El estilo de cita del documento no permite mostrar la página o sección que has introducido. Quítala o elige otro estilo y vuelve a intentarlo.
         [style] No se insertó. Añade el archivo .csl en Ajustes › Citas o elige otro estilo.
         [too-large] No se insertó. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
@@ -1388,7 +1388,6 @@ home-checked =
        *[other] {" · "}{ $findings } requieren atención
     }
 home-local-check = Comprobado sin conexión. Activa «Acciones en línea» para verificar también los DOI.
-home-local-first = Comprobado sin conexión. Elige «{ home-check-document }» para verificar también los DOI.
 home-incomplete-check = No se pudo comprobar parte del documento.
 home-check-marker = Marcador de cita ilegible
 home-check-field = Cita con datos dañados. Vuelve a insertarla
@@ -2175,7 +2174,6 @@ bib-change-none = Sin cambios.
 ## picks by the number. Write the number as `{ $count }`, not as a word.
 
 obsidian-no-matches = No hay referencias coincidentes
-obsidian-type-to-search = Escribe para buscar tus referencias
 obsidian-update-ibis = Ibis: esta función necesita una versión más reciente del comando ibis. Actualiza Ibis y vuelve a intentarlo.
 obsidian-not-installed = Ibis: no se ha encontrado el comando ibis. Instala Ibis desde ibiscite.org o indica la ruta del comando en los ajustes del complemento.
 obsidian-failed = Ibis: { $reason }
@@ -2187,8 +2185,6 @@ obsidian-not-in-libraries-to-edit = Ibis: { $key } no está en tus bibliotecas, 
 obsidian-shared-key = Ibis: varias de tus referencias usan { $key }, por lo que esta cita no se puede editar aquí.
 obsidian-put-cursor = Ibis: coloca el cursor dentro de una cita como [@key, p. 4] para editarla.
 obsidian-no-note-at = Ibis: no hay ninguna nota en { $path }.
-obsidian-search-placeholder = Busca por autor, título, año o clave de cita. Para indicar una página, escribe, por ejemplo, p 12
-obsidian-edit-placeholder = Añade una referencia o pulsa Intro para actualizar la cita
 obsidian-key-insert = insertar
 obsidian-key-update = actualizar
 obsidian-key-add = añadir otra referencia
@@ -2198,30 +2194,7 @@ obsidian-link-note = Enlazar su nota
 obsidian-key-keep = conservar y seguir buscando
 obsidian-key-back = volver a la búsqueda
 obsidian-key-cancel = cancelar
-obsidian-chip = { $title }. Haz clic para cambiar la página o la forma de citar la referencia.
-obsidian-remove = Quitar
-obsidian-page-or-place = Página o ubicación
-obsidian-before = Antes
-obsidian-before-example = ver
-obsidian-after = Después
-obsidian-after-example = énfasis añadido
-obsidian-place-kind = Tipo de localizador
-obsidian-author = Autor
-obsidian-author-brackets = Entre paréntesis
-obsidian-author-sentence = En la frase
-obsidian-author-none = Omitido
-obsidian-add-another = Añadir otra
-obsidian-insert = Insertar
-obsidian-update = Actualizar
-obsidian-insert-row = Insertar { $citation }
-obsidian-update-row = Actualizar a { $citation }
-obsidian-no-key-to-cite = Ibis: esta referencia no tiene clave de cita y no se puede citar por clave.
-obsidian-missing-details = Ibis: faltan datos de la cita en este resultado. Vuelve a buscar.
-obsidian-no-key = sin clave de cita
-obsidian-author-left-out = autor omitido
-obsidian-chosen = seleccionada
 obsidian-in-this-note = en esta nota
-obsidian-recent = reciente
 obsidian-note-changed = Ibis: la nota ha cambiado mientras se preparaba la cita. No se ha insertado nada. Inténtalo de nuevo.
 obsidian-missing = No está en tus bibliotecas.
 obsidian-missing-keys = Faltan en tus bibliotecas: { $keys }.
@@ -2282,11 +2255,6 @@ obsidian-open-note-for = Abrir la nota de { $key }
 # How many works a note cites, in the References view and the status bar.
 obsidian-byline-pair = { $first } y { $second }
 obsidian-byline-others = { $first } { row-et-al }
-obsidian-picked-count = { $count ->
-    [one] { $count } referencia
-    [many] { $count } referencias
-   *[other] { $count } referencias
-}
 obsidian-cited-count = Referencias citadas: { $count }
 # How many of a note's citations are not in the libraries, after the above.
 obsidian-missing-count = Referencias que faltan: { $count }
@@ -2404,7 +2372,6 @@ word-pane-more = Más
 word-pane-prefix = Texto anterior a la cita
 word-pane-suffix = Texto posterior a la cita
 word-pane-omit-author = Omitir autor
-word-pane-author-omitted = autor omitido
 word-pane-in-citation = En esta cita
 word-pane-remove = Quitar { $title }
 word-pane-citations = Citas
@@ -2417,8 +2384,6 @@ word-pane-missing = Faltan datos de la referencia
 word-pane-held = Contiene un cambio pendiente de aceptar o rechazar
 word-pane-keep = Conservar
 word-pane-restore = Restaurar
-word-pane-citation-copied = Cita copiada.
-word-pane-pdf-open-failed = Ibis no pudo abrir este PDF.
 word-pane-update-citation = Actualizar cita
 word-pane-swap = Sustituir
 word-pane-cancel = Cancelar
@@ -2464,7 +2429,6 @@ word-pane-action-selection = Ibis no puede añadir esto aquí. Haz clic en el te
 word-pane-action-protected = Este documento está protegido o es de solo lectura. Permite la edición en Word y vuelve a intentarlo.
 word-pane-action-halfway = Word se detuvo sin completar el cambio. Elige Deshacer hasta que el documento vuelva a estar como antes y repite la acción.
 word-pane-action-citation-changed = La cita seleccionada cambió. Vuelve a leer las citas.
-word-pane-action-style-placement = Elige un estilo que mantenga las citas en el mismo lugar, en el texto o en las notas.
 word-pane-action-clues-changed = El documento cambió. Vuelve a buscar los marcadores de posición.
 word-pane-action-field-missing = Word no conservó el campo nuevo.
 word-pane-action-clues-not-formatted = Ibis no pudo dar formato a todos los marcadores de posición seleccionados.
@@ -2535,9 +2499,9 @@ app-library-zotero-web-try-again = no se pudo leer zotero.org en este momento. I
 picker-native-zotero-web = zotero.org
 settings-zotero-web-my-library = Mi biblioteca
 settings-zotero-web = zotero.org
-settings-zotero-web-line = Usa tus bibliotecas de zotero.org sin la aplicación Zotero. Ibis las lee con tu clave y guarda una copia en este ordenador para usarlas sin conexión. Solo lectura.
+settings-zotero-web-line = Usa tus bibliotecas de zotero.org sin la aplicación Zotero. Ibis las lee con tu clave y guarda una copia en este ordenador para usarlas sin conexión. Solo se les añade una referencia después de que la confirmes.
 settings-zotero-web-key = Clave de API
-settings-zotero-web-key-line = Ibis guarda la clave en el almacén de contraseñas de este ordenador, nunca en su archivo de ajustes. Basta con una clave de solo lectura.
+settings-zotero-web-key-line = Ibis guarda la clave en el almacén de contraseñas de este ordenador, nunca en su archivo de ajustes. Para buscar y citar basta con una clave de solo lectura.
 settings-zotero-web-key-saved = Guardada en este ordenador
 settings-zotero-web-key-none = No añadida
 account-identity = { $name } · ID de clave { $id }
@@ -2614,7 +2578,7 @@ libreoffice-addon-selection = Coloca el cursor en el texto principal o en una no
 libreoffice-addon-not-in-citation = Coloca el cursor en una cita y vuelve a intentarlo.
 libreoffice-addon-kept-edited = Cambiaste a mano una cita o la bibliografía, así que Ibis la dejó como está. Para que Ibis vuelva a escribirla, elige Actualizar citas.
 libreoffice-addon-restore-edited = Cambiaste a mano una cita o la bibliografía, así que Ibis la dejó como está. ¿Quieres reemplazar tus cambios por lo que escribe Ibis?
-libreoffice-addon-kept-held = Ibis dejó una cita o la bibliografía como está, porque su texto contiene un cambio por aceptar o rechazar, una nota o una imagen. Resuélvelo primero y después elige Actualizar citas.
+libreoffice-addon-kept-held = Ibis dejó una cita o la bibliografía como está, porque su texto contiene un cambio por aceptar o rechazar, un enlace, una nota o una imagen. Acéptalo, recházalo o quítalo primero y después elige Actualizar citas.
 libreoffice-addon-copied = Hay texto que parece una cita pero no es actualizable, así que Ibis lo dejó como está. LibreOffice pega una cita copiada como texto sin formato. Donde quieras una actualizable, vuelve a citar la referencia.
 libreoffice-addon-typed-protected = Esta cita está en una parte protegida del documento, así que se queda como texto.
 libreoffice-addon-file-kept = Ibis no pudo activar en Writer las citas de este archivo. Elige Actualizar citas antes de guardarlo en otro formato.
@@ -2720,12 +2684,9 @@ word-pane-include-paginated-urls = Incluir las URL de artículos paginados en la
 word-pane-use-medline-abbreviations = Usar abreviaturas de revistas de MEDLINE
 word-pane-reconnected = Ibis se reinició y el panel se volvió a cargar. Inténtalo de nuevo.
 word-pane-action-automation-failed = { word-pane-word-error }
-word-pane-action-automation-code = Word no pudo completar la acción (error { $code }).
 word-pane-action-need-key = Indica la referencia con --key.
 word-pane-action-need-field = Elige con --field una cita de la lista de read.
 word-pane-action-unknown-command = Comando desconocido: { $command }
-word-pane-action-unknown-field = No existe el campo { $id }
-word-pane-action-document-switched = Otro documento pasó al primer plano e Ibis dejó de hacer cambios.
 word-pane-other-citations = { $count ->
     [one] Se conserva { $count } cita de { $app } sin cambios. Actualízala en { $app }.
     [many] Se conservan { $count } citas de { $app } sin cambios. Actualízalas en { $app }.
@@ -2898,12 +2859,12 @@ demo-slide-latex-line = Ibis recuerda el formato de cada aplicación. Aquí usa 
 demo-slide-markdown = Cita sin salir de la frase
 demo-slide-markdown-line = Pulsa el atajo y escribe un autor y una página para insertar la cita donde escribías. Pandoc le da formato junto con la bibliografía.
 demo-slide-word = Citas editables en Word
-demo-slide-word-line = Ibis inserta un campo de cita que Word puede actualizar y su entrada en la bibliografía.
+demo-slide-word-line = Ibis inserta un campo de cita que Word puede actualizar. La bibliografía la añades cuando quieras.
 demo-slide-check = Detecta fuentes ausentes antes de enviar
 demo-slide-share = Comparte lo que citas
 demo-slide-share-line = Una lista de lectura y archivos de biblioteca que tus colaboradores pueden abrir con sus herramientas.
 demo-slide-ai = Tu aplicación de IA consulta tu biblioteca
-demo-slide-ai-line = La aplicación de IA busca, cita y verifica con las herramientas MCP de Ibis para usar referencias reales.
+demo-slide-ai-line = Conectada a Ibis, una aplicación de IA busca en tu biblioteca, cita a partir de ella y comprueba lo que cita.
 demo-explain-how = Cómo funciona Ibis
 demo-explain-how-line = Ibis lee la biblioteca donde está y escribe cada cita en el formato que espera tu editor.
 demo-explain-library = Tu biblioteca
@@ -3311,7 +3272,7 @@ cli-check-near = ¿Querías decir { $keys }?
 cli-check-candidate = Quizá sea { $work }
 cli-check-add = Para añadir { $source } con la clave citada: ibis bib add REFS.bib { $key }={ $source }
 cli-check-ambiguous = Varias referencias tienen esta clave
-cli-check-duplicate = La clave se repite en la biblioteca. Ibis no usa ninguna de las dos entradas
+cli-check-duplicate = Más de una entrada de la biblioteca tiene esta clave{ $at }, así que podría citarse la equivocada
 cli-check-damaged = No se pudo leer la entrada de la biblioteca
 cli-check-cut-short = La biblioteca era demasiado grande para leerla completa y podría contener la clave
 cli-check-invalid = Ibis no puede buscar esta clave
@@ -3352,7 +3313,7 @@ cli-bib-renamed-cited = { $key } pasa a ser { $new }. Cambia sus citas en { $doc
 cli-bib-file-renamed = El archivo { $from } pasa a ser { $to }.
 cli-bib-free-pdf = { $key }: el PDF gratuito ({ $version }) de { $url } se guarda como { $to }.
 claim-pdf-missing = { $key }: no se pudo descargar el PDF gratuito. Abre el enlace de la referencia para guardarlo.
-cli-bib-kept = { $key } conserva su clave. Aparece en un grupo de un bloque @comment.
+cli-bib-kept = { $key } conserva su clave: la tiene más de una entrada o aparece en un grupo de un bloque @comment.
 cli-bib-missing = Se cita { $key } pero no tiene entrada en el archivo.
 cli-bib-skipped = Se omite la entrada de la línea { $line } de { $name } porque no se puede leer.
 cli-bib-damaged-at = No se puede leer la entrada de la línea { $line }. Ibis deja el archivo intacto. Corrige la entrada y repite el comando. ibis bib check enumera los problemas.
@@ -3424,7 +3385,6 @@ preview-next-page = Página siguiente
 preview-find-count = { $index } de { $count }
 preview-match-count = { $index } de { $count }
 preview-find-incomplete = Búsqueda incompleta
-preview-no-matches = Sin coincidencias
 preview-no-text = Esta página es una imagen sin texto
 preview-page-text = Texto de la página
 preview-fit-width = Ajustar al ancho
@@ -3448,7 +3408,6 @@ preview-link-file = Tiene este PDF
 preview-link-id = Coincide el identificador
 preview-link-title = Coincide el título
 preview-cite = Citar
-preview-cite-page = Citar esta página
 preview-cite-range = Citar pp. { $label }
 preview-cite-through-page = Citar hasta esta página
 preview-since-cited = Desde tu última cita hasta esta página
@@ -3467,7 +3426,6 @@ preview-original-needed = Selecciona el pasaje original en otro PDF y elige «{ 
 preview-different-pdf = Elige la traducción en un PDF distinto.
 preview-copy-with-citation = Copiar cita textual
 preview-review-scan = Revisar texto reconocido
-preview-recognized = Texto reconocido
 preview-error-print = No se pudo imprimir este PDF
 preview-error-scan = No se pudo reconocer el texto de esta página
 preview-share = Compartir
@@ -3482,7 +3440,6 @@ preview-retry = Volver a intentarlo
 preview-loading = Abriendo PDF…
 preview-page-loading = Dibujando página…
 preview-page-failed = No se pudo dibujar esta página
-preview-page-thumbnail = Miniatura de página
 preview-print = Imprimir…
 preview-page-indicator = p. { $label } · página { $page } de { $count } del PDF
 preview-page-unknown = Página { $page } de { $count } del PDF · sin número impreso

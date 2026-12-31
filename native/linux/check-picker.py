@@ -1,11 +1,12 @@
 """Drive the GTK picker and read its accessible state and clipboard."""
 import argparse
-from contextlib import closing, contextmanager, nullcontext
+from contextlib import closing, contextmanager, nullcontext, suppress
 import ctypes
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import socket
 import sqlite3
@@ -21,7 +22,10 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_check import Try, left_library, library_edits, refused_undo, say, say_one, say_variant, until
+from native_check import Try, left_library, library_edits, refused_undo, saved_over, say, say_one, say_variant, until
+import menus_try
+import settings_try
+import welcome_try
 
 
 def plain(name):
@@ -939,6 +943,492 @@ class LibraryPage:
             return text
 
 
+class PickerHands:
+    """The picker as the steps every system shares use it. It needs `binary`, `environment` and `desktop`."""
+
+    def reopened(self):
+        """The picker, opened again as a person does. Gives the words in its search."""
+        subprocess.run([self.binary], env=self.environment, check=True, timeout=5)
+
+        def on_its_search():
+            # The Library's window has the same name.
+            for window in output("xdotool", "search", "--onlyvisible", "--name", "^Ibis$").split():
+                subprocess.run(["xdotool", "windowactivate", window], stderr=subprocess.DEVNULL, timeout=5)
+                # Without a library to search the picker has no results, so it is known by its search.
+                if frame := until(lambda: next((frame for frame in walk(self.desktop)
+                                                if frame.getRole() == pyatspi.ROLE_FRAME and plain(frame.name) == "Ibis"
+                                                and search_field(frame)), None), seconds=1):
+                    return frame
+            return None
+        self.frame = wait(on_its_search, "the picker did not open on its search")
+        return query(self.frame)
+
+    def picked(self, words):
+        """What the picker shows for a search: the words of its first result, and of everything."""
+        self.reopened()
+        key("ctrl+a")
+        type_text(words)
+
+        def shown():
+            try:
+                nodes = [node for node in walk(self.frame) if node.name and node.getState().contains(pyatspi.STATE_SHOWING)]
+                first = next((plain(node.name) for node in nodes if node.getRole() == pyatspi.ROLE_LIST_ITEM), "")
+                return first, "\n".join(plain(node.name) for node in nodes)
+            except GLib.Error:
+                return None
+        last = None
+
+        def settled():
+            nonlocal last
+            before, last = last, shown() if query(self.frame) == words else None
+            GLib.usleep(300_000)
+            return last if last == before else None
+        return wait(settled, f"the picker did not settle on {words}")
+
+    def close_picker(self):
+        key("Escape", "Escape")
+
+
+class SettingsWindow(PickerHands):
+    """The Settings window's hands for the steps every system shares: settings_try.run."""
+
+    def __init__(self, binary, environment):
+        self.binary, self.environment = binary, environment
+        self.app_id = output(binary, "--application-id", env=environment).strip()
+        self.desktop = pyatspi.Registry.getDesktop(0)
+        self.app = None
+        self.start()
+
+    def start(self):
+        self.app = subprocess.Popen([self.binary], env=self.environment)
+        picker_window(self.app)
+        self.open()
+
+    def open(self):
+        output("gapplication", "action", self.app_id, "settings", env=self.environment)
+        self.window = wait(lambda: next((node for node in walk(self.desktop) if node.getRole() == pyatspi.ROLE_FRAME
+                                         and plain(node.name) == say("shortcuts-command-settings")
+                                         and node.getState().contains(pyatspi.STATE_SHOWING)), None), "Settings did not open")
+        self.xid = output("xdotool", "search", "--onlyvisible", "--name", f"^{say('shortcuts-command-settings')}$").splitlines()[0]
+        output("xdotool", "windowactivate", "--sync", self.xid)
+        self.field, self.words = wait(lambda: named(self.window, say("settings-search"), pyatspi.ROLE_ENTRY),
+                                      "Settings has no search"), ""
+
+    def stop(self):
+        if self.app.poll() is None:
+            output("gapplication", "action", self.app_id, "quit", env=self.environment)
+            self.app.wait(timeout=10)
+
+    def restart(self):
+        self.stop()
+        self.start()
+
+    def reopened(self):
+        output("xdotool", "windowminimize", self.xid)
+        return super().reopened()
+
+    def sidebar(self, name):
+        """A list beside the page. The one that isn't in use is not there. A page can have a thousand parts."""
+        return next((node for node in walk(self.field.parent) if node.getRole() == pyatspi.ROLE_LIST
+                     and plain(node.name) == name), ())
+
+    def nodes(self):
+        return (node for node in walk(self.window) if node.getState().contains(pyatspi.STATE_SHOWING))
+
+    def search(self, words):
+        # Curly quotes and such aren't on every keyboard, and search passes over them.
+        self.words = " ".join(re.findall(r"[\w.-]+", words))
+        key("ctrl+f", "ctrl+a")
+        field = self.field
+        wait(lambda: field.getState().contains(pyatspi.STATE_FOCUSED), "Ctrl+F did not reach the search")
+        type_text(self.words)
+        wait(lambda: field.queryText().getText(0, -1) == self.words, f"the search did not take {self.words}")
+
+    def hits(self):
+        """What the search offers now: a row's name and its page."""
+        try:
+            found = self.sidebar(say("settings-matching", value=self.words))
+            labels = [[plain(node.name) for node in walk(row) if node.getRole() == pyatspi.ROLE_LABEL and node.name]
+                      for row in found if row and row.getRole() == pyatspi.ROLE_LIST_ITEM]
+            return [(label[0], label[1]) for label in labels if len(label) > 1]
+        except GLib.Error:
+            return []  # The list changed while it was read.
+
+    def open_hit(self, label, page):
+        nth = self.hits().index((label, page))
+        key("Down", *["Down"] * nth, "Return")
+
+    def focused(self):
+        return next((node for node in self.nodes() if node.getState().contains(pyatspi.STATE_FOCUSED)), None)
+
+    def landed(self):
+        """The row that has the keyboard and the page that is open."""
+        try:
+            tabs = self.sidebar(say("shortcuts-command-settings"))
+            page = next((plain(row.name) for row in tabs if row.getState().contains(pyatspi.STATE_SELECTED)), None)
+            node = self.focused()
+            # A row and the control in it carry the same name; an icon button in a row has its own.
+            # A part without a row, such as the version, is known by its first words.
+            while node and node.parent and node != self.window:
+                if node.getRole() in (pyatspi.ROLE_LIST_ITEM, pyatspi.ROLE_COMBO_BOX) and node.name:
+                    return plain(node.name), page
+                words = [text for text in walk(node) if text.getRole() == pyatspi.ROLE_LABEL
+                         and text.name and text.parent.getRole() != pyatspi.ROLE_PUSH_BUTTON]
+                if words and node.getRole() == pyatspi.ROLE_GROUPING:
+                    return plain(words[0].name), page
+                node = node.parent
+            return None, page
+        except GLib.Error:
+            return None
+
+    def value(self, label):
+        """What the row shows: a switch's state or the words of the choice."""
+        for node in self.nodes():
+            if plain(node.name) != label:
+                continue
+            role = node.getRoleName()
+            if role in ("switch", "toggle button", "check box"):
+                return node.getState().contains(pyatspi.STATE_CHECKED)
+            if role == "combo box":
+                chosen = next((item for item in walk(node) if item.getRole() == pyatspi.ROLE_LIST_ITEM), None)
+                return next((plain(text.name) for text in walk(chosen) if text.name), None) if chosen else None
+            if role in ("grouping", "radio group"):
+                options = [item for item in walk(node) if item.getRole() == pyatspi.ROLE_RADIO_BUTTON]
+                # A group of rows can have the name of its first one.
+                if options and not any(item.getRole() == pyatspi.ROLE_LIST_ITEM for item in walk(node)):
+                    return next((plain(item.name) for item in options
+                                 if item.getState().contains(pyatspi.STATE_CHECKED)), None)
+        return None
+
+    def turn(self, label):
+        key("space")
+
+    def choose(self, label, options, wanted):
+        """With the keyboard, from the row the search landed on."""
+        def on():
+            node = self.focused()
+            return node and next((plain(text.name) for text in walk(node) if text.name), None)
+
+        if self.focused().getRole() == pyatspi.ROLE_COMBO_BOX:
+            key("space")
+            move, back, done = "Down", "Up", "Return"
+            wait(lambda: on() in options, f"{label} did not open its choices")
+        else:
+            key("Tab")
+            move, back, done = "Right", "Left", "space"
+            wait(lambda: on() in options, f"Tab did not reach the choices of {label}")
+        # In a list that has just opened, the first press can stay on the row it is on.
+        for _ in range(2 * len(options)):
+            if (now := on()) == wanted:
+                break
+            key(move if options.index(now) < options.index(wanted) else back)
+            until(lambda: on() in options and on() != now, seconds=.5)
+        assert on() == wanted, f"the arrow keys did not reach {wanted} in {label}"
+        key(done)
+
+    def picture(self, path):
+        ATTEMPT.screen(path)
+
+
+class WelcomeWindow(PickerHands):
+    """Welcome's hands for welcome_try.run: the keyboard, and never the mouse or a widget's own action."""
+
+    def __init__(self, binary, environment, folder):
+        self.binary, self.environment, self.folder = binary, environment, folder
+        self.desktop = pyatspi.Registry.getDesktop(0)
+        self.app = subprocess.Popen([binary], env=environment)
+        self.window = wait(lambda: named(self.desktop, say("onboarding-title"), pyatspi.ROLE_FRAME), "Welcome did not open")
+
+    def shows(self, words):
+        return any(words in plain(node.name) and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(self.window))
+
+    def press(self, label):
+        button = wait(lambda: next((node for node in walk(self.window) if plain(node.name) == label
+                                    and node.getRole() in (pyatspi.ROLE_PUSH_BUTTON, pyatspi.ROLE_LIST_ITEM)
+                                    and node.getState().contains(pyatspi.STATE_SHOWING)), None), f"Welcome has no {label}")
+        tab_to(button, label)
+        key("Return")
+
+    def practice(self, words):
+        self.frame = wait(lambda: (frame := showing_picker(self.desktop)) and search_field(frame) and frame,
+                          "Welcome did not open the picker")
+        type_text(words)
+        wait(lambda: showing(self.frame, words.split()[0]) and named(self.frame, "Return"), f"{words} had no preview")
+        key("Return")
+        wait(lambda: not showing_picker(self.desktop), "the practice picker stayed open")
+
+    def style(self, name):
+        styles = wait(lambda: next((node for node in walk(self.window) if node.getRole() == pyatspi.ROLE_COMBO_BOX
+                                    and node.getState().contains(pyatspi.STATE_SENSITIVE)), None), "no practice styles")
+        tab_to(next(node for node in walk(styles) if node.getRole() == pyatspi.ROLE_TOGGLE_BUTTON), say("welcome-style-title"))
+        key("space")
+        wait(lambda: named(self.window, name), "the style menu did not open")
+        key("Down", "Return")
+
+    def choose_library(self, file):
+        self.press(say("choice-library-file"))
+        LibraryPage.pick(self, file, say("picker-open-library"))
+
+    def closed(self):
+        return not self.window.getState().contains(pyatspi.STATE_SHOWING)
+
+
+class MenuPicker(PickerHands):
+    """The picker's hands for menus_try.run. Each command gets an Ibis that has just been installed."""
+    OPENS = ("x-scheme-handler/https", "x-scheme-handler/http", "text/x-bibtex", "application/pdf", "text/plain",
+             "inode/directory")
+
+    def __init__(self, binary):
+        self.binary, self.app, self.profile = binary, None, None
+        self.desktop = pyatspi.Registry.getDesktop(0)
+
+    def stop(self):
+        if self.app:
+            stop_app(self.app, self.environment)
+            self.app = None
+            self.profile.cleanup()
+
+    def fresh(self):
+        self.stop()
+        self.profile = tempfile.TemporaryDirectory(prefix="ibis-gtk-menu-", ignore_cleanup_errors=True)
+        folder = Path(self.profile.name)
+        self.environment = isolated_environment(folder)
+        shelf = folder / "Invented shelf.bib"
+        shelf.write_text(menus_try.SHELF, encoding="utf-8")
+        shutil.copy(ROOT / "fixtures/native-macos/tidal-notebook.pdf", folder / "Lantern tides.pdf")
+        settings = folder / "com.ibiscite.ibis.nightly/settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"schema_version": 2, "library": {"bibtex": str(shelf)}}))
+        # What Ibis hands to other apps is written down instead of opened.
+        self.handed = folder / "handed"
+        self.handed.touch()
+        (folder / "applications").mkdir()
+        (folder / "applications/invented.desktop").write_text(
+            f'[Desktop Entry]\nType=Application\nName=Invented reader\nExec=/bin/sh -c "echo %u >> {self.handed}"\n'
+            f"MimeType={';'.join(self.OPENS)};\n")
+        (folder / "mimeapps.list").write_text(
+            "[Default Applications]\n" + "".join(f"{kind}=invented.desktop\n" for kind in self.OPENS))
+        subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the command", check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        self.app = subprocess.Popen([self.binary], env=self.environment)
+        self.reopen()
+
+    def reopen(self):
+        self.window = picker_window(self.app)
+        output("xdotool", "windowactivate", "--sync", self.window)
+        self.frame = wait(lambda: (frame := showing_picker(self.desktop)) and search_field(frame) and frame,
+                          "the picker did not open on its search")
+
+    def again(self):
+        if self.closed():
+            subprocess.run([self.binary], env=self.environment, check=True, timeout=5)
+        self.reopen()
+
+    def lose_library(self):
+        """The library's file goes while Ibis isn't looking, as after moving it to another folder."""
+        (Path(self.profile.name) / "Invented shelf.bib").rename(Path(self.profile.name) / "Moved shelf.bib")
+        stop_app(self.app, self.environment)
+        self.app = subprocess.Popen([self.binary], env=self.environment)
+        self.reopen()
+
+    def alive(self):
+        return self.app.poll() is None
+
+    def closed(self):
+        return not showing_picker(self.desktop)
+
+    def query(self):
+        return query(self.frame)
+
+    def press(self, chord):
+        key(chord)
+
+    def move(self):
+        output("xdotool", "windowmove", "--sync", self.window, "40", "60")
+
+    def find(self, name):
+        title = {"tides": "Lantern tides", "ledger": "Lantern ledger"}[name]
+        type_text(title)
+        wait(lambda: query(self.frame) == title and selected(self.frame, title) and named(self.frame, "Return"),
+             f"{title} was not found")
+
+    def menu(self):
+        wait(lambda: search_field(self.frame), "the picker was not back on its search")
+        key("ctrl+k")
+        wait(lambda: focused_field(self.frame, "picker-commands"), "Commands did not take focus")
+
+    def offered(self):
+        """Each command, with whether it is on and what a grey one says of itself."""
+        def read():
+            heading = next(node for node in walk(self.frame) if node.getRole() == pyatspi.ROLE_HEADING
+                           and plain(node.name) == say("picker-commands"))
+            return {plain(node.name): (node.getState().contains(pyatspi.STATE_CHECKED),
+                                       "" if node.getState().contains(pyatspi.STATE_SENSITIVE) else plain(node.description))
+                    for node in walk(heading.parent) if node.getRole() == pyatspi.ROLE_PUSH_BUTTON and node.name}
+        self.menu()
+        return wait(read, "the menu could not be read")
+
+    def mark(self, label):
+        """What the menu itself says of a command: whether it is on, and why it is grey."""
+        self.again()
+        said = self.offered().get(label)
+        key("Escape")
+        wait(lambda: search_field(self.frame), "Escape did not close the menu")
+        return said
+
+    def run(self, label):
+        self.menu()
+        type_text(" ".join(re.findall(r"[\w.-]+", label)))
+        for _ in range(12):
+            with suppress(AssertionError):
+                wait(lambda: marked(self.frame, label), "", seconds=.4)
+                key("Return")
+                return
+            key("Down")
+        raise AssertionError(f"the menu did not find {label}")
+
+    def seen(self):
+        shown = {("handed over", self.handed.read_text()), ("clipboard", clipboard().decode("utf-8", "replace"))}
+        def asked(*arguments):
+            return subprocess.run(["xdotool", *arguments], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                                  timeout=5).stdout.split()
+        windows = asked("search", "--onlyvisible", "--pid", str(self.app.pid))
+        for window in windows:  # The number of a window changes when it is made again, its place doesn't.
+            place = asked("getwindowgeometry", window)
+            shown.add(("windows", " ".join(place[2:4])))
+        if field := not self.closed() and search_field(self.frame):  # Larger text makes it higher.
+            box = field.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+            shown.add(("size", f"{box.width} by {box.height}"))
+        for node in walk(self.desktop):
+            try:
+                if node.name and node.getState().contains(pyatspi.STATE_SHOWING):
+                    shown.add((node.getRoleName(), plain(node.name)))
+            except GLib.Error:
+                pass  # It went away while it was read.
+        return shown
+
+
+class WindowMenus(MenuPicker):
+    """The menus of the Library, Documents and PDF windows: every button that says it opens one, and the menu of a row."""
+    ITEMS = (pyatspi.ROLE_MENU_ITEM, pyatspi.ROLE_CHECK_MENU_ITEM, pyatspi.ROLE_RADIO_MENU_ITEM)
+
+    def again(self):
+        """Back in the window, with its menus closed."""
+        output("xdotool", "windowactivate", "--sync", self.xid)
+
+    def library(self):
+        self.page = LibraryPage(self.profile.name, self.app, None, None)
+        self.window, self.xid = self.page.window, self.page.xid
+        wait(self.page.rows, "the Library listed nothing")
+
+    def choose(self):
+        self.library()
+        def chosen():
+            self.page.click_row("Lantern tides")
+            time.sleep(.3)
+            return named(self.window, say("home-library-selection", selected="1", total="2"))
+        wait(chosen, "the reference was not chosen")
+
+    def document(self):
+        path = Path(self.profile.name) / "Invented essay.md"
+        path.write_text("Tides rise [@tides].\n", encoding="utf-8")
+        self.library()
+        subprocess.run([self.binary, str(path)], env=self.environment, check=True, timeout=5)
+        wait(lambda: self.page.shown(path.name) or self.page.shown(path.stem), "the document did not open")
+
+    def reader(self):
+        self.find("tides")
+        MenuPicker.run(self, say("preview-open"))
+        self.window = wait(lambda: next((frame for frame in walk(self.desktop) if frame.getRole() == pyatspi.ROLE_FRAME
+                                         and named(frame, say("preview-next-page"))), None), "the PDF did not open")
+        self.xid = output("xdotool", "getactivewindow")
+
+    def words(self):
+        """The first line of the page, chosen with the mouse."""
+        self.reader()
+        output("xdotool", "mousemove", "--window", self.xid, "392", "292", "mousedown", "1", "mousemove", "--window",
+               self.xid, "600", "292", "mousemove", "--window", self.xid, "812", "292", "mouseup", "1")
+        copy = f"{say('preview-window')} › {say('preview-copy')}"
+        wait(lambda: not self.mark(copy)[1], "no words were chosen")
+
+    def nodes(self, *roles):
+        """What the window shows of these roles. A page that is drawn again meanwhile is read once more."""
+        for _ in range(20):
+            with suppress(GLib.Error):
+                return [node for node in walk(self.window) if node.getRole() in roles
+                        and node.getState().contains(pyatspi.STATE_SHOWING)]
+            time.sleep(.1)
+        raise AssertionError("the window could not be read")
+
+    def menus(self):
+        """Each button that opens a menu, by name."""
+        return {plain(node.name or node.parent.name): node for node in self.nodes(pyatspi.ROLE_TOGGLE_BUTTON)
+                if node.getState().contains(pyatspi.STATE_HAS_POPUP) and node.getState().contains(pyatspi.STATE_SENSITIVE)}
+
+    def items(self):
+        return self.nodes(*self.ITEMS)
+
+    def open(self, *path):
+        """The items of the menu PATH leads to."""
+        wait(lambda: not self.items(), "a menu stayed open")
+        button = wait(lambda: self.menus().get(path[0]), f"{path[0]} is gone")
+        button.queryAction().doAction(0)
+        shown = wait(self.items, f"{path[0]} opened nothing")
+        for name in path[1:]:
+            click(self.window, name, item=True)
+            before = {plain(node.name) for node in shown}
+            shown = wait(lambda: (now := self.items()) and {plain(node.name) for node in now} != before and now,
+                         f"{name} opened nothing")
+        return shown
+
+    def close(self):
+        for _ in range(4):
+            if not self.items():
+                return
+            key("Escape")
+            time.sleep(.15)
+        raise AssertionError("the menu did not close")
+
+    def offered(self):
+        found = {}
+
+        def read(*path):
+            inside = []
+            for node in self.open(*path):
+                state, name = node.getState(), plain(node.name)
+                if name == path[-1]:
+                    continue  # The way back to the menu above.
+                if state.contains(pyatspi.STATE_HAS_POPUP):
+                    inside.append(name)
+                else:
+                    found[" › ".join((*path, name))] = self.said(node)
+            self.close()
+            for name in inside:
+                read(*path, name)
+        for button in self.menus():
+            read(button)
+        return found
+
+    def said(self, node):
+        """Whether an item is on, and why it is grey."""
+        return (node.getState().contains(pyatspi.STATE_CHECKED),
+                "" if node.getState().contains(pyatspi.STATE_SENSITIVE) else "it stayed grey")
+
+    def mark(self, label):
+        self.again()
+        *path, name = label.split(" › ")
+        if path[0] not in self.menus():
+            return None
+        said = next((self.said(node) for node in self.open(*path) if plain(node.name) == name), None)
+        self.close()
+        return said
+
+    def run(self, label):
+        *path, name = label.split(" › ")
+        self.open(*path)
+        click(self.window, name, item=True)
+
+
 def check_matches(app, look):
     citations = {"Quartzite atlas": "(Taylor, 2026)", "A quartz census": "(Vale, 2020)",
                  "Basalt notes, east": "(Okoro, 2021)", "Basalt notes, west": "(Fen, 2021)"}
@@ -1030,6 +1520,10 @@ def check_library(app, step):
         left_library(app, look, app.switch)
     with step("library-undo", alone=True) as look:
         refused_undo(app, look, app.switch)
+    with step("library-outside", alone=True) as look:
+        saved_over(app, look, app.switch)
+    with step("library-share", alone=True) as look:
+        share_by_tab(app, look)
     with step("picker-typed", alone=True) as look:
         # What is typed before the chosen library has opened is a search in that library.
         shelf = app.folder / "Invented slow shelf.bib"
@@ -1041,6 +1535,28 @@ def check_library(app, step):
                 type_text(words)
             until(lambda: app.listed("Invented pebble ledger"), f"{words}, typed while the library opened")
         look(app.picture)
+
+
+def share_by_tab(app, look):
+    """Tab alone reaches every control of a card with several of them."""
+    app.choose("Paper coast and DNA")
+    app.tool(say("home-share-action"))
+    wait(lambda: app.shown(say("home-share-as")), "Share did not open")
+    tab_until(app.shown(say("home-share-as"))[0], "As")
+    key("space")
+    wait(lambda: app.shown(say("home-share-bundle")), "As did not open from the keyboard")
+    key("End", "Return")
+    files = say("home-share-files")
+    wait(lambda: app.shown(files), "Share did not offer a pack")
+    look(app.picture)
+    reached = set()
+    for _ in range(25):
+        reached |= {plain(node.name) for node in walk(app.window) if node.getState().contains(pyatspi.STATE_FOCUSED)}
+        key("Tab")
+    controls = {say("intent-style"), files, *map(say, ("home-share-as", "home-share-pdfs", "home-share-folder", "home-share-to",
+                                                       "home-copy-pack", "preview-save-as"))}
+    assert controls <= reached, f"Tab did not reach {', '.join(sorted(controls - reached))}"
+    key("Escape")
 
 
 def showing_picker(desktop):
@@ -1852,7 +2368,51 @@ def wayland_check(binary, desktop_name, shortcut, paste):
                         os.kill(daemon, signal.SIGTERM)
 
 
-def x11_check(build, paste):
+def settings_steps(binary, gen):
+    """Every row and switch of Settings, from the engine's description of them."""
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-settings-") as profile:
+        environment = isolated_environment(profile)
+        shelf = Path(profile) / "Invented shelf.bib"
+        shelf.write_text(settings_try.SHELF, encoding="utf-8")
+        settings = Path(profile) / "com.ibiscite.ibis.nightly/settings.json"
+        settings.parent.mkdir(parents=True)
+        settings.write_text(json.dumps({"schema_version": 2, "library": {"bibtex": str(shelf)}}))
+        # Some rows depend on the desktop, so it is described on the one the app runs on.
+        words = Path(profile) / "described"
+        words.mkdir()
+        subprocess.run([gen, words], env=environment, check=True, timeout=60)
+        app = SettingsWindow(binary, environment)
+        try:
+            settings_try.run(app, ATTEMPT.step, settings_try.Declared(words, "linux"),
+                             lambda key: settings_try.file_setting(binary.with_name("ibis"), environment, key))
+        finally:
+            stop_app(app.app, environment)
+
+
+def welcome_steps(binary, _gen):
+    with tempfile.TemporaryDirectory(prefix="ibis-gtk-new-") as profile, welcome_try.no_internet() as (offline, asked):
+        environment = {**isolated_environment(profile), **offline}
+        app = WelcomeWindow(binary, environment, Path(profile))
+        try:
+            welcome_try.run(app, ATTEMPT.step, asked)
+        finally:
+            stop_app(app.app, environment)
+
+
+def menu_steps(binary, _gen):
+    for hands, run in ((MenuPicker, menus_try.run), (WindowMenus, menus_try.run_windows)):
+        app = hands(binary)
+        try:
+            run(app, ATTEMPT.step)
+        finally:
+            app.stop()
+
+
+# What `scripts/dev.sh try NAME` runs alone. Each gets the app and the program that describes Settings.
+PARTS = {"settings": settings_steps, "welcome": welcome_steps, "menus": menu_steps}
+
+
+def x11_check(build, paste, only, gen):
     with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
         try:
             wait(lambda: "window id #" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "Openbox did not start")
@@ -1862,6 +2422,9 @@ def x11_check(build, paste):
             )
             if paste:
                 x11_paste(build, wm)
+                return
+            if only:
+                PARTS[only](build, gen)
                 return
             exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
             exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
@@ -1882,6 +2445,8 @@ def x11_check(build, paste):
                      lambda frame, citation, reopen, _app: bundled_format(
                          frame, citation, reopen, scenario["query"], scenario["formatQuery"]),
                      "app.quit", step="every-style")
+            for part in PARTS.values() if gen else ():
+                part(build, gen)
             print("No stale clipboard write. A second launch reused each window and engine. The engines exited.")
         finally:
             wm.terminate()
@@ -1896,6 +2461,8 @@ if __name__ == "__main__":
     parser.add_argument("--desktop", choices=("x11", "kde", "hyprland"), default="x11")
     parser.add_argument("--shortcut", help="the assigned Wayland shortcut, such as Meta+Shift+Y")
     parser.add_argument("--paste", action="store_true", help="test only X11 paste or also grant and exercise Wayland paste")
+    parser.add_argument("--gen", type=Path, help="ibis-gen, which describes Settings: adds the parts that need it")
+    parser.add_argument("--only", choices=PARTS, help="run this part alone")
     args = parser.parse_args()
     build = args.binary.resolve()
     if args.desktop != "x11":
@@ -1907,11 +2474,15 @@ if __name__ == "__main__":
         raise SystemExit(0)
     if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         parser.error("Run under xvfb-run and dbus-run-session.")
+    if args.only:  # It leaves the record of the whole try alone.
+        ATTEMPT.output = ATTEMPT.output.parent / args.only / "linux.json"
+        ATTEMPT.pictures = ATTEMPT.output.with_suffix("")
+        ATTEMPT.pictures.mkdir(parents=True, exist_ok=True)
     ATTEMPT.begin()
     try:
         if not (args.paste or os.environ.get("IBIS_PDFIUM") or build.with_name("libpdfium.so").is_file()):
             raise FileNotFoundError("PDFium is missing, so Ibis can read no PDF. Run scripts/pdfium.py and set IBIS_PDFIUM.")
-        x11_check(build, args.paste)
+        x11_check(build, args.paste, args.only, args.gen and args.gen.resolve())
     except (Exception, KeyboardInterrupt) as error:
         ATTEMPT.end(error)
         raise

@@ -44,6 +44,14 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
         store.window = window
     }
 
+    /// Brings an open form to the front, and says whether there is one.
+    func showForm() -> Bool {
+        guard store.showingSheet || window?.attachedSheet != nil else { return false }
+        showWindow(nil)
+        NSApp.activate()
+        return true
+    }
+
     /// Another library starts with nothing of the last one: no rows, choices, open questions, Undo or late answers.
     /// It gets a window of its own in the same place. Refilling the open one can send AppKit's layout of its toolbar
     /// round in circles until AppKit stops Ibis.
@@ -85,7 +93,7 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
         Task { await store.load() }
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool { !store.saving }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { !store.saving && !FormHold.shared.hold(on: sender) }
 
     func windowWillClose(_ notification: Notification) {
         store.close()
@@ -139,7 +147,7 @@ private struct HomeRoot: View {
             if store.section == .library, let message = store.libraryAnnouncement { NoticeHUD.announce(message) }
         }
         .sheet(isPresented: $addingRecord) {
-            if store.model != nil { RecordFields(store: store, cancel: SettingsDeclaration.text("home-cancel")) }
+            if store.model != nil { RecordFields(store: store, cancel: SettingsDeclaration.text("home-cancel")).saysWhenHeld() }
         }
     }
 

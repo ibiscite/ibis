@@ -248,7 +248,9 @@ pub fn plan_word_placement(at: &WordPlacement, insert: WordInsertion) -> Option<
                     && paragraph.text.trim().to_lowercase() == heading.trim().to_lowercase()
             };
             let headed = before.is_some_and(is_title) || at.outline.iter().any(is_title);
+            let mut code = code;
             if !heading.trim().is_empty() && !headed {
+                code = super::with_heading(&code, &heading);
                 if before.is_some_and(|paragraph| !paragraph.text.trim().is_empty()) {
                     steps.push(WordStep::ParagraphBefore {
                         text: String::new(),
@@ -603,5 +605,18 @@ mod tests {
         end.paragraph = paragraph("", None);
         end.previous = Some(paragraph(" REFERENCES ", Some(2)));
         assert_eq!(plan_word_placement(&end, bibliography()).unwrap().len(), 2);
+        // The list remembers only a heading that came with it.
+        let field = |at: &WordPlacement| {
+            let code = crate::word::BIBLIOGRAPHY.to_owned();
+            let heading = "References".to_owned();
+            match plan_word_placement(at, WordInsertion::Bibliography { code, heading })?.pop()? {
+                WordStep::InsertField { code, .. } => Some(code.contains(r#""ibisHeading":"References","#)),
+                _ => None,
+            }
+        };
+        assert_eq!(field(&end), Some(false));
+        end.previous = None;
+        end.outline.clear();
+        assert_eq!(field(&end), Some(true));
     }
 }

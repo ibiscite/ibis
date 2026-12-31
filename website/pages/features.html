@@ -1,8 +1,8 @@
 <div class="row intro"><div class="text">
   <h1>Features</h1>
   <p class="lede">What Ibis does today, where it works, and what comes next.</p>
-  <p>The Mac app has the features below. The command line runs on Mac, Windows and Linux. <a href="/#try">Try Ibis in your browser</a> or <a href="/get/">see the available downloads</a>.</p>
-  <p class="chips on-page" aria-label="On this page"><a class="key" href="#find">@find</a><a class="key" href="#cite">@cite</a><a class="key" href="#write">@write</a><a class="key" href="#read">@read</a><a class="key" href="#check">@check</a><a class="key" href="#share">@share</a><a class="key" href="#ai">@ai</a><a class="key" href="#mac">@mac</a><a class="key" href="#next">@next</a></p>
+  <p>The app and its command line run on Mac, Windows and Linux. <a href="/#try">Try Ibis in your browser</a> or <a href="/get/">see the available downloads</a>.</p>
+  <p class="chips on-page" aria-label="On this page"><a class="key" href="#find">@find</a><a class="key" href="#cite">@cite</a><a class="key" href="#write">@write</a><a class="key" href="#read">@read</a><a class="key" href="#check">@check</a><a class="key" href="#share">@share</a><a class="key" href="#ai">@ai</a><a class="key" href="#system">@system</a><a class="key" href="#next">@next</a></p>
 </div></div>
 
 <section id="find" class="row" aria-labelledby="find-h">
@@ -38,8 +38,9 @@
   <div class="text"><h2 id="write-h">Cite where you write</h2>
     <p class="lede">Press Enter, and the citation goes into the app you came from.</p>
     <ul class="list">
-      <li id="any-app"><h3>Any app</h3><p>Ibis pastes into the app you were writing in, and asks for permission once. In a terminal, or wherever pasting isn’t safe, it copies instead and says why.</p></li>
+      <li id="any-app"><h3>Any app</h3><p>Ibis pastes into the app you were writing in, once your system allows it. On Linux it copies until you turn pasting on. In a terminal, or wherever pasting isn’t safe, it copies instead and says why.</p></li>
       <li id="word"><h3>Word</h3><p>The Ibis pane in Word inserts editable citations and a bibliography that stay up to date, restyles the whole document, and turns typed placeholders such as <code>[cite: Watson p. 737]</code> into citations. It uses Zotero’s own field format, so Zotero and Ibis can each update the same document. <a href="https://github.com/ibiscite/ibis/blob/main/plugins/word/README.md">Word guide</a></p></li>
+      <li id="libreoffice"><h3>LibreOffice Writer</h3><p>The Ibis add-on gives Writer editable citations and a bibliography, in the same format as Word’s. <a href="https://github.com/ibiscite/ibis/blob/main/plugins/libreoffice/README.md">Writer guide</a></p></li>
       <li id="office"><h3>PowerPoint and Excel</h3><p>The same pane adds plain-text citations and a reference list to slides and cells.</p></li>
       <li id="latex"><h3>LaTeX and Overleaf</h3><p>BibLaTeX and natbib keys, from a <code>.bib</code> that Better BibTeX keeps current or one Ibis exports for you. Ibis never edits a file Better BibTeX owns.</p></li>
       <li id="markdown"><h3>Markdown, Pandoc and Quarto</h3><p>Pandoc keys, and a filter that fills in the bibliography from your library when the document builds.</p></li>
@@ -57,7 +58,7 @@
     <figure class="shot"><img class="logo-light" src="/shots/pdf-find-light.webp" alt="The picker beside its PDF reader: a search for “harbour” finds a match on page 42, with Quote with Citation and Cite This Page." width="1440" height="765" loading="lazy" decoding="async"><img class="logo-dark" src="/shots/pdf-find-dark.webp" alt="The picker beside its PDF reader: a search for “harbour” finds a match on page 42, with Quote with Citation and Cite This Page." width="1440" height="765" loading="lazy" decoding="async"><figcaption>Find words in the PDF, then cite the page or quote the passage.</figcaption></figure>
     <ul class="list">
       <li><h3>A PDF reader in the picker</h3><p>Scroll and search the PDF attached to a reference. It opens where you left off, or on the page the citation names.</p></li>
-      <li><h3>Printed page numbers</h3><p>Type the printed number on one page and Ibis numbers the rest, so a chapter that starts on page 215 cites as 215.</p></li>
+      <li><h3>Printed page numbers</h3><p>When the PDF names its printed pages, a chapter that starts on page 215 cites as 215. When it doesn’t, Ibis says so and you type the number. It never cites a page it only counted.</p></li>
       <li><h3>Quotes with their pages</h3><p>Select a passage and Ibis copies it in quotation marks with its citation. A quote that runs onto the next page cites both, such as “pp. 215–216”.</p></li>
       <li><h3>Back to Zotero</h3><p>For a PDF stored in Zotero, Open in Zotero takes you to the same page there.</p></li>
     </ul>
@@ -67,7 +68,7 @@
 <section id="check" class="row" aria-labelledby="check-h">
   <p class="margin"><span class="key">@check</span></p>
   <div class="text"><h2 id="check-h">Add and check sources</h2>
-    <p class="lede">Online help when you ask for it. Each service is off until you turn it on.</p>
+    <p class="lede">Online help when you ask for it. The basic lookups start on, with a switch in Welcome. Every other service is off until you turn it on.</p>
     <div class="shot-pair">
     <figure class="shot"><img class="logo-light" src="/shots/retracted-light.webp" alt="A search result flagged Retracted, with Crossref’s notice and an Open Notice button." width="1376" height="818" loading="lazy" decoding="async"><img class="logo-dark" src="/shots/retracted-dark.webp" alt="A search result flagged Retracted, with Crossref’s notice and an Open Notice button." width="1376" height="818" loading="lazy" decoding="async"><figcaption>A retracted work is flagged before you cite it.</figcaption></figure>
     <figure class="shot"><img class="logo-light" src="/shots/check-draft-light.webp" alt="Check Citations: one citation found in the library, one not found, and one with a year that differs, with Fix and Copy Corrected Text." width="1376" height="662" loading="lazy" decoding="async"><img class="logo-dark" src="/shots/check-draft-dark.webp" alt="Check Citations: one citation found in the library, one not found, and one with a year that differs, with Fix and Copy Corrected Text." width="1376" height="662" loading="lazy" decoding="async"><figcaption>Check Citations finds what doesn’t match your library.</figcaption></figure>
@@ -103,13 +104,15 @@
   </div>
 </section>
 
-<section id="mac" class="row" aria-labelledby="mac-h">
-  <p class="margin"><span class="key">@mac</span></p>
-  <div class="text"><h2 id="mac-h">At home on the Mac</h2>
+<section id="system" class="row" aria-labelledby="system-h">
+  <p class="margin"><span class="key">@system</span></p>
+  <div class="text"><h2 id="system-h">At home on your system</h2>
+    <p class="lede">The same picker, Settings and integrations on Mac, Windows and Linux, built with each system’s own controls.</p>
     <ul class="list">
-      <li><h3>Part of the system</h3><p>Ibis actions in Shortcuts and Spotlight, Cite with Ibis in the Services menu, a menu bar icon you can drop a PDF or <code>.bib</code> on, and a control in Control Center.</p></li>
+      <li><h3>Mac</h3><p>Ibis actions in Shortcuts and Spotlight, Cite with Ibis in the Services menu, a menu bar icon you can drop a PDF or <code>.bib</code> on, and a control in Control Center.</p></li>
+      <li><h3>Windows and Linux</h3><p>Find references from PowerToys Command Palette, GNOME search or KRunner, once you turn it on for a library.</p></li>
       <li><h3>A demo to present</h3><p>Help › Ibis Demo walks through citing in LaTeX, Markdown and Word with sample documents, with presenter notes.</p></li>
-      <li><h3>Quiet updates</h3><p>Ibis updates itself in the background and never interrupts a citation.</p></li>
+      <li><h3>Quiet updates</h3><p>Ibis updates itself while you aren’t using it and never interrupts a citation. A copy from a package manager is updated there.</p></li>
     </ul>
   </div>
 </section>
@@ -118,13 +121,12 @@
   <p class="margin"><span class="key">@next</span></p>
   <div class="text"><h2 id="next-h">Coming next</h2>
     <ul class="list">
-      <li><h3>Native Windows and Linux apps</h3><p>The same picker, Settings and integrations, built with each system’s own controls.</p></li>
-      <li><h3>More languages</h3><p>Ibis speaks English today. The app is ready for right-to-left languages, and more languages are on the way.</p></li>
+      <li><h3>More languages</h3><p>Ibis speaks English today. Arabic, Chinese, Japanese and Spanish are being prepared.</p></li>
       <li><h3>Every library in one search</h3><p>Zotero and your library files searched together in the picker, with duplicates shown once. The command line can already combine them.</p></li>
-      <li><h3>More places to cite</h3><p>Editable citations in LibreOffice and Google Docs, and browsing Zotero collections and tags.</p></li>
+      <li><h3>A Google Docs add-on</h3><p>Citations that update in Google Docs, installed from Google’s store once Google has reviewed it. Until then, paste formatted text.</p></li>
     </ul>
     <h3 class="list-heading">What Ibis leaves to others</h3>
     <p>Ibis is the layer between your library and your writing. It doesn’t store or sync references, edit PDFs, or need an account, and it sends no telemetry. Zotero and your own files stay in charge. <a href="https://github.com/ibiscite/ibis/blob/main/PRIVACY.md">Privacy</a></p>
-    <p class="small"><a href="https://github.com/ibiscite/ibis/releases">Release notes</a> · <a href="https://github.com/ibiscite/ibis/blob/main/docs/roadmap.md">Roadmap</a> · <a href="https://github.com/ibiscite/ibis/blob/main/docs/compatibility.md">Compatibility</a></p>
+    <p class="small"><a href="https://github.com/ibiscite/ibis/releases">Release notes</a> · <a href="https://github.com/ibiscite/ibis/issues/3373">Roadmap</a> · <a href="https://github.com/ibiscite/ibis/blob/main/docs/compatibility.md">Compatibility</a></p>
   </div>
 </section>

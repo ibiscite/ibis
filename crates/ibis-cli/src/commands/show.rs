@@ -7,6 +7,7 @@ pub(super) fn declare_show(method: Method, subcommand: Command) -> Command {
     if method == Method::Show {
         command
             .about("Show one reference")
+            .after_help("Examples:\n  ibis show vale2024lanterns\n  ibis show vale2024lanterns --page 12")
             .group(clap::ArgGroup::new("location").args(["at", "text", "page", "question"]))
             .arg(
                 Arg::new("at")
@@ -148,8 +149,11 @@ pub(super) fn show<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         result.data = Response::Local(json!({"uri":uri}));
         result.text = Some(uri);
     }
-    Ok(Step::Done(Box::new(Execution::Result(
-        human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out),
-        None,
-    ))))
+    let result = human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out);
+    let repeated = engine.repeated(key.into_iter().collect(), None);
+    Ok(Step::Done(Box::new(if repeated.is_empty() {
+        Execution::Result(result, None)
+    } else {
+        Execution::Noted(result, repeated)
+    })))
 }

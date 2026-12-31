@@ -8,7 +8,7 @@ pub(super) fn declare_search(method: Method, subcommand: Command) -> Command {
         .help("Print how the query was parsed to stderr"))
     .arg(Arg::new("keys").long("keys").action(ArgAction::SetTrue)
         .conflicts_with("json").help("Print only citation keys, one per line in rank order, with the page --shorthand read"))
-    .after_help("Examples:\n  ibis search 'a:garcia y:2019..2021 sort:-year' --file refs.bib --explain\n  ibis search lantern --file refs.bib --json | jq '.data.hits[].item.object.data.csl.title'")
+    .after_help("Examples:\n  ibis search lantern\n  ibis search 'a:garcia y:2019..2021 sort:-year' --file refs.bib --explain\n  ibis search lantern --file refs.bib --json | jq '.data.hits[].item.object.data.csl.title'")
     .arg(
         Arg::new("query")
             .value_name("QUERY")
@@ -73,7 +73,7 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Response::Engine(Reply::Search(search)) = &result.data else {
         return Err(EngineError::new(ErrorCode::Internal).into());
     };
-    let complete = search.complete;
+    let more = search.more_matches;
     let unread = &search.unread;
     // A failed refresh has its own note below. A library that left entries out gets the
     // general note, which explains the exit status; a field warning stays in `libraries`.
@@ -96,6 +96,11 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         }),
     });
     let mut notes = human::search_notes(&search.source_health, &libraries.libraries, names);
+    if left_out {
+        let found = search.hits.iter().filter_map(|hit| hit.item.object.as_record());
+        let keys = found.filter_map(|record| record.citation_key().ok().flatten());
+        notes.extend(engine.repeated(keys.map(str::to_owned).collect(), Some(query)));
+    }
     if args.get_flag("explain") {
         notes.push(format!("Parsed query {}", json!(search.parsed_query)));
     }
@@ -181,7 +186,7 @@ pub(super) fn search<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     } else {
         human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out)
     };
-    if mode.stderr_terminal() && !complete {
+    if mode.stderr_terminal() && more {
         notes.push(if limit < 1000 {
             cli(
                 "cli-search-more",

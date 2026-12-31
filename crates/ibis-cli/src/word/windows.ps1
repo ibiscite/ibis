@@ -279,9 +279,15 @@ function Test-EditsCurrent($index, $edits) {
   $true
 }
 
+# Word takes reading a paragraph's own OutlineLevel for a change of it: Undo
+# then selects the paragraph, and the next letter replaces it.
+function Outline-Level($paragraph) {
+  [int]$paragraph.Range.ParagraphFormat.OutlineLevel
+}
+
 function Paragraph-Snapshot($paragraph) {
   if ($null -eq $paragraph) { return $null }
-  @{ text = [string]$paragraph.Range.Text; style = [string]$paragraph.Style.NameLocal; outline_level = [int]$paragraph.OutlineLevel }
+  @{ text = [string]$paragraph.Range.Text; style = [string]$paragraph.Style.NameLocal; outline_level = (Outline-Level $paragraph) }
 }
 
 # The text before a place, for the space a citation needs there. After a raised
@@ -316,7 +322,7 @@ function At-Point($doc, $story, $at) {
 }
 
 function Selection-Snapshot($doc, $range, $outline) {
-  if ($range.StoryType -notin 1,2,3 -or ($outline -and $range.StoryType -ne 1)) { throw 'Unsupported story.' }
+  if ($range.StoryType -notin 1,2,3 -or ($outline -and $range.StoryType -ne 1)) { throw 'Place the selection in the main text.' }
   $kind = if ($range.Start -eq $range.End) { 'caret' } else { 'range' }
   $points = @{ start = $range.Start; end = $range.End; enclosing = 0; field = $null; story = ""; fieldsBefore = 0 }
   $range.Collapse(0)
@@ -340,7 +346,7 @@ function Selection-Snapshot($doc, $range, $outline) {
   $headings = @()
   if ($outline) {
     $headings = @(foreach ($item in $doc.Paragraphs) {
-      if ($item.OutlineLevel -lt 10) { Paragraph-Snapshot $item }
+      if ((Outline-Level $item) -lt 10) { Paragraph-Snapshot $item }
     })
   }
   foreach ($field in $bucket.Fields) {
@@ -382,6 +388,21 @@ function Test-CursorWaits($doc, $range, $at) {
   $live.StoryType -eq $range.StoryType -and $live.End -eq $at
 }
 
+# Word takes the cursor along into a new note, and the next letter would land
+# there. Give it back to where the person was writing, behind the new mark if
+# they waited right there.
+function Add-Note($doc, $at) {
+  $point = $at.Start
+  $place = $doc.ActiveWindow.Selection.Range
+  $here = $place.StoryType -eq 1 -and $place.Start -eq $point -and $place.End -eq $point
+  $note = $doc.Footnotes.Add($at)
+  $live = $doc.ActiveWindow.Selection
+  $taken = $live.StoryType -eq 2 -and $live.InRange($note.Range)
+  if ($here -and ($taken -or ($live.StoryType -eq 1 -and $live.End -eq $point))) { Move-Past $note }
+  elseif ($taken) { $place.Select() }
+  return $note
+}
+
 function Move-Past($note, $field) {
   $after = if ($note) { $note.Reference.Duplicate } else { $field.Result.Duplicate }
   if ($note) { $after.Collapse(0) } else { $after.SetRange($after.End + 1, $after.End + 1) }
@@ -420,7 +441,7 @@ function Add-Citation($doc, $range, $request, $edit, $pinned) {
   $point = $range.Start
   try {
     if ($inNote) {
-      $note = $doc.Footnotes.Add($range)
+      $note = Add-Note $doc $range
       $range = $note.Range
       $range.Collapse(0)
     }
@@ -522,6 +543,18 @@ function Test-NotePrefix([string]$text) {
   !$text.Length -or $text.Equals(' ') -or $text.Equals($mark) -or $text.Equals($mark + ' ')
 }
 
+# The heading Ibis wrote right above a list, while it still says so.
+function Write-Heading($doc, $field, $heading) {
+  $start = $doc.Range($field.Code.Start, $field.Code.Start).Paragraphs.Item(1).Range.Start
+  if ($start -eq 0) { return }
+  $range = $doc.Range($start - 1, $start - 1).Paragraphs.Item(1).Range
+  if (!([string]$range.Text).Equals($heading.was + "`r") -or !(Test-Plain $range) -or $range.Fields.Count) { return }
+  if ($heading.now) {
+    $range.SetRange($range.Start, $range.End - 1)
+    $range.Text = $heading.now
+  } else { [void]$range.Delete() }
+}
+
 function Write-Edits($doc, $index, $edits) {
   foreach ($edit in $edits) {
     $field = $index[$edit.id].field
@@ -532,6 +565,7 @@ function Write-Edits($doc, $index, $edits) {
       $result = $field.Result
       Assert-EditableResult $code $result $edit.oldText
     }
+    if ($edit.heading) { Write-Heading $doc $field $edit.heading }
     if ($edit.code -ceq '') {
       $owner = $index[$edit.id].owner
       if ($edit.removeNote -and $owner) {
@@ -827,7 +861,7 @@ function Move-Citations($doc, $steps, $index, $survey) {
       $target = (Field-Range $entry.code $entry.result).Duplicate
       $target.Collapse(0)
       if ($timer) { $noteTimer.Start() }
-      $note = $doc.Footnotes.Add($target)
+      $note = Add-Note $doc $target
       if ($timer) { $noteTimer.Stop(); $copyTimer.Start() }
       try {
         # Adding a mark can extend a range ending there. Read both ends anew.

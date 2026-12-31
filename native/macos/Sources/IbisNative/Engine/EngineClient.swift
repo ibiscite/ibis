@@ -63,6 +63,8 @@ final class EngineClient: @unchecked Sendable {
     let pickerChanges = AsyncStream<Event>.makeStream()
     /// The checked document, each time it or a bibliography behind it was saved again.
     let savedDocuments = AsyncStream<String>.makeStream(bufferingPolicy: .bufferingNewest(1))
+    /// Something else wrote the list the Library page shows.
+    let savedLibraries = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
     typealias HomeJobs = AsyncThrowingStream<HomeJobState, Error>
     private var home: (id: UInt64, continuation: HomeJobs.Continuation)?
@@ -104,10 +106,13 @@ final class EngineClient: @unchecked Sendable {
 
     func sendChange<M: PickerRPC & SendableMetatype>(_ method: M.Type, _ request: M.Parameters) async throws -> M.Reply
         where M.Parameters: Sendable {
-        try await onQueue {
+        let save = Save()
+        let reply = try await onQueue {
             let link = try self.connect(restoring: false)
             return try self.exchange(M.self, request, on: link)
         }
+        save.end()
+        return reply
     }
 
     @discardableResult
@@ -266,6 +271,7 @@ final class EngineClient: @unchecked Sendable {
         case let .preview(job, reply): previews[job]?.complete(reply)
         case .scene, .task: pickerChanges.continuation.yield(change)
         case let .document(path): savedDocuments.continuation.yield(path)
+        case .library: savedLibraries.continuation.yield(())
         default: break
         }
     }
@@ -321,6 +327,16 @@ final class EngineClient: @unchecked Sendable {
     /// Install the waiter on the ordered queue before the reader can deliver its
     /// event. Wait outside the queue so typing and cancellation can send turns.
     func previewRequest<M: PickerRPC>(
+        _ method: M.Type, _ params: M.Parameters, opening: Bool, document: PreviewDocumentHandle?
+    ) async throws -> (reply: PreviewWireReply, generation: UInt64) where M.Reply == PreviewWireReply {
+        // Only these two change something. Their answer can come long after the request.
+        let save = [PreviewActMethod.name, PreviewLinkMethod.name].contains(method.name) ? Save() : nil
+        let answer = try await previewAnswer(method, params, opening: opening, document: document)
+        save?.end()
+        return answer
+    }
+
+    private func previewAnswer<M: PickerRPC>(
         _: M.Type, _ params: M.Parameters, opening: Bool, document: PreviewDocumentHandle?
     ) async throws -> (reply: PreviewWireReply, generation: UInt64) where M.Reply == PreviewWireReply {
         let (reply, pending, generation) = try await onQueue {
@@ -430,7 +446,8 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func changeAiSettings(_ request: SettingsAiChangeRequest) async throws -> SettingsAiResult {
-        try await onQueue {
+        let save = Save()
+        let result = try await onQueue {
             let link = try self.connect(restoring: false)
             do {
                 return try self.exchange(SettingsAiChangeMethod.self, request, on: link)
@@ -439,6 +456,8 @@ final class EngineClient: @unchecked Sendable {
                 throw error
             }
         }
+        save.end()
+        return result
     }
 
     func setPreference(_ key: SettingsPreference, _ value: PreferenceValue) async throws -> SettingsResult {
@@ -475,14 +494,12 @@ final class EngineClient: @unchecked Sendable {
     func setEditorEndpoint(_ on: Bool) async throws -> SettingsResult {
         try await changeSettings(.setEditorEndpoint(on: on), confirming: { $0.editorEndpoint.on == on })
     }
-    func undoSettingsReset(_ token: UInt64) async throws -> SettingsResult {
-        try await changeSettings(.undoReset(token: token))
-    }
 
     func changeSettings(
         _ request: SettingsChangeRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
     ) async throws -> SettingsResult {
-        try await onQueue {
+        let save = Save()
+        let result = try await onQueue {
             let link = try self.connect(restoring: true)
             do {
                 return try self.exchange(SettingsChangeMethod.self, request, on: link)
@@ -497,6 +514,8 @@ final class EngineClient: @unchecked Sendable {
                 throw error
             }
         }
+        save.end()
+        return result
     }
 
     /// Reads the Word document while the person chooses, so Return waits less.

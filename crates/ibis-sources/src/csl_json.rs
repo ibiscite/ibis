@@ -272,6 +272,7 @@ fn read_str(library: &LibraryId, text: &str, input: Input) -> Result<ParsedLibra
                 .warnings
                 .push(because(WarningCode::Field, WarningCause::Link, "URL"));
         }
+        ibis_core::dates::read_raw(csl.iter_mut());
         csl.insert("id".into(), Value::String(native));
         for (alias, canonical) in [
             ("shortTitle", "title-short"),

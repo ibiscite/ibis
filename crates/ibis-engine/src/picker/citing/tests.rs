@@ -639,6 +639,20 @@ fn focus_follows_one_occurrence_and_backspace_follows_the_style() {
 }
 
 #[test]
+fn a_page_typed_alone_says_why_return_does_nothing() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas");
+    desk.press(Press::Add);
+    desk.search("p. 12");
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    let cite = scene.buttons.iter().find(|b| b.id == "cite").unwrap();
+    let why = cite.off.clone().unwrap();
+    assert_eq!(why, "Clear the search to cite the reference you chose.");
+    let said = scene.empty.unwrap().detail.unwrap();
+    assert!(said.starts_with(&why), "{said}");
+}
+
+#[test]
 fn a_removed_page_stays_off_until_typed_again() {
     let mut desk = Desk::new(LIBRARY);
     desk.search("atlas");
@@ -651,6 +665,17 @@ fn a_removed_page_stays_off_until_typed_again() {
         ibis_core::contract::LocatorTerm::Page,
         PickerDetails::default(),
     ));
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    let Some(ibis_core::contract::picking::PickerPanel::Details { close, .. }) = &scene.panel else {
+        panic!("the details are open")
+    };
+    let done: Vec<_> = scene
+        .buttons
+        .iter()
+        .filter(|b| b.keys.iter().any(|k| k.key == "Return" && k.modifiers.is_empty()))
+        .map(|b| &b.id)
+        .collect();
+    assert_eq!(done, [close]);
     let closed = desk.press(Press::Escape);
     assert_eq!(page(&closed.citation[0]), None);
     assert_eq!(closed.citation[0].details.prefix.as_deref(), Some("see"));
@@ -832,6 +857,45 @@ fn word_is_offered_the_citation_when_only_the_paste_keys_are_refused() {
     for refusal in [CopyReason::TargetChanged, CopyReason::CopyOnly, CopyReason::NoTarget] {
         assert_eq!(offered(word, refusal), (false, false));
     }
+}
+
+#[test]
+fn word_without_a_mac_permission_says_so_and_offers_it() {
+    use ibis_core::{contract::picker::PickerDocument, destination::CopyReason};
+    let opened = |refusal: Option<CopyReason>, fact| {
+        let mut desk = Desk::new(LIBRARY);
+        let mut front = desk.session.known.front.clone();
+        front.app = Some(app("com.microsoft.Word"));
+        front.pastes = refusal.is_none();
+        front.refusal = refusal;
+        desk.input(Input::Front(front.clone()));
+        desk.session.document(&desk.engine, fact, false);
+        (desk, front)
+    };
+
+    // Without Accessibility a citation is copied, as in TextEdit.
+    let (mut desk, mut front) = opened(Some(CopyReason::NoPermission), PickerDocument::Unavailable {});
+    assert_eq!(desk.session.refused, None);
+    assert!(desk.session.unread);
+    // Once it is given, the document this opening never read is not written to.
+    front.pastes = true;
+    front.refusal = None;
+    desk.input(Input::Front(front));
+    assert_eq!(desk.session.refused, Some("picker-document-unavailable"));
+
+    // Without Automation nothing can be cited, and the button asks for it.
+    let (mut desk, _) = opened(None, PickerDocument::NeedsAutomation {});
+    desk.settle();
+    let scene = serde_json::to_string(&desk.session.scene(None, false, "APA", &[])).unwrap();
+    assert!(scene.contains("allow-word"), "{scene}");
+
+    // In a header or a text box, opening the picker again there would say the same.
+    let (desk, _) = opened(None, PickerDocument::Outside {});
+    assert_eq!(desk.session.refused, Some("word-pane-action-selection"));
+
+    // Any other unreadable document stays refused.
+    let (desk, _) = opened(None, PickerDocument::Unavailable {});
+    assert_eq!(desk.session.refused, Some("picker-document-unavailable"));
 }
 
 #[cfg(any(windows, target_os = "macos"))]

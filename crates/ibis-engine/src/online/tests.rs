@@ -25,8 +25,13 @@ pub(crate) type Answers = fn(&str, &str, &[u8]) -> Option<Option<(&'static str, 
 pub(crate) struct Server {
     url: Url,
     pub(crate) requests: Arc<Mutex<Vec<Request>>>,
+    pub(crate) turns_off: TurnsOff,
     answers: Answers,
 }
+
+/// Settings where Online actions go off once more than so many bytes of one
+/// request have left, and how many of it had left when it ended.
+type TurnsOff = Arc<Mutex<Option<(std::path::PathBuf, usize, usize)>>>;
 
 // Exercise ureq's HTTP framing, headers and response readers without TCP,
 // a polling server thread or a race between the last response and shutdown.
@@ -34,6 +39,7 @@ pub(crate) struct Server {
 struct Fixture {
     requests: Weak<Mutex<Vec<Request>>>,
     switch_off: Option<(std::path::PathBuf, &'static str)>,
+    turns_off: TurnsOff,
     answers: Answers,
 }
 
@@ -41,6 +47,7 @@ struct Fixture {
 struct Exchange {
     answers: Answers,
     switch_off: Option<(std::path::PathBuf, &'static str)>,
+    turns_off: TurnsOff,
     requests: Arc<Mutex<Vec<Request>>>,
     buffers: LazyBuffers,
     sent: Vec<u8>,
@@ -54,6 +61,7 @@ impl<In: Transport> Connector<In> for Fixture {
         Ok(Some(Exchange {
             answers: self.answers,
             switch_off: self.switch_off.clone(),
+            turns_off: self.turns_off.clone(),
             requests: self.requests.upgrade().ok_or(ureq::Error::ConnectionFailed)?,
             buffers: LazyBuffers::new(4 << 20, 8192),
             sent: Vec::new(),
@@ -68,6 +76,16 @@ impl Transport for Exchange {
 
     fn transmit_output(&mut self, amount: usize, _: NextTimeout) -> Result<(), ureq::Error> {
         self.sent.extend_from_slice(&self.buffers.output()[..amount]);
+        if let Some((settings, most, left)) = &mut *self.turns_off.lock().unwrap()
+            && self.sent.len() > *most
+        {
+            if *left == 0 {
+                std::fs::write(settings, r#"{"online_actions":false}"#).unwrap();
+                // As slow as a real network, where the next look is due.
+                std::thread::sleep(std::time::Duration::from_millis(250));
+            }
+            *left = self.sent.len();
+        }
         Ok(())
     }
 
@@ -97,6 +115,7 @@ impl Server {
         Self {
             url: Url::parse("http://127.0.0.1:41119/").unwrap(),
             requests: Arc::default(),
+            turns_off: Arc::default(),
             answers: |_, _, _| None,
         }
     }
@@ -113,6 +132,7 @@ impl Server {
         Fixture {
             requests: Arc::downgrade(&self.requests),
             switch_off: None,
+            turns_off: self.turns_off.clone(),
             answers: self.answers,
         }
     }
@@ -137,7 +157,7 @@ impl Server {
         engine
     }
 
-    fn url(&self, path: &str) -> String {
+    pub(crate) fn url(&self, path: &str) -> String {
         self.url.join(path).unwrap().into()
     }
 }
@@ -696,6 +716,38 @@ fn a_lookup_never_sends_the_persons_own_places() {
     }
 }
 
+/// A DOI the record names only in its address is asked about like any other.
+#[test]
+fn the_question_names_the_doi_that_saving_sends() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let settings = folder.path().join("settings.json");
+    let on = std::fs::read(&settings).unwrap();
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "").unwrap();
+    let mut add = json!({
+        "destination":{"kind":"bibtex","path":path},
+        "record":{"type":"article-journal","title":"Invented lanterns","URL":"https://doi.org/10.5555/lanterns"},
+    });
+    let sent = || server.requests.lock().unwrap().len();
+    // A yes to a question that named no DOI sends none, whatever is on by then.
+    std::fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
+    let silent = dispatch(&engine, Method::AddLookup, add.clone());
+    assert!(silent["preview"]["sends"].is_null());
+    std::fs::write(&settings, on).unwrap();
+    add["confirm"] = silent["preview"]["changes"]["confirm"].clone();
+    let asked = dispatch(&engine, Method::AddLookup, add.clone());
+    assert_eq!(asked["destination"], "preview");
+    let sends = asked["preview"]["sends"].as_str().unwrap();
+    assert!(sends.contains("Crossref") && sends.contains("10.5555/lanterns"));
+    assert_eq!(sent(), 0);
+    add["confirm"] = asked["preview"]["changes"]["confirm"].clone();
+    assert_eq!(dispatch(&engine, Method::AddLookup, add)["destination"], "bibtex");
+    let requests = server.requests.lock().unwrap();
+    assert!(!requests.is_empty() && requests.iter().all(|request| request.line.contains("lanterns")));
+}
+
 #[test]
 fn a_changed_bibtex_preview_requires_confirmation_again_and_undo_checks_its_bytes() {
     let server = Server::new();
@@ -860,7 +912,8 @@ fn an_ai_app_never_hears_an_address_that_is_not_public() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
-    let document = ibis_sources::real_path(folder.path()).unwrap().join("invented.md");
+    let chosen = ibis_sources::real_path(folder.path()).unwrap();
+    let document = chosen.join("invented.md");
     let own = "http://localhost:8080/wiki?q=secret http://reader:password@example.org/paper";
     std::fs::write(&document, format!("[Lamp]({}) {own}", server.url("alive"))).unwrap();
     let request = json!({"target":{"scope":"manuscript","document":document}});
@@ -884,6 +937,23 @@ fn an_ai_app_never_hears_an_address_that_is_not_public() {
         links == 2 && said.contains("secret") && !said.contains("password"),
         "{links} {said}"
     );
+    // Nobody chose a file in this folder yet, so nothing leaves for the app.
+    let asked = server.requests.lock().unwrap().len();
+    let action = Method::DeadLinkCheck.action().unwrap();
+    let refused = engine
+        .for_ai_app()
+        .run_action(
+            ibis_core::contract::actions::Surface::Public,
+            action,
+            &request,
+            &Cancellation::default(),
+        )
+        .unwrap_err();
+    assert_eq!(refused.reason, Some(ErrorReason::FileNotChosen));
+    assert_eq!(server.requests.lock().unwrap().len(), asked);
+    let library = chosen.join("refs.bib");
+    std::fs::write(&library, "@book{lamp, title={Invented Lamp}}\n").unwrap();
+    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
     let (links, said) = check(&engine.for_ai_app());
     assert!(
         links == 1 && !said.contains("secret") && !said.contains("localhost") && said.contains("public: 1"),
@@ -920,6 +990,28 @@ fn a_book_that_may_lack_an_author_says_so() {
     assert!(!warned("9780000000422"));
 }
 
+/// A file that is still coming in is not kept once Online actions are off.
+#[test]
+fn a_download_stops_with_online_actions() {
+    let server = Server::answering(|_, _, _| Some(Some(("200 OK", format!("%PDF-1.7{}", "x".repeat(100_000))))));
+    for off in [false, true] {
+        let folder = tempfile::tempdir().unwrap();
+        let engine = server.engine(folder.path(), true);
+        let cancel = Cancellation::default();
+        let http = engine.online_http(&cancel).unwrap();
+        let settings = folder.path().join("settings.json");
+        *server.turns_off.lock().unwrap() = off.then_some((settings, 0, 0));
+        let url = server.url("/lanterns.pdf");
+        let saved = download_pdf(&http, &url, folder.path(), &cancel);
+        *server.turns_off.lock().unwrap() = None;
+        assert_eq!(saved.is_ok(), !off);
+        if let Err(error) = saved {
+            assert_eq!(error.reason, Some(ErrorReason::OnlineActionsOff));
+            assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
+        }
+    }
+}
+
 /// Pause All AI Access ends a check that is already running.
 #[test]
 fn a_running_check_for_an_ai_app_ends_with_its_permission() {
@@ -936,6 +1028,9 @@ fn a_running_check_for_an_ai_app_ends_with_its_permission() {
         engine.online_test_http = Some(Arc::new(Http::fixture(server.url.clone(), connector)));
         let document = ibis_sources::real_path(folder.path()).unwrap().join("invented.md");
         std::fs::write(&document, "10.5555/lanterns 10.5555/notice 10.5555/third").unwrap();
+        let library = document.with_file_name("refs.bib");
+        std::fs::write(&library, "@book{lamp, title={Invented Lamp}}\n").unwrap();
+        dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
         let engine = match app {
             Some(_) => engine.for_ai_app().named(app),
             None => engine,

@@ -9,6 +9,9 @@ use std::sync::Arc;
 /// the last 200. Zotero's own import is made for whole libraries.
 pub(crate) const MAX_ZOTERO: usize = 100;
 
+/// The change that made a library file only so that a reference could go into it.
+pub(crate) const MADE_FOR: &str = "create-library-to-add";
+
 /// One new reference as it will be written.
 pub(crate) struct NewWork {
     pub fields: Map<String, Value>,
@@ -30,6 +33,13 @@ pub(crate) struct Batch {
     pub stopped: Option<WriteError>,
     /// PDFs that did not follow their reference.
     pub without_pdf: usize,
+}
+
+/// Whether anything has this name, a link to nothing included.
+fn there(path: &Path) -> bool {
+    !path
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
 impl Engine {
@@ -112,7 +122,8 @@ impl Engine {
             return Err(WriteProblem::AlreadyInLibrary.into());
         }
         let identity = (!apart).then_some(&identity);
-        let planned = store.asking_zotero(|| self.plan_add(settings_path, &proposal, identity, pdf, cancel))?;
+        let create = matches!(review, Review::Confirm { create: true, .. });
+        let planned = store.asking_zotero(|| self.plan_add(settings_path, &proposal, identity, pdf, create, cancel))?;
         let plan = match planned {
             Planned::Existing(record) => return Ok(AddOutcome::Existing(record)),
             Planned::New(plan) => *plan,
@@ -130,11 +141,21 @@ impl Engine {
                 store.asking_zotero(|| plan.refuse_again(other.receipt.as_ref()))?;
             }
         }
-        if let Review::Confirm(confirm) = &review {
-            let preview = plan.preview(&proposal.target);
-            if confirm.as_ref() != Some(&preview.changes.confirm) {
+        if let Review::Confirm { shown, also, .. } = &review {
+            let mut preview = plan.preview(&proposal.target);
+            if let Some(also) = also {
+                let both = format!("{}\n{also}", preview.changes.confirm.as_str());
+                preview.changes.confirm = Fingerprint::of_bytes(both.as_bytes());
+            }
+            if shown.as_ref() != Some(&preview.changes.confirm) {
                 return Ok(AddOutcome::Preview(Box::new(preview)));
             }
+        }
+        if !apart
+            && proposal.source.is_none()
+            && let Some(record) = store.asking_zotero(|| self.on_zotero_org(&plan, &proposal))?
+        {
+            return Ok(AddOutcome::Existing(record));
         }
         let receipt = match store.asking_zotero(|| plan.untaken(tried.as_ref().and_then(|tried| tried.receipt.clone())))
         {
@@ -142,6 +163,14 @@ impl Engine {
             receipt => receipt?,
         };
         let record = plan.record(&proposal.target);
+        if create
+            && let Destination::Bibtex { file, .. } = &proposal.target
+            && !there(&file.resolved)
+        {
+            bib::create(&store, &file.resolved, "", (MADE_FOR, "home-local-save"), || {
+                Ok(cancelled(cancel)?)
+            })?;
+        }
         let mut proposal = proposal;
         if proposal.source.is_some() {
             proposal.question = Some(plan.preview(&proposal.target).contents);
@@ -180,11 +209,15 @@ impl Engine {
         proposal: &ReferenceRequest,
         identity: Option<&Identity>,
         pdf: Option<Pdf>,
+        create: bool,
         cancel: &Cancellation,
     ) -> Result<Planned, WriteError> {
         match &proposal.target {
             Destination::Bibtex { file, .. } => {
-                let before = bib::read(&file.path)?;
+                let before = match create && !there(&file.resolved) {
+                    true => String::new(),
+                    false => bib::read(&file.path)?,
+                };
                 let current = bib::load(file, &before)?;
                 if let Some(identity) = identity
                     && let Some(record) = existing(current.snapshot.objects(), identity, cancel)?
@@ -227,32 +260,31 @@ impl Engine {
                 let client = zotero::connect(settings_path, &self.zotero_root(), route, *zotero)?;
                 let version = client.library_version(*zotero)?;
                 cancelled(cancel)?;
+                let web = matches!(route, zotero::Route::Web { .. });
                 if identity.is_some()
-                    && let Some(key) = client.lookup(*zotero, &proposal.fields)?
+                    && !web
+                    && let Some(record) = self.in_zotero(&client, library, *zotero, &proposal.fields)?
                 {
-                    let item = ItemRef {
-                        library: library.clone(),
-                        key,
-                    };
-                    let snapshot = self.snapshot().map_err(|_| WriteProblem::NotOpen)?;
-                    let record = snapshot
-                        .get(&item)
-                        .and_then(|row| row.object.as_record())
-                        .ok_or(WriteProblem::AlreadyInLibrary)?;
-                    return Ok(Planned::Existing(Box::new(record.clone())));
+                    return Ok(Planned::Existing(record));
                 }
-                // Zotero can only be asked for a DOI. Without one, a paper this
-                // library surely has, and Zotero still has, is not added again.
+                // Zotero can only be asked for a DOI, and zotero.org only after
+                // the yes. Until then, a paper this library surely has, and
+                // Zotero still has, is not added again.
                 if let Some(identity) = identity
-                    && !identity.has_doi()
+                    && (web || !identity.has_doi())
                     && let Ok(snapshot) = self.snapshot()
                 {
                     let wanted = Description::of(&proposal.fields.clone().into_iter().collect());
                     let mut records = snapshot.objects().iter().filter_map(|row| row.object.as_record());
                     let held = records.find(|record| {
+                        let theirs = Identity::of(record);
+                        let same = if identity.has_doi() {
+                            identity.same_doi(&theirs) && identity.matches(&theirs)
+                        } else {
+                            identity.surely(&theirs) && wanted.surely(&Description::of(&record.csl))
+                        };
                         record.id.library == *library
-                            && identity.surely(&Identity::of(record))
-                            && wanted.surely(&Description::of(&record.csl))
+                            && same
                             && matches!(client.item_version(*zotero, &record.id.key), Ok(Some(_)))
                     });
                     if let Some(record) = held {
@@ -272,6 +304,47 @@ impl Engine {
                 }
                 Ok(Planned::New(Box::new(Plan::Zotero { client, plan })))
             }
+        }
+    }
+
+    /// The reference with this DOI that Zotero has.
+    fn in_zotero(
+        &self,
+        client: &zotero::Client,
+        library: &LibraryId,
+        zotero: super::ZoteroLibrary,
+        fields: &Map<String, Value>,
+    ) -> Result<Option<Box<Record>>, WriteError> {
+        let Some(key) = client.lookup(zotero, fields)? else {
+            return Ok(None);
+        };
+        let item = ItemRef {
+            library: library.clone(),
+            key,
+        };
+        let snapshot = self.snapshot().map_err(|_| WriteProblem::NotOpen)?;
+        let record = snapshot.get(&item).and_then(|row| row.object.as_record());
+        Ok(Some(Box::new(record.ok_or(WriteProblem::AlreadyInLibrary)?.clone())))
+    }
+
+    /// What zotero.org already has of this addition. It names the DOI there,
+    /// so nobody asks before the person said yes to sending it.
+    pub(super) fn on_zotero_org(
+        &self,
+        plan: &Plan,
+        proposal: &ReferenceRequest,
+    ) -> Result<Option<Box<Record>>, WriteError> {
+        match (plan, &proposal.target) {
+            (
+                Plan::Zotero { client, .. },
+                Destination::Zotero {
+                    library,
+                    zotero,
+                    route: zotero::Route::Web { .. },
+                    ..
+                },
+            ) => self.in_zotero(client, library, *zotero, &proposal.fields),
+            _ => Ok(None),
         }
     }
 
@@ -336,7 +409,7 @@ impl Engine {
                 {
                     *version = made.version;
                     *attachment_version = made.attachment_version;
-                    attachment_saved = attachment.as_ref().map(|_| attachment_version.is_some());
+                    attachment_saved = attachment.as_ref().map(|_| made.pdf_saved);
                     if let Some(id) = undo::of_zotero(store, &proposal.id) {
                         let _ = store.logbook().confirmed(&id, proposal);
                     }

@@ -465,11 +465,11 @@ picker-word-refused =
         [selection] لم يُدرج. لا يستطيع Ibis إضافة استشهاد هنا. انقر داخل النص الأساسي وحاول مجددًا.
         [protected] لم يُدرج. هذا المستند محمي أو للقراءة فقط. اسمح بالتعديل في Word وحاول مجددًا.
         [zotero] لم يُدرج. يدير Zotero الاستشهادات في هذا المستند. للتبديل إلى Ibis، أنشئ نسخة من المستند. في النسخة، افتح Ibis من علامة التبويب «الصفحة الرئيسية» في Word واختر هناك «حدّث الاستشهادات». ما زال استشهادك في المنتقي.
-        [unreadable] لم يُدرج. تعذّر على Ibis قراءة الاستشهادات الموجودة في هذا المستند.
+        [unreadable] لم يُدرج. تعذّر على Ibis قراءة الاستشهادات الموجودة في هذا المستند. افتح Ibis من علامة التبويب «الصفحة الرئيسية» في Word، وراجع الاستشهادات المدرجة هناك، ثم حاول مجددًا.
         [reference] لم يُدرج. تعذّر على Ibis العثور على مرجع في مكتبتك.
         [another-work] لم يُدرج. { word-pane-refusal-another-work }
-        [citation] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند تنسيق هذا الاستشهاد.
-        [locator] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند عرض الصفحة أو القسم الذي أدخلته.
+        [citation] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند تنسيق هذا الاستشهاد. راجع بيانات المرجع أو اختر نمطًا آخر، ثم حاول مجددًا.
+        [locator] لم يُدرج. لا يستطيع نمط الاستشهاد في المستند عرض الصفحة أو القسم الذي أدخلته. احذفه أو اختر نمطًا آخر، ثم حاول مجددًا.
         [style] لم يُدرج. أضف ملف .csl في «الإعدادات» › «الاستشهاد» أو اختر نمطًا آخر.
         [too-large] لم يُدرج. { word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
@@ -1385,7 +1385,6 @@ word-pane-more = المزيد
 word-pane-prefix = نص قبله
 word-pane-suffix = نص بعده
 word-pane-omit-author = احذف المؤلف
-word-pane-author-omitted = المؤلف محذوف
 word-pane-in-citation = في هذا الاستشهاد
 word-pane-remove = أزل { $title }
 word-pane-citations = الاستشهادات
@@ -1398,8 +1397,6 @@ word-pane-missing = تفاصيل المرجع مفقودة
 word-pane-held = يحتوي على تغيير متعقَّب ينتظر القبول أو الرفض
 word-pane-keep = احتفظ
 word-pane-restore = استعد
-word-pane-citation-copied = نُسخ الاستشهاد.
-word-pane-pdf-open-failed = تعذّر على Ibis فتح ملف PDF هذا.
 word-pane-update-citation = حدّث الاستشهاد
 word-pane-swap = بدّل
 word-pane-cancel = إلغاء
@@ -1445,7 +1442,6 @@ word-pane-action-selection = لا يستطيع Ibis الإضافة هنا. ان�
 word-pane-action-protected = هذا المستند محمي أو للقراءة فقط. اسمح بالتعديل في Word ثم حاول مجددًا.
 word-pane-action-halfway = توقف Word قبل إكمال التغيير. اختر «تراجع» حتى يعود المستند إلى ما كان عليه، ثم أعد المحاولة.
 word-pane-action-citation-changed = تغيّر الاستشهاد المحدد. أعد قراءة الاستشهادات.
-word-pane-action-style-placement = اختر نمطًا يبقي الاستشهادات في موضعها، سواء في المتن أو في الحواشي.
 word-pane-action-clues-changed = تغيّر المستند. ابحث عن العناصر النائبة مرة أخرى.
 word-pane-action-field-missing = لم يحتفظ Word بالحقل الجديد.
 word-pane-action-clues-not-formatted = تعذّر على Ibis تنسيق جميع العناصر النائبة المحددة.
@@ -1509,14 +1505,6 @@ word-pane-cited-times =
     }
 obsidian-byline-pair = { $first } و{ $second }
 obsidian-byline-others = { $first } { row-et-al }
-obsidian-picked-count = { $count ->
-    [zero] لا مراجع
-    [one] مرجع واحد
-    [two] مرجعان
-    [few] { $count } مراجع
-    [many] { $count } مرجعًا
-   *[other] { $count } مرجع
-}
 obsidian-cited-count =
     { $count ->
         [zero] لا استشهادات
@@ -1537,7 +1525,6 @@ obsidian-missing-count =
     }
 
 obsidian-no-matches = لا مراجع مطابقة
-obsidian-type-to-search = اكتب للبحث في مراجعك
 obsidian-update-ibis = Ibis: يحتاج هذا إلى أمر ibis أحدث. حدّث Ibis، ثم حاول مجددًا.
 obsidian-not-installed = Ibis: لم يُعثر على الأمر ibis. ثبّت Ibis من ibiscite.org، أو اضبط مسار الأمر في إعدادات هذا المكوّن الإضافي.
 obsidian-failed = Ibis: { $reason }
@@ -1549,8 +1536,6 @@ obsidian-not-in-libraries-to-edit = Ibis: { $key } ليس في مكتباتك، 
 obsidian-shared-key = Ibis: تستخدم عدة مراجع لديك { $key }، لذا لا يمكن تعديل هذا الاستشهاد هنا.
 obsidian-put-cursor = Ibis: ضع المؤشر داخل استشهاد مثل [@key, p. 4] لتعديله.
 obsidian-no-note-at = Ibis: لا ملاحظة في { $path }.
-obsidian-search-placeholder = ابحث بالمؤلف أو العنوان أو السنة أو المفتاح؛ أضف صفحة مثل p 12
-obsidian-edit-placeholder = أضف مرجعًا، أو اضغط Enter لتحديث الاستشهاد
 obsidian-key-insert = أدرج
 obsidian-key-update = حدّث
 obsidian-key-add = أضف آخر
@@ -1560,30 +1545,7 @@ obsidian-link-note = اربط بملاحظته
 obsidian-key-keep = احتفظ وواصل البحث
 obsidian-key-back = العودة إلى البحث
 obsidian-key-cancel = إلغاء
-obsidian-chip = { $title }. انقر لتغيير صفحته أو صياغته.
-obsidian-remove = أزل
-obsidian-page-or-place = الصفحة أو الموضع
-obsidian-before = قبله
-obsidian-before-example = انظر
-obsidian-after = بعده
-obsidian-after-example = التشديد مضاف
-obsidian-place-kind = نوع الموضع
-obsidian-author = المؤلف
-obsidian-author-brackets = بين قوسين
-obsidian-author-sentence = في الجملة
-obsidian-author-none = محذوف
-obsidian-add-another = أضف آخر
-obsidian-insert = أدرج
-obsidian-update = حدّث
-obsidian-insert-row = أدرج { $citation }
-obsidian-update-row = حدّث إلى { $citation }
-obsidian-no-key-to-cite = Ibis: لا مفتاح استشهاد لهذا المرجع للاستشهاد به.
-obsidian-missing-details = Ibis: تنقص هذه النتيجة تفاصيل الاستشهاد. ابحث مجددًا.
-obsidian-no-key = لا مفتاح استشهاد
-obsidian-author-left-out = المؤلف محذوف
-obsidian-chosen = مختار
 obsidian-in-this-note = في هذه الملاحظة
-obsidian-recent = حديث
 obsidian-note-changed = Ibis: تغيّرت الملاحظة أثناء الاستشهاد، لذا لم يُدرج شيء. حاول مجددًا.
 obsidian-missing = ليس في مكتباتك.
 obsidian-missing-keys = ليس في مكتباتك: { $keys }.
@@ -1797,7 +1759,6 @@ home-checked =
        *[other] {" · "}{ $findings } تحتاج إلى انتباه
     }
 home-local-check = تحقّق دون اتصال. فعّل الإجراءات عبر الإنترنت لفحص معرّفات DOI أيضًا.
-home-local-first = تحقّق دون اتصال. اختر «{ home-check-document }» لفحص معرّفات DOI أيضًا.
 home-incomplete-check = تعذّر التحقق من جزء من المستند.
 home-check-marker = علامة استشهاد غير مقروءة
 home-check-field = استشهاد بياناته تالفة. أدرجه من جديد
@@ -2566,9 +2527,9 @@ app-library-zotero-web-try-again = تعذّرت قراءة zotero.org للتو؛
 picker-native-zotero-web = zotero.org
 settings-zotero-web-my-library = مكتبتي
 settings-zotero-web = zotero.org
-settings-zotero-web-line = استخدم مكتبات zotero.org دون تطبيق Zotero. يقرأها Ibis بمفتاحك ويحتفظ بنسخة على هذا الحاسوب لاستخدامها دون اتصال. للقراءة فقط.
+settings-zotero-web-line = استخدم مكتبات zotero.org دون تطبيق Zotero. يقرأها Ibis بمفتاحك ويحتفظ بنسخة على هذا الحاسوب لاستخدامها دون اتصال. لا يُضاف إليها مرجع إلا بعد تأكيدك.
 settings-zotero-web-key = مفتاح API
-settings-zotero-web-key-line = يحفظ Ibis المفتاح في مخزن كلمات المرور في هذا الحاسوب، وليس في ملف إعداداته أبدًا. يكفي مفتاح للقراءة فقط.
+settings-zotero-web-key-line = يحفظ Ibis المفتاح في مخزن كلمات المرور في هذا الحاسوب، وليس في ملف إعداداته أبدًا. يكفي مفتاح للقراءة فقط للبحث والاستشهاد.
 settings-zotero-web-key-saved = محفوظ على هذا الحاسوب
 settings-zotero-web-key-none = غير مضاف
 account-identity = { $name } · معرّف المفتاح { $id }
@@ -2648,7 +2609,7 @@ libreoffice-addon-selection = ضع المؤشر في المتن أو في حاش
 libreoffice-addon-not-in-citation = ضع المؤشر داخل استشهاد ثم حاول مجددًا.
 libreoffice-addon-kept-edited = غيّرت استشهادًا أو قائمة المراجع يدويًا، لذا تركها Ibis كما هي. ليكتبها Ibis من جديد، اختر «حدّث الاستشهادات».
 libreoffice-addon-restore-edited = غيّرت استشهادًا أو قائمة المراجع يدويًا، لذا تركها Ibis كما هي. هل تريد استبدال تغييراتك بما يكتبه Ibis؟
-libreoffice-addon-kept-held = ترك Ibis استشهادًا أو قائمة المراجع كما هي لأن نصها يحتوي على تغيير ينتظر القبول أو الرفض أو على حاشية أو صورة. عالِج ذلك أولًا، ثم اختر «حدّث الاستشهادات».
+libreoffice-addon-kept-held = ترك Ibis استشهادًا أو قائمة المراجع كما هي لأن نصها يحتوي على تغيير ينتظر القبول أو الرفض أو على رابط أو حاشية أو صورة. اقبل التغيير أو ارفضه، أو أزل ما سواه أولًا، ثم اختر «حدّث الاستشهادات».
 libreoffice-addon-copied = يوجد نص يشبه استشهادًا لكنه غير قابل للتحديث، لذا تركه Ibis كما هو. يلصق LibreOffice الاستشهاد المنسوخ نصًا عاديًا. حيث تريده قابلًا للتحديث، استشهد بالمرجع من جديد.
 libreoffice-addon-typed-protected = هذا الاستشهاد في جزء محمي من المستند، لذلك يبقى نصًا.
 libreoffice-addon-file-kept = لم يتمكن Ibis من جعل الاستشهادات في هذا الملف قابلة للتحديث في Writer. اختر «حدّث الاستشهادات» قبل حفظه بتنسيق آخر.
@@ -2760,12 +2721,9 @@ word-pane-include-paginated-urls = تضمين روابط المقالات ذات
 word-pane-use-medline-abbreviations = استخدام اختصارات الدوريات في MEDLINE
 word-pane-reconnected = أُعيد تشغيل Ibis فأُعيد تحميل الجزء. حاول مجددًا.
 word-pane-action-automation-failed = { word-pane-word-error }
-word-pane-action-automation-code = تعذّر على Word إكمال هذا الإجراء (الخطأ { $code }).
 word-pane-action-need-key = حدّد المرجع باستخدام ‎--key.
 word-pane-action-need-field = استخدم ‎--field لاختيار استشهاد من قائمة read.
 word-pane-action-unknown-command = أمر غير معروف: { $command }
-word-pane-action-unknown-field = لا يوجد حقل بهذا المعرّف: { $id }
-word-pane-action-document-switched = ظهر مستند آخر في المقدمة، فتوقّف Ibis عن إجراء التغييرات.
 word-pane-other-citations = { $count ->
     [zero] يبقى عدد من الاستشهادات من { $app } دون تغيير ({ $count }). حدّثها في { $app }.
     [one] يبقى عدد من الاستشهادات من { $app } دون تغيير ({ $count }). حدّثها في { $app }.
@@ -2947,12 +2905,12 @@ demo-slide-latex-line = يتذكر Ibis تنسيق كل تطبيق. هنا يس�
 demo-slide-markdown = استشهد دون مغادرة الجملة
 demo-slide-markdown-line = اضغط الاختصار واكتب اسم المؤلف والصفحة ليظهر الاستشهاد حيث تكتب. ينسّقه Pandoc مع قائمة المراجع.
 demo-slide-word = استشهادات قابلة للتحرير في Word
-demo-slide-word-line = يدرج Ibis حقل استشهاد يمكن لـ Word تحديثه ومدخله في قائمة المراجع.
+demo-slide-word-line = يدرج Ibis حقل استشهاد يمكن لـ Word تحديثه. وتضيف أنت قائمة المراجع متى أردت.
 demo-slide-check = اكتشف المصادر المفقودة قبل الإرسال
 demo-slide-share = شارك ما تستشهد به
 demo-slide-share-line = قائمة قراءة وملفات مكتبة يفتحها المتعاون بأدواته.
 demo-slide-ai = تطبيق الذكاء الاصطناعي يسأل مكتبتك
-demo-slide-ai-line = يبحث تطبيق الذكاء الاصطناعي ويستشهد ويتحقق عبر أدوات MCP في Ibis لضمان أن المرجع حقيقي.
+demo-slide-ai-line = عند توصيله بـ Ibis، يبحث تطبيق الذكاء الاصطناعي في مكتبتك ويستشهد منها ويتحقق مما يستشهد به.
 demo-explain-how = كيف يعمل Ibis
 demo-explain-how-line = يقرأ Ibis مكتبتك في مكانها ويكتب كل استشهاد بالصيغة التي يتوقعها المحرر.
 demo-explain-library = مكتبتك
@@ -3360,7 +3318,7 @@ cli-check-near = هل تقصد { $keys }؟
 cli-check-candidate = ربما: { $work }
 cli-check-add = لإضافة { $source } بالمفتاح المستشهد به: ibis bib add REFS.bib { $key }={ $source }
 cli-check-ambiguous = عدة مراجع بهذا المفتاح
-cli-check-duplicate = المفتاح مكرر مرتين في المكتبة فلا يستخدم Ibis أيًا منهما
+cli-check-duplicate = يحمل أكثر من مدخل في المكتبة هذا المفتاح{ $at }، فقد يُستشهد بالمرجع الخطأ
 cli-check-damaged = تعذّرت قراءة مدخل المكتبة
 cli-check-cut-short = تعذّرت قراءة مكتبة كاملة لكبرها وقد يكون المفتاح فيها
 cli-check-invalid = لا يستطيع Ibis البحث عن هذا المفتاح
@@ -3401,7 +3359,7 @@ cli-bib-renamed-cited = سيصبح { $key } هو { $new }. عدّل الاستش
 cli-bib-file-renamed = سيتغيّر الملف { $from } إلى { $to }.
 cli-bib-free-pdf = { $key }: حُفظ ملف PDF المجاني ({ $version }) من { $url } باسم { $to }.
 claim-pdf-missing = { $key }: تعذّر تنزيل ملف PDF المجاني. افتح رابط المرجع لحفظه بنفسك.
-cli-bib-kept = يبقى المفتاح { $key } لأن مجموعة في كتلة ‎@comment تذكره.
+cli-bib-kept = يبقى المفتاح { $key } لأن أكثر من مدخل يحمله، أو لأن مجموعة في كتلة ‎@comment تذكره.
 cli-bib-missing = ورد الاستشهاد بـ { $key } ولا مدخل له في الملف.
 cli-bib-skipped = تعذّرت قراءة المدخل في السطر { $line } من { $name } فاستُبعد.
 cli-bib-damaged-at = تعذّرت قراءة مدخل السطر { $line } فترك Ibis الملف كما هو. أصلحه وأعد تشغيل الأمر. يعرض ibis bib check كل المشكلات.
@@ -3491,7 +3449,6 @@ preview-next-page = الصفحة التالية
 preview-find-count = { $index } من { $count }
 preview-match-count = { $index } من { $count }
 preview-find-incomplete = البحث غير مكتمل
-preview-no-matches = لا توجد نتائج
 preview-no-text = هذه الصفحة صورة بلا نص
 preview-page-text = نص الصفحة
 preview-fit-width = ملاءمة العرض
@@ -3515,7 +3472,6 @@ preview-link-file = لديه ملف PDF هذا
 preview-link-id = المعرّف مطابق
 preview-link-title = العنوان مطابق
 preview-cite = استشهد
-preview-cite-page = استشهد بهذه الصفحة
 preview-cite-range = استشهد بالصفحات { $label }
 preview-cite-through-page = استشهد حتى هذه الصفحة
 preview-since-cited = من آخر استشهاد لك حتى هذه الصفحة
@@ -3534,7 +3490,6 @@ preview-original-needed = حدّد المقطع الأصلي في ملف PDF آ�
 preview-different-pdf = اختر الترجمة من ملف PDF مختلف.
 preview-copy-with-citation = نسخ الاقتباس
 preview-review-scan = مراجعة النص المتعرّف عليه
-preview-recognized = نص متعرّف عليه
 preview-error-print = تعذّرت طباعة ملف PDF هذا
 preview-error-scan = تعذّر التعرّف على النص في هذه الصفحة
 preview-share = مشاركة
@@ -3549,7 +3504,6 @@ preview-retry = حاول مجددًا
 preview-loading = جارٍ فتح ملف PDF…
 preview-page-loading = جارٍ رسم الصفحة…
 preview-page-failed = تعذّر رسم هذه الصفحة
-preview-page-thumbnail = صورة مصغّرة للصفحة
 preview-print = طباعة…
 preview-page-indicator = ص. { $label } · صفحة PDF رقم { $page } من { $count }
 preview-page-unknown = صفحة PDF رقم { $page } من { $count } · بلا رقم مطبوع

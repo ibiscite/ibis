@@ -275,7 +275,7 @@ final class SettingsSearchTests: XCTestCase {
         let undo = try XCTUnwrap(model.resetUndo)
         _ = try await client.setPreference(.textSize, .string("larger"))
         do {
-            _ = try await client.undoSettingsReset(undo.token)
+            _ = try await client.changeSettings(.undoReset(token: undo.token))
             XCTFail("Undo must not overwrite a portable change made after import.")
         } catch {
             let latest = try await client.readSettings()

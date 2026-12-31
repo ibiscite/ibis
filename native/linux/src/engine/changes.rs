@@ -147,7 +147,7 @@ impl Session {
             .subscribe())
     }
 
-    pub fn saved_documents(&self) -> io::Result<broadcast::Receiver<String>> {
+    pub fn saved_documents(&self) -> io::Result<broadcast::Receiver<Saved>> {
         let mut notices = lock(&self.notices);
         if notices.ready.is_none() {
             return Err(broken());
@@ -169,13 +169,20 @@ pub struct Changes {
     notices: Arc<Mutex<Notices>>,
 }
 
+/// What the window shows and something else wrote.
+#[derive(Clone, Debug)]
+pub enum Saved {
+    Document(String),
+    Library,
+}
+
 struct Notices {
     lost: Option<oneshot::Sender<()>>,
     delivery: Option<String>,
     ready: Option<wake::Sender<()>>,
     pending: VecDeque<Event>,
     completions: Option<broadcast::Sender<Completion>>,
-    saved: Option<broadcast::Sender<String>>,
+    saved: Option<broadcast::Sender<Saved>>,
 }
 
 impl Changes {
@@ -219,9 +226,14 @@ impl Notices {
             }
             return;
         }
-        if let Event::Document { path } = event {
+        let written = match &event {
+            Event::Document { path } => Some(Saved::Document(path.clone())),
+            Event::Library {} => Some(Saved::Library),
+            _ => None,
+        };
+        if let Some(written) = written {
             if let Some(saved) = &self.saved {
-                let _ = saved.send(path);
+                let _ = saved.send(written);
             }
             return;
         }

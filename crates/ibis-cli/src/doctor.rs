@@ -164,7 +164,17 @@ impl Checks {
                 result
             }
             // Nothing chosen anywhere is the usual first run, not a broken setting.
-            _ if sources.is_empty() => check("failed", "no-library"),
+            _ if sources.is_empty() => {
+                let unchosen = Failure::from(EngineError::new(ErrorCode::Usage));
+                match super::bib_beside(unchosen) {
+                    Ok((name, _)) => {
+                        let mut result = check("not-checked", "no-library");
+                        result["message"] = json!(cli("cli-doctor-beside", &[("name", &super::human::field(&name))]));
+                        result
+                    }
+                    Err(_) => check("failed", "no-library"),
+                }
+            }
             _ => check("ok", "sources-reported"),
         };
         let library_ids = if ids_last {

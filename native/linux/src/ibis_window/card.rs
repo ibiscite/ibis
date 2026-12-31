@@ -124,7 +124,7 @@ impl Home {
     pub(super) fn share_report(&self, message: &str, link: Option<&str>) {
         if let Some(sheet) = self.library.card.borrow().as_ref() {
             sheet.hide_actions();
-            sheet.dialog.set_can_close(true);
+            crate::forms::set_working(&sheet.dialog, false);
             sheet.rows.remove_all();
             sheet.return_focus.take();
             sheet.message.set_visible(true);
@@ -372,7 +372,8 @@ impl Sheet {
         let rows = gio::ListStore::new::<glib::BoxedAnyObject>();
         let factory = gtk::SignalListItemFactory::new();
         let list = gtk::ListView::new(Some(gtk::NoSelection::new(Some(rows.clone()))), Some(factory.clone()));
-        list.set_tab_behavior(gtk::ListTabBehavior::Item);
+        // Its rows take no focus themselves, so Tab goes from control to control through all of them.
+        list.set_tab_behavior(gtk::ListTabBehavior::All);
         let scroll = gtk::ScrolledWindow::builder()
             .vexpand(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -432,15 +433,29 @@ impl Sheet {
                 item.set_child(None::<&gtk::Widget>);
             }
         });
+        // Tab from outside asks for a row that a scrolled list hasn't drawn, so its frame gets
+        // the keyboard. The first row with a control is the one that was meant.
+        let entered = gtk::EventControllerFocus::new();
+        let weak = Rc::downgrade(&sheet);
+        entered.connect_is_focus_notify(move |entered| {
+            if entered.is_focus()
+                && let Some(sheet) = weak.upgrade()
+            {
+                sheet.enter();
+            }
+        });
+        sheet.scroll.add_controller(entered);
         let weak = sheet.dialog.downgrade();
         sheet.cancel.connect_clicked(move |_| {
             if let Some(dialog) = weak.upgrade() {
-                dialog.close();
+                crate::forms::cancel(&dialog);
             }
         });
         let owner = Rc::downgrade(home);
         sheet.dialog.connect_close_attempt(move |dialog| {
-            let Some(home) = owner.upgrade() else { return };
+            let Some(home) = owner.upgrade().filter(|_| crate::forms::working(dialog)) else {
+                return;
+            };
             if sharing && home.library.card.borrow().as_ref().is_some_and(|s| !s.pressed.get()) {
                 home.library.saves.borrow_mut().retain(|(d, _, _)| d != dialog);
                 home.library.saving.take();
@@ -474,14 +489,14 @@ impl Sheet {
     }
 
     fn press(&self, home: &Rc<Home>, revision: u64, button: CardRole, file: Option<String>) {
-        if self.revision.get() == revision && self.dialog.can_close() && self.dialog.is_mapped() {
+        if self.revision.get() == revision && !crate::forms::working(&self.dialog) && self.dialog.is_mapped() {
             self.answer(home, CardAct::Press { button, file });
         }
     }
 
     fn answer(&self, home: &Rc<Home>, act: CardAct) {
         let pressing = matches!(act, CardAct::Press { .. });
-        if !self.dialog.can_close() {
+        if crate::forms::working(&self.dialog) {
             let editing = if self.sharing {
                 !self.pressed.get()
             } else {
@@ -510,6 +525,29 @@ impl Sheet {
             typed: typed.collect(),
         };
         home.save_from(self.dialog.clone(), self.error.clone(), work);
+    }
+
+    /// Give the keyboard to the first row that has a control.
+    fn enter(self: &Rc<Self>) {
+        let first = (0..self.rows.n_items()).find_map(|place| {
+            let data = self.rows.item(place).and_downcast::<glib::BoxedAnyObject>()?;
+            let row = data.borrow::<CardRow>();
+            (row.tick.is_some() || row.choice.is_some() || row.input.is_some()).then(|| (place, row.id.clone()))
+        });
+        let Some((place, id)) = first else { return };
+        self.list.scroll_to(place, gtk::ListScrollFlags::NONE, None);
+        // The list draws the row in one of its next frames.
+        let sheet = Rc::downgrade(self);
+        self.scroll.add_tick_callback(move |scroll, _| {
+            let Some(sheet) = sheet.upgrade().filter(|_| scroll.is_focus()) else {
+                return glib::ControlFlow::Break;
+            };
+            let control = sheet.controls.borrow().get(&id).and_then(glib::WeakRef::upgrade);
+            if let Some(control) = control.filter(|control| control.is_mapped()) {
+                control.grab_focus();
+            }
+            glib::ControlFlow::Continue
+        });
     }
 
     /// Give `widget` the keyboard if this row is to have it.
@@ -606,6 +644,7 @@ impl Sheet {
                 .build();
             entry.update_property(&[gtk::accessible::Property::Label(&input.label)]);
             self.focus_row(&row.id, &entry);
+            crate::forms::watch(&entry);
             let (weak, owner, id, tick) = (Rc::downgrade(self), Rc::downgrade(home), row.id.clone(), row.tick);
             entry.connect_changed(move |entry| {
                 if let Some(sheet) = weak.upgrade() {
@@ -805,6 +844,15 @@ impl Sheet {
                 crate::redraw::choices(combo, &names, choice.selected as u32);
                 last.choice.clone_from(&next.choice);
             }
+            // The press already drew this tick. A new box would lose the keyboard.
+            if let Some(check) = widget.downcast_ref::<gtk::CheckButton>()
+                && let (Some(was), Some(tick)) = (last.tick, next.tick)
+                && self.sharing
+                && was.enabled == tick.enabled
+                && check.is_active() == tick.on
+            {
+                last.tick = next.tick;
+            }
             if *last == *next {
                 drop(last);
                 self.focus.take();
@@ -926,6 +974,133 @@ mod tests {
         show(3, vec!["List", "Citation", "Text"]);
         assert_eq!(model.n_items(), 3);
         assert!(open());
+        home.window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn tab_reaches_every_control_of_a_card() {
+        let (_app, home) = super::super::tests::new_home("org.ibiscite.Test.CardTab");
+        home.window.present();
+        let tick = Some(CardTick { on: true, enabled: true });
+        let choice = |id: &str| CardRow {
+            id: id.into(),
+            title: Some(id.into()),
+            choice: Some(ibis_core::contract::home::CardChoice {
+                options: vec!["One".into(), "Two".into()],
+                selected: 0,
+            }),
+            ..Default::default()
+        };
+        let told = |id: &str| CardRow {
+            id: id.into(),
+            details: vec!["Only words".into()],
+            ..Default::default()
+        };
+        let ticked = |id: &str| CardRow {
+            id: id.into(),
+            title: Some(id.into()),
+            tick,
+            ..Default::default()
+        };
+        let mut rows = vec![told("intro"), choice("as"), told("note"), choice("style")];
+        rows.push(CardRow {
+            input: Some(CardInput {
+                label: "Title".into(),
+                value: String::new(),
+            }),
+            ..told("title")
+        });
+        // More rows than the card shows at once.
+        rows.extend((0..30).map(|i| ticked(&format!("tick-{i}"))));
+        rows.push(told("end"));
+        let ids: Vec<_> = rows.iter().map(|row| row.id.clone()).collect();
+        let card = HomeCard {
+            base: 1,
+            revision: 1,
+            heading: "Share".into(),
+            message: None,
+            focus: Some("as".into()),
+            rows,
+            buttons: vec![],
+        };
+        home.show_card(card.clone(), true);
+        let sheet = home.library.card.borrow().clone().unwrap();
+        let active = || {
+            let controls = sheet.controls.borrow();
+            let found = controls
+                .iter()
+                .find(|(_, weak)| weak.upgrade().is_some_and(|widget| crate::redraw::active(&widget)));
+            found.map(|(id, _)| id.clone())
+        };
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while active().is_none() {
+            assert!(std::time::Instant::now() < deadline, "the card did not take the keyboard");
+            context.iteration(false);
+        }
+        let walk = |direction| {
+            let (mut reached, mut steps) = (Vec::from_iter(active()), 0);
+            while sheet.list.child_focus(direction) {
+                // The list draws its next rows before the next press.
+                let drawn = Rc::new(Cell::new(0));
+                let frames = drawn.clone();
+                sheet.list.add_tick_callback(move |_, _| {
+                    frames.set(frames.get() + 1);
+                    if frames.get() < 3 { glib::ControlFlow::Continue } else { glib::ControlFlow::Break }
+                });
+                while drawn.get() < 3 {
+                    context.iteration(true);
+                }
+                steps += 1;
+                assert!(steps <= 3 * ids.len(), "{reached:?}");
+                // Words that can be selected are a stop of their own.
+                if let Some(now) = active().filter(|now| reached.last() != Some(now)) {
+                    reached.push(now);
+                }
+            }
+            reached
+        };
+        let mut wanted: Vec<_> = ids
+            .iter()
+            .filter(|id| !["intro", "note", "end"].contains(&id.as_str()))
+            .cloned()
+            .collect();
+        assert_eq!(walk(gtk::DirectionType::TabForward), wanted);
+        wanted.reverse();
+        assert_eq!(walk(gtk::DirectionType::TabBackward), wanted);
+        // Round the whole card and into the list again, as Tab goes.
+        wanted.reverse();
+        sheet.cancel.grab_focus();
+        while !sheet.scroll.child_focus(gtk::DirectionType::TabForward) {
+            assert!(std::time::Instant::now() < deadline, "the list took no Tab");
+        }
+        while sheet.scroll.is_focus() {
+            assert!(std::time::Instant::now() < deadline, "the keyboard stayed on the frame");
+            context.iteration(false);
+        }
+        assert_eq!(walk(gtk::DirectionType::TabForward), wanted);
+        // A ticked box stays the same box, and keeps the keyboard.
+        let check = sheet.controls.borrow()["tick-0"].upgrade().unwrap();
+        let check = check.downcast::<gtk::CheckButton>().unwrap();
+        check.grab_focus();
+        check.set_active(false);
+        let mut card = card;
+        card.revision = 2;
+        card.focus = Some("tick-0".into());
+        for row in &mut card.rows {
+            match row.id.as_str() {
+                "tick-0" => row.tick.as_mut().unwrap().on = false,
+                "end" => row.details = vec!["Other words".into()],
+                _ => {}
+            }
+        }
+        home.show_card(card, true);
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(300);
+        while std::time::Instant::now() < until {
+            context.iteration(false);
+        }
+        assert!(crate::redraw::active(&check) && !check.is_active());
         home.window.destroy();
     }
 
@@ -1066,7 +1241,7 @@ mod tests {
         let entry = input.and_downcast::<gtk::Entry>().unwrap();
         entry.set_text("Typed here");
         assert_eq!(sheet.typed.borrow()["1"], "Typed here");
-        sheet.dialog.set_can_close(false);
+        crate::forms::set_working(&sheet.dialog, true);
         home.card_progress(&HomeJobState {
             id: 42,
             running: true,
@@ -1078,7 +1253,7 @@ mod tests {
         assert!(sheet.list.is_sensitive() && !sheet.actions.is_sensitive());
         assert_eq!(entry.text(), "Typed here");
         assert_eq!(sheet.error.text(), "Looking up");
-        sheet.dialog.set_can_close(true);
+        crate::forms::set_working(&sheet.dialog, false);
         let source = home.library.source_generation.get();
         home.forget_library();
         assert_ne!(source, home.library.source_generation.get());

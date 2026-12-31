@@ -50,11 +50,20 @@ pub(super) fn draft(sending: &Sending, api: &str, mut files: Files) -> Result<Se
         "description": description,
     }});
     let http = engine.online_http(cancel)?;
-    let created = answer(http.send("POST", &api, token, "application/json", metadata.to_string())?)?;
+    let metadata = metadata.to_string();
+    let created = answer(http.send(
+        "POST",
+        &api,
+        token,
+        "application/json",
+        metadata.as_bytes(),
+        metadata.len() as u64,
+    )?)?;
     let id = created.get("id").and_then(Value::as_u64).ok_or_else(refused)?;
     // Construct the page from the numeric receipt. Never surface response text,
     // credentials, or a service-supplied query in an upload report.
     let link = api.join(&format!("/uploads/{id}")).map_err(|_| refused())?.into();
+    let all = files.len();
     let mut unconfirmed: Vec<String> = files.iter().map(|(name, _)| name.clone()).collect();
     // What went wrong here is told by what stays unconfirmed.
     let _ = (|| -> Result<(), EngineError> {
@@ -69,7 +78,7 @@ pub(super) fn draft(sending: &Sending, api: &str, mut files: Files) -> Result<Se
             engine.check_online_actions(cancel)?;
             permit.check().map_err(|_| refused())?;
             let size = file.metadata().map_err(|_| ErrorCode::Internal)?.len();
-            let receipt = answer(http.send("PUT", &target, token, "application/octet-stream", file)?)?;
+            let receipt = answer(http.send("PUT", &target, token, "application/octet-stream", file, size)?)?;
             if receipt["key"] == name.as_str() && receipt["size"] == size {
                 unconfirmed.retain(|waiting| *waiting != name);
             }
@@ -77,13 +86,18 @@ pub(super) fn draft(sending: &Sending, api: &str, mut files: Files) -> Result<Se
         Ok(())
     })();
     let complete = unconfirmed.is_empty();
+    let none = unconfirmed.len() == all;
     Ok(Sent {
         complete,
         unconfirmed,
         message: if complete {
             "upload-made-draft"
-        } else {
+        } else if http.stopped().is_none() {
             "upload-partial"
+        } else if none {
+            "upload-stopped-empty"
+        } else {
+            "upload-stopped"
         },
         link,
     })

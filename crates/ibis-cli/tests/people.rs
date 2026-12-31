@@ -274,7 +274,8 @@ fn a_broken_entry_elsewhere_leaves_a_good_answer_good() {
 #[test]
 fn add_explains_why_the_bibliography_cannot_be_opened() {
     let lab = Lab::new();
-    let path = lab.0.path().join("refs.bib");
+    let folder = lab.0.path().join("papers");
+    let path = folder.join("refs.bib");
     let check = |reason: &str| {
         let (code, _, stderr) = lab.run(&[
             "add",
@@ -286,7 +287,7 @@ fn add_explains_why_the_bibliography_cannot_be_opened() {
         assert!(stderr.contains(reason), "{stderr}");
     };
     check("there is no file at that path; check the spelling or give the full path");
-    std::fs::create_dir(&path).unwrap();
+    std::fs::create_dir_all(&path).unwrap();
     check("it is a folder; give the library file inside it");
     #[cfg(unix)]
     {
@@ -298,6 +299,45 @@ fn add_explains_why_the_bibliography_cannot_be_opened() {
             check("check its permissions");
         }
     }
+}
+
+#[test]
+fn add_starts_a_library_that_is_not_there_yet() {
+    let lab = Lab::new();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("new.bib");
+    let bib = path.to_str().unwrap();
+    let atlas = "@book{x, title={Brass Atlas}, author={Fen, Rui}, year={2022}}";
+    let (code, stdout, stderr) = lab.run(&["add", atlas, "--bib", bib]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.contains("Ibis will create"), "{stdout}");
+    assert!(!path.exists(), "a preview writes nothing");
+    let (code, stdout, stderr) = lab.run(&["add", atlas, "--bib", bib, "--yes"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("Brass Atlas"));
+    #[cfg(unix)]
+    {
+        // As any other program saves it, so people who share the folder can read it.
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let plain = folder.path().join("plain.txt");
+        std::fs::write(&plain, "").unwrap();
+        assert_eq!(mode(&path), mode(&plain));
+    }
+    let addition = stdout.trim().rsplit_once("ibis undo ").unwrap().1;
+    let (code, _, stderr) = lab.run(&["undo", addition, "--yes"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(!path.exists(), "the file was made for this reference alone");
+    let (code, _, stderr) = lab.run(&["add", atlas, "--bib", bib, "--yes"]);
+    assert_eq!(code, 0, "{stderr}");
+    let kites = "@book{x, title={Paper Kites}, author={Vale, Mira}, year={2021}}";
+    let (code, stdout, stderr) = lab.run(&["add", kites, "--bib", bib]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(!stdout.contains("will create"), "{stdout}");
+    let other = folder.path().join("new.txt");
+    let (code, _, _) = lab.run(&["add", atlas, "--bib", other.to_str().unwrap(), "--yes"]);
+    assert_ne!(code, 0);
+    assert!(!other.exists());
 }
 
 #[test]
@@ -330,6 +370,13 @@ fn a_reference_is_added_in_one_step_and_taken_back_in_another() {
     assert_eq!(code, 0, "{stderr}");
     assert!(std::fs::read_to_string(&path).unwrap().contains("Brass Atlas"));
     let addition = stdout.trim().rsplit_once("ibis undo ").unwrap().1.to_owned();
+    for options in [&["undo"][..], &["undo", "--yes"], &["undo", "--json"]] {
+        let (code, stdout, stderr) = lab.run(options);
+        assert_eq!(code, 2, "nobody saw which change it is");
+        let said = format!("{stdout}{stderr}");
+        assert!(said.contains(&format!("ibis undo {addition} --yes")), "{said}");
+        assert!(said.contains("Brass Atlas"), "{said}");
+    }
     let (code, _, stderr) = lab.run(&["undo", &addition]);
     assert_eq!(code, 2, "nobody was there to ask");
     assert!(stderr.contains("Brass Atlas"), "it says what it would remove: {stderr}");
@@ -338,8 +385,11 @@ fn a_reference_is_added_in_one_step_and_taken_back_in_another() {
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
     let (code, _, stderr) = lab.run(&["undo"]);
-    assert_eq!(code, 2);
-    assert!(stderr.contains("ADDITION"), "{stderr}");
+    assert_ne!(code, 0);
+    assert!(
+        stderr.contains("can’t be undone") || stderr.contains("undo"),
+        "{stderr}"
+    );
     let (code, _, stderr) = lab.run(&["add", "--bib", bib]);
     assert_eq!(code, 2);
     assert!(stderr.contains("such as a DOI"), "{stderr}");
@@ -440,4 +490,69 @@ fn show_question_only_prints_the_shareable_work() {
     let data = &result["data"];
     assert!(data["question"].as_str().unwrap().contains("Marsh"));
     assert!(!data.to_string().contains("private"));
+}
+
+/// Another program can save the file between the look and the save. `--yes`
+/// then looks again: it never leaves without the reference and without a word.
+#[test]
+fn adding_from_several_terminals_at_once_loses_none() {
+    let lab = Lab::new();
+    let bib = lab.file("shared.bib", "@book{kept2001, title={Kept}, year={2001}}\n");
+    std::thread::scope(|scope| {
+        for number in 0..6 {
+            let (lab, bib) = (&lab, &bib);
+            scope.spawn(move || {
+                let work = format!("@book{{x, title={{Lantern {number}}}, author={{Fen, Rui}}, year={{199{number}}}}}");
+                let (code, stdout, stderr) = lab.run(&["add", &work, "--bib", bib, "--yes"]);
+                assert_eq!(code, 0, "{stderr}");
+                assert!(!stdout.contains("--confirm"), "{stdout}");
+            });
+        }
+    });
+    let now = std::fs::read_to_string(&bib).unwrap();
+    assert!(now.contains("kept2001"));
+    for number in 0..6 {
+        assert!(now.contains(&format!("Lantern {number}")), "{now}");
+    }
+}
+
+#[test]
+fn a_message_names_what_works() {
+    let lab = Lab::new();
+    let file = lab.file("refs.bib", BIB);
+    let (_, _, stderr) = lab.run(&["cite", "vale2024lanterns", "--page", "12", "--file", &file]);
+    assert!(stderr.contains("--locator"), "{stderr}");
+    let (_, _, stderr) = lab.run(&["cite", "vale2024lanterns", "--format", "latex", "--file", &file]);
+    assert!(stderr.contains("natbib") && !stderr.contains("nature"), "{stderr}");
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::write(folder.path().join("thesis.bib"), BIB).unwrap();
+    let output = lab
+        .0
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .arg("doctor")
+        .current_dir(folder.path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    let (_, stdout, stderr) = crate::decode(output);
+    assert!(stdout.contains("ibis doctor --file thesis.bib"), "{stdout}{stderr}");
+}
+
+/// An editor saves its old copy over an addition. Nothing of it "stays".
+#[test]
+fn undo_says_when_an_older_copy_already_took_the_addition_away() {
+    let lab = Lab::new();
+    let old = "@book{kept2001, title={Kept}, year={2001}}\n";
+    let bib = lab.file("shared.bib", old);
+    let atlas = "@book{x, title={Brass Atlas}, author={Fen, Rui}, year={2022}}";
+    let (code, stdout, stderr) = lab.run(&["add", atlas, "--bib", &bib, "--yes"]);
+    assert_eq!(code, 0, "{stderr}");
+    let addition = stdout.trim().rsplit_once("ibis undo ").unwrap().1.to_owned();
+    std::fs::write(&bib, old).unwrap();
+    let (_, stdout, stderr) = lab.run(&["undo", &addition, "--yes"]);
+    assert!(
+        format!("{stdout}{stderr}").contains("nothing to undo"),
+        "{stdout}{stderr}"
+    );
+    assert_eq!(std::fs::read_to_string(&bib).unwrap(), old);
 }

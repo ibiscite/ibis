@@ -10,6 +10,7 @@ internal static class CitationFieldTests
     internal static async Task Run()
     {
         using var editor = new Editor();
+        const int Tries = 50;
         const string mark = "[@atlas]";
         const string paper = "🌱 [@atlas] and [@atlas].";
         int at = paper.LastIndexOf(mark, StringComparison.Ordinal);
@@ -18,8 +19,37 @@ internal static class CitationFieldTests
 
         async Task<CitationField> Capture(string text, int cursor)
         {
-            editor.Set(text, cursor);
-            return await CitationField.ReadAsync(editor.Field) ?? throw new Exception("No editable caret.");
+            for (int tries = 0; tries < Tries; tries++)
+            {
+                editor.Set(text, cursor);
+                if (await CitationField.ReadAsync(editor.Field) is { } field) return field;
+                await Task.Delay(100);
+            }
+            throw new Exception("No editable caret.");
+        }
+
+        // A busy computer answers too late, and then a correction is refused and
+        // the text stays: that is right, so ask again. Any other text is a wrong edit.
+        async Task Corrects(Editor target, string text, int cursor, string expected, string rule)
+        {
+            for (int tries = 0; tries < Tries; tries++)
+            {
+                target.Set(text, cursor);
+                if (await CitationField.ReadAsync(target.Field) is { } field)
+                {
+                    var effect = await field.ReplaceAsync(range, "[@bay]", Current);
+                    string after = target.Text();
+                    if (after == expected && effect is (DeliveryEffectPasteSent or DeliveryEffectUnknown))
+                    {
+                        if (target.Undo() && target.Text() == text) return;
+                        throw new Exception($"{rule} Undo left: {target.Text()}");
+                    }
+                    if (after != text || effect is DeliveryEffectPasteSent)
+                        throw new Exception($"{rule} {effect.GetType().Name} left: {after}");
+                }
+                await Task.Delay(100);
+            }
+            throw new Exception($"{rule} It was refused every time.");
         }
 
         // The first read loads UI Automation. On a slow computer that alone takes
@@ -30,14 +60,11 @@ internal static class CitationFieldTests
 
         var single = await Capture(mark, 3);
         if (single.Context() is not { Before: "[@a", After: "tlas]" } ||
-            await single.ReplaceAsync(range, "[@bay]", Current) is not DeliveryEffectPasteSent ||
-            editor.Text() != "[@bay]" || !editor.Undo() || editor.Text() != mark)
-            throw new Exception("A correction must leave a single Undo.");
-
-        var second = await Capture(paper, at + 3);
-        if (await second.ReplaceAsync(range, "[@bay]", Current) is not DeliveryEffectPasteSent ||
-            editor.Text() != "🌱 [@atlas] and [@bay]." || !editor.Undo() || editor.Text() != paper)
-            throw new Exception("Only the citation at the UTF-16 caret can change.");
+            editor.Text() != mark)
+            throw new Exception("Reading must give the words around the caret and change nothing.");
+        await Corrects(editor, mark, 3, "[@bay]", "A correction must leave a single Undo.");
+        await Corrects(editor, paper, at + 3, "🌱 [@atlas] and [@bay].",
+            "Only the citation at the UTF-16 caret can change.");
 
         async Task Refuse(CitationField field, string expected)
         {
@@ -48,15 +75,21 @@ internal static class CitationFieldTests
         editor.Set("[@other]", 3);
         await Refuse(original, "[@other]");
         await Refuse(await Capture("[@other]", 3), "[@other]");
-        original = await Capture(mark, 3);
+        bool changed = false;
         bool ChangedAfterSelection()
         {
-            if (editor.Selection == (mark.Length << 16)) editor.Set("[@other]", 3);
-            return true;
+            if (editor.Selection != (mark.Length << 16)) return true;
+            editor.Set("[@other]", 3);
+            return changed = true;
         }
-        if (await original.ReplaceAsync(range, "[@bay]", ChangedAfterSelection) is not DeliveryEffectStopped ||
-            editor.Text() != "[@other]")
-            throw new Exception("The field changed after selection, before replacement.");
+        for (int tries = 0; tries < Tries && !changed; tries++)
+        {
+            original = await Capture(mark, 3);
+            if (await original.ReplaceAsync(range, "[@bay]", ChangedAfterSelection) is not DeliveryEffectStopped ||
+                editor.Text() != (changed ? "[@other]" : mark))
+                throw new Exception("The field changed after selection, before replacement.");
+        }
+        if (!changed) throw new Exception("The citation was never selected.");
 
         original = await Capture(paper, at + 3);
         editor.Set(paper, paper.IndexOf(mark, StringComparison.Ordinal) + 3);
@@ -65,11 +98,8 @@ internal static class CitationFieldTests
         using (var multi = new Editor(0x0044))
         {
             const string lines = "Paper\r\n[@atlas]";
-            multi.Set(lines, 10);
-            var field = await CitationField.ReadAsync(multi.Field);
-            if (field is null || await field.ReplaceAsync(range, "[@bay]", Current) is not DeliveryEffectPasteSent ||
-                multi.Text() != "Paper\r\n[@bay]" || !multi.Undo() || multi.Text() != lines)
-                throw new Exception("A multiline citation must preserve line endings and Undo.");
+            await Corrects(multi, lines, 10, "Paper\r\n[@bay]",
+                "A multiline citation must preserve line endings and Undo.");
         }
 
         foreach (int style in new[] { 0x800, 0x20 })

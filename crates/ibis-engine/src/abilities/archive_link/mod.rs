@@ -12,7 +12,7 @@ pub(super) static ABILITY: Ability = Ability {
     id: "archive-link",
     docs: "Find a Wayback snapshot, or explicitly ask Wayback to save the link.",
     help: include_str!("help.md"),
-    after_help: None,
+    after_help: Some("Examples:\n  ibis archive-link https://example.org/lanterns"),
     reads: Reads::Nothing,
     takes: &[Takes::Link],
     asks: &[],

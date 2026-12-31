@@ -642,6 +642,8 @@ fn parse_with_budget(
 ) -> Result<LoadedLibrary, SourceError> {
     let (source, library, format, parsed) = parse_format(path, text, budget, previous)?;
     let parsed_cut_short = parsed.cut_short;
+    let from = parsed.records.len().saturating_sub(5);
+    let last = parsed.records[from..].iter().map(|record| record.id.clone()).collect();
     let mut objects: Vec<_> = parsed.records.into_iter().map(LibraryObject::Record).collect();
     objects.extend(parsed.collections.into_iter().map(LibraryObject::Collection));
     let mut warnings = parsed.warnings;
@@ -704,6 +706,7 @@ fn parse_with_budget(
         damaged_keys: parsed.damaged_keys,
         repeats: parsed.repeats,
         entries: parsed.entries,
+        last,
     })
 }
 
@@ -797,6 +800,7 @@ pub fn load_text(
         damaged_keys: parsed.damaged_keys,
         repeats: parsed.repeats,
         entries: parsed.entries,
+        last: vec![],
     })
 }
 

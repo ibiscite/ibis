@@ -113,7 +113,7 @@ and says what to do.
 
 Ubuntu and Debian package LibreOffice's Python support separately. Without
 `libreoffice-script-provider-python`, LibreOffice refuses the add-on, so Ibis names
-the package instead of offering setup. Flatpak and Snap LibreOffice are not covered
+the package instead of offering setup. Ibis's own `.deb` recommends it. Flatpak and Snap LibreOffice are not covered
 yet.
 
 `addon.test.mjs` installs the add-on into a real LibreOffice with a throwaway
@@ -157,14 +157,15 @@ node plugins/libreoffice/writer.mjs refresh --document draft.odt -- --file inven
 ## Headless check
 
 ```powershell
-cargo test --locked -p ibis --test all -- plugins::libreoffice
+cargo test --locked -p ibis --test all --test writer -- plugins::libreoffice
 ```
 
 The check creates its own BibTeX library, Writer documents and Ibis config in a
 temporary directory. It runs APA and Chicago notes through the runner, reopens
 the saved files to inspect their fields and bibliography, and checks that repeat
-refreshes write zero fields. It skips when LibreOffice with Python UNO is
-unavailable.
+refreshes write zero fields. Without LibreOffice with Python UNO these tests
+are counted as ignored, and `node plugins/libreoffice/needs.mjs` says what is
+missing.
 
 The four `plugins::libreoffice_and_word_files` tests each install the add-on in a
 headless Writer with its own profile. Each opens a Word file with the fields of

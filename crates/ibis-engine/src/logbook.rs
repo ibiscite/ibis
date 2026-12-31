@@ -220,10 +220,6 @@ pub(crate) struct Text {
     /// Kept only while Undo is offered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
-    /// The white space around an entry added to a `.bib`. It stands in for the
-    /// text while Citation history is off: the file still has the words.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub around: Option<(String, String)>,
 }
 
 /// What became of an edit. The edits of a step are written together, but Undo
@@ -254,6 +250,8 @@ pub(crate) enum State {
 pub(crate) enum Why {
     /// Someone changed it since.
     Changed,
+    /// Someone took it out since. It can come back with an older copy of the file.
+    Gone,
     /// This, for a person, still uses it.
     Used(String),
     /// Nobody can tell whether something uses it, such as this.
@@ -268,6 +266,8 @@ pub(crate) enum Now {
     Split(bool),
     /// Someone else's.
     Changed,
+    /// What Ibis wrote was taken out, and nothing is in its place.
+    Gone,
 }
 
 /// What a carrier gets to do: all of `moves` in one go, or none.
@@ -388,14 +388,13 @@ pub(crate) trait Carrier {
 impl Edit {
     fn has_way_back(&self) -> bool {
         let mut sides = self.before.iter().chain(&self.after);
-        sides.all(|text| text.text.is_some() || text.around.is_some())
+        sides.all(|text| text.text.is_some())
     }
 
     fn drop_text(&mut self) {
         self.at = None;
         for text in self.before.iter_mut().chain(&mut self.after) {
             text.text = None;
-            text.around = None;
         }
     }
 }
@@ -412,6 +411,7 @@ impl Step {
         match self.document {
             Document::App { .. } => LIMIT + Duration::from_secs((self.edits.len() as u64 * 5).min(270)),
             Document::Upload { .. } => UPLOAD,
+            Document::Zotero { .. } if self.edits.iter().any(|edit| edit.spot.ends_with("/upload")) => UPLOAD,
             _ => LIMIT,
         }
     }
@@ -510,7 +510,7 @@ impl State {
             Self::Done => (Became::Done, None),
             Self::NotDone => (Became::NotDone, None),
             Self::TakenBack => (Became::TakenBack, None),
-            Self::Gone => (Became::Gone, None),
+            Self::Gone | Self::Left(Why::Gone) => (Became::Gone, None),
             Self::Left(Why::Changed) => (Became::Changed, None),
             Self::Left(Why::Used(by)) => (Became::Used, Some(by.clone())),
             Self::Left(Why::CantTell(by)) => (Became::CantTell, by.clone()),
@@ -522,7 +522,7 @@ impl State {
             spot: if matches!(document, Document::App { .. }) {
                 crate::word::spot_name(edit)
             } else {
-                edit.spot.clone()
+                text::spot_name(document, &edit.spot).to_owned()
             },
             is,
             by,
@@ -758,7 +758,7 @@ impl Record {
     fn hush(&mut self) {
         self.private = self.change.leaves_words();
         if !self.private {
-            self.quiet();
+            self.forget();
         }
     }
 
@@ -766,7 +766,7 @@ impl Record {
     /// under way: the names to put back stay, and where each edit went.
     fn bare(&self) -> Self {
         let mut bare = self.clone();
-        bare.quiet();
+        bare.forget();
         if self.under_way() {
             bare.change.undo.clone_from(&self.change.undo);
             bare.change.renamed.clone_from(&self.change.renamed);
@@ -780,32 +780,7 @@ impl Record {
         bare
     }
 
-    /// Read the words that the disk doesn't keep back from the `.bib`.
-    fn find_words(&mut self) {
-        for step in &mut self.change.steps {
-            self.private |= bib::find_words(step);
-        }
-    }
-
-    /// Keep no text. What was only added to a `.bib` can still be taken out:
-    /// its key and fingerprint find it in the file.
-    fn quiet(&mut self) {
-        let added = |step: &Step| {
-            matches!(step.document, Document::Bib { .. }) && step.edits.iter().all(|edit| edit.before.is_none())
-        };
-        if !self.change.renamed.is_empty() || !self.change.steps.iter().all(added) {
-            return self.forget();
-        }
-        self.drop_text(offered);
-        self.change.title.clear();
-        if !matches!(self.change.undo, Undo::List { .. }) {
-            self.change.undo = Undo::Here;
-        }
-        for edit in self.change.steps.iter_mut().flat_map(|step| &mut step.edits) {
-            bib::leave_words(edit);
-        }
-    }
-
+    /// Keep no text, and with it no Undo.
     fn forget(&mut self) {
         self.drop_text(|_, _| false);
         self.change.title.clear();
@@ -976,7 +951,7 @@ fn came(step: &Step, states: &[State], seen: &Seen) -> Vec<State> {
         (State::TakingBack, Now::After) => State::Done,
         (State::TakingBack, Now::Before) if all(Now::Before) && written => State::TakenBack,
         (State::TakingBack, Now::Before) => State::Unknown,
-        (State::TakingBack, Now::Changed) => State::Left(Why::Changed),
+        (State::TakingBack, Now::Changed | Now::Gone) => State::Left(Why::Changed),
         (State::Planned, _) | (State::Started, Now::Before) => State::NotDone,
         // The words alone can be someone else's.
         (State::Started, Now::After) if all(Now::After) && written => State::Done,

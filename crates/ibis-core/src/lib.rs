@@ -43,6 +43,7 @@ pub mod citable;
 pub mod citation;
 pub mod contract;
 pub mod csv;
+pub mod dates;
 pub mod destination;
 pub mod diff;
 pub mod identifier;

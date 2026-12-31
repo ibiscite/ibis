@@ -561,11 +561,16 @@ impl Engine {
                 let result = (|| {
                     permit_commit(settings, &proposal, |_| Ok(()))?;
                     let identity = Identity::new(&proposal.fields);
-                    match store.asking_zotero(|| self.plan_add(settings, &proposal, Some(&identity), None, cancel))? {
+                    match store
+                        .asking_zotero(|| self.plan_add(settings, &proposal, Some(&identity), None, false, cancel))?
+                    {
                         Planned::New(plan) => {
                             let shown = plan.preview(&proposal.target);
                             if proposal.question.as_deref() != Some(&shown.contents) {
                                 return Err(WriteProblem::Changed.into());
+                            }
+                            if store.asking_zotero(|| self.on_zotero_org(&plan, &proposal))?.is_some() {
+                                return Err(WriteProblem::AlreadyInLibrary.into());
                             }
                             proposal.receipt = store.asking_zotero(|| plan.untaken(proposal.receipt.take()))?;
                             self.commit_add(settings, &store, &mut proposal, *plan, None, cancel)?;

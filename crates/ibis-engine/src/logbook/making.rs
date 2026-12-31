@@ -206,7 +206,7 @@ impl Logbook {
                     let users: std::collections::BTreeSet<_> = (review.needed.iter())
                         .filter_map(|(_, why)| match why {
                             Why::Used(by) | Why::CantTell(Some(by)) => Some(by.as_str()),
-                            Why::Changed | Why::CantTell(None) => None,
+                            Why::Changed | Why::Gone | Why::CantTell(None) => None,
                         })
                         .collect();
                     return Err(WriteError::naming(WriteProblem::StillUsed, users.into_iter()));
@@ -266,7 +266,7 @@ impl Logbook {
             let started = vec![State::Started; step.edits.len()];
             let mut order = step.order(&permit, &started);
             let ready = staged.get_mut(at).and_then(Option::take);
-            let send = || {
+            let send = || -> Result<(), WriteError> {
                 if order.moves.iter().any(|m| m.edit.before.is_some()) {
                     let skip = ready.as_ref().map(|file| file.staged_path());
                     let review = carrier.review(files, &order.moves, skip.as_slice())?;
@@ -276,7 +276,11 @@ impl Logbook {
                     order.input = review.input;
                 }
                 order.staged.set(ready);
-                file::carry(carrier.as_ref(), &order, &renamed, &last)
+                file::carry(carrier.as_ref(), &order, &renamed, &last)?;
+                if let Some(path) = step.document.file() {
+                    file::watch(path, Some(files));
+                }
+                Ok(())
             };
             // Not written down, the next look finds it.
             let _ = match send() {

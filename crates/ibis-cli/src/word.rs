@@ -408,12 +408,13 @@ fn steps(libraries: &Libraries<'_>, input: &mut impl BufRead, output: &mut impl 
 
 /// One line before preview. The citation is opaque to the app, the style is a CSL id.
 #[cfg(any(target_os = "macos", windows))]
-fn offer(preview: &desktop::Offer, failed: bool, output: &mut impl Write) -> Result<(), Failure> {
+fn offer(preview: &desktop::Offer, failed: Option<&Problem>, output: &mut impl Write) -> Result<(), Failure> {
     let mut line = json!({
         "undo": preview.undo,
         "style": preview.style,
         "citation": preview.here.as_ref().and_then(|asked| serde_json::to_string(asked).ok()),
-        "unavailable": failed.then_some(true),
+        "unavailable": failed.map(|_| true),
+        "outside": matches!(failed, Some(Problem::Selection)).then_some(true),
     });
     if let Some(fields) = line.as_object_mut() {
         fields.retain(|_, v| !v.is_null());
@@ -431,11 +432,14 @@ fn preview_distinguishes_a_style_at_an_empty_caret_from_a_failed_read() {
         style: Some("ieee".into()),
         ..Default::default()
     };
-    assert!(offer(&preview, false, &mut line).is_ok());
+    assert!(offer(&preview, None, &mut line).is_ok());
     assert_eq!(line.as_slice(), b"{\"style\":\"ieee\"}\n");
     line.clear();
-    assert!(offer(&desktop::Offer::default(), true, &mut line).is_ok());
+    assert!(offer(&desktop::Offer::default(), Some(&Problem::NoDocument), &mut line).is_ok());
     assert_eq!(line.as_slice(), b"{\"unavailable\":true}\n");
+    line.clear();
+    assert!(offer(&desktop::Offer::default(), Some(&Problem::Selection), &mut line).is_ok());
+    assert_eq!(line.as_slice(), b"{\"outside\":true,\"unavailable\":true}\n");
 }
 
 fn names_library(matches: &ArgMatches) -> bool {
@@ -480,7 +484,7 @@ fn held_words(left: &[document::Left]) -> Vec<String> {
             Some(HeldBy::Picture) => "word-pane-kept-picture",
             Some(HeldBy::Note) => "word-pane-kept-note",
             Some(HeldBy::Unplaced) => continue, // Named by Word::notice.
-            None => "word-pane-kept-held",
+            Some(HeldBy::Link) | None => "word-pane-kept-held",
         };
         *counts.entry(key).or_insert(0usize) += 1;
     }
@@ -543,7 +547,7 @@ fn edit(
                     Ok((preview, word)) => (preview, Ok(word)),
                     Err(problem) => (desktop::Offer::default(), Err(problem)),
                 };
-                offer(&preview, reader.is_err(), output)?;
+                offer(&preview, reader.as_ref().err(), output)?;
                 offer_made = preview.here;
                 // Focus changes and the citation share one ordered pipe.
                 while let Ok([b'B', ..]) = input.fill_buf() {
@@ -746,6 +750,12 @@ fn edit(
             "bibliography" => "Inserted the bibliography.",
             _ => refreshed(written, restyle, from_library),
         };
+        // The first line is what was done. Every other line is something to settle.
+        let done = std::iter::once(done.to_owned())
+            .chain((restyle && tracked).then(|| "Track Changes doesn't show this.".into()))
+            .chain(style_back)
+            .collect::<Vec<_>>()
+            .join(" ");
         writeln!(output, "{done}").and_then(|()| {
             if outdated {
                 writeln!(
@@ -763,18 +773,12 @@ fn edit(
             if let Some(stale) = stale {
                 writeln!(output, "{stale}")?;
             }
-            if restyle && tracked {
-                writeln!(output, "Track Changes doesn't show this.")?;
-            }
             for message in held_words(&left) {
                 writeln!(output, "{message}")?;
             }
             let kept = kept - held;
             if kept > 0 {
                 writeln!(output, "Left {kept} field(s) as they were: edited by hand.")?;
-            }
-            if let Some(back) = style_back {
-                writeln!(output, "{back}")?;
             }
             Ok(())
         })

@@ -1,6 +1,7 @@
 //! One ordered transport to the engine. GTK posts immediately. Only library,
 //! settings and reader requests have replies that affect their windows.
 use super::*;
+use crate::saves::Save;
 use futures_util::future::{Either, select};
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
@@ -17,6 +18,29 @@ pub(super) enum Message {
         serde_json::Value,
         tokio::sync::oneshot::Sender<preview_client::Result>,
     ),
+}
+
+/// A message in its turn, and what Quit waits for if it may change something.
+pub(super) type Queued = (Message, Option<Save>);
+
+impl Message {
+    fn save(&self) -> Option<Save> {
+        let changes = match self {
+            Self::Press(_) | Self::Done(_) => true,
+            Self::Native(turn, _) => !matches!(
+                turn,
+                Turn::Open { .. }
+                    | Turn::Practice(_)
+                    | Turn::ReadSettings
+                    | Turn::Discover
+                    | Turn::Diagnostics(_)
+                    | Turn::CopyRecent(..)
+            ),
+            // The preview client holds its own until the answer.
+            Self::Typed { .. } | Self::Preview(..) => false,
+        };
+        changes.then(Save::begin)
+    }
 }
 
 enum Incoming {
@@ -55,11 +79,11 @@ impl Request {
 
 // The link has one outstanding RPC per stream. Never wait for a scene to
 // send the next message, and never reconstruct a press from the latest news.
-async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: UnboundedSender<Incoming>) {
+async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Queued>, tx: UnboundedSender<Incoming>) {
     let Some(mut news) = stream.changes.take() else { return };
     let mut opening = None;
     loop {
-        let message = match select(Box::pin(news.recv()), Box::pin(rx.recv())).await {
+        let (message, save) = match select(Box::pin(news.recv()), Box::pin(rx.recv())).await {
             Either::Left((Some(events), _)) => {
                 for event in events {
                     if tx.send(Incoming::News(event)).is_err() {
@@ -80,6 +104,9 @@ async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: U
             Message::Done(done) => stream.request_picker_done(&done),
             Message::Native(turn, kind) => {
                 let result = stream.turn(turn);
+                if let Some(save) = save {
+                    save.end(&result);
+                }
                 if let Ok(Reply::Opened(opened, _)) = &result {
                     opening = Some(opened.revision);
                 } else if matches!(kind, Request::Open(..) | Request::Practice | Request::Library) {
@@ -95,6 +122,9 @@ async fn transport(mut stream: Stream, mut rx: UnboundedReceiver<Message>, tx: U
                 continue;
             }
         };
+        if let Some(save) = save {
+            save.end(&heard);
+        }
         if let Err(error) = heard
             && tx.send(Incoming::Failed(error.to_string())).is_err()
         {
@@ -219,8 +249,9 @@ impl Picker {
     }
 
     pub(super) fn send(&self, message: Message) {
+        let save = message.save();
         if let Some(sender) = self.sender.borrow().as_ref()
-            && sender.send(message).is_err()
+            && sender.send((message, save)).is_err()
         {
             self.failed();
         }

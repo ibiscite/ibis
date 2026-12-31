@@ -7,7 +7,11 @@
 //! Each file is wholly there or unchanged. A merge can stop after its list.
 //! Ibis says "saved" only if the whole change is there.
 //!
-//! To cover another way to save, add a test with its own `Save`.
+//! Each kind of document has such a test in the engine's `logbook/laws.rs`,
+//! which doesn't compile while one is missing. The ones here run the whole
+//! program. To cover another way to save, add a test with its own `Save`.
+//! `saves.txt` lists every place in the code that writes a file. The engine's
+//! `tests/saves.rs` compares it with the code, so a new one can't go unnoticed.
 use super::*;
 use std::fmt::Debug;
 
@@ -30,6 +34,12 @@ enum Answer {
     Refused(String),
     /// Ibis was gone before it answered.
     Gone,
+}
+
+/// Without it nothing here is tested, so a pass would mean nothing.
+fn needs_strace() {
+    let found = Command::new("strace").arg("--version").output();
+    assert!(found.is_ok(), "install strace: these tests stop a save with it");
 }
 
 /// What stops the save.
@@ -87,9 +97,7 @@ fn stopping(home: &Home, (stop, call): (&str, &str), step: usize) -> Command {
 
 impl<T: Debug + PartialEq + Send + Sync> Save<T> {
     fn holds(&self) {
-        if !ibis_engine::test_support::has_program("strace") {
-            return;
-        }
+        needs_strace();
         let home = Home::new();
         let given = (self.arrange)(&home);
         let before = (self.look)(&home);
@@ -244,9 +252,7 @@ fn a_merge_into_a_bib_file_and_its_text() {
 /// change.
 #[test]
 fn a_merge_by_a_daemon_that_stops() {
-    if !ibis_engine::test_support::has_program("strace") {
-        return;
-    }
+    needs_strace();
     let [before, after] = [false, true].map(|merged| {
         let home = Home::new();
         let given = (MERGE.arrange)(&home);
@@ -263,9 +269,7 @@ fn a_merge_by_a_daemon_that_stops() {
 /// A person who can't put a stopped merge right ends it.
 #[test]
 fn a_merge_that_can_never_be_put_back_is_ended_by_the_person() {
-    if !ibis_engine::test_support::has_program("strace") {
-        return;
-    }
+    needs_strace();
     // Stopped when the list is written and the text is not yet.
     let halfway = (1..20).find_map(|step| {
         let home = Home::new();
@@ -397,9 +401,7 @@ fn edit_before_retry(home: &Home, token: &str) {
 /// Once Undo has put the old list back, the same extraction is a new change.
 #[test]
 fn an_extraction_repeated_after_its_undo_stopped() {
-    if !ibis_engine::test_support::has_program("strace") {
-        return;
-    }
+    needs_strace();
     let original = "@book{fen,title={Invented Beacon}}\n";
     let mut recovered = 0;
     // The directory flush just after replacement precedes backup cleanup.
@@ -719,6 +721,12 @@ fn an_undo_of_a_new_reference() {
                     ReviewState::Kept
                 }
             );
+            // A stop can leave the words of the reference. The next change takes them away.
+            if kept == BIB {
+                std::fs::write(bib(home), PAIR).unwrap();
+                assert_eq!(run(sort(home, alone(home))), Answer::Saved);
+                assert!(!words_kept(&home.config().join(PICKER_PROFILE), "Invented Beacon"));
+            }
             kept
         },
     }
@@ -728,9 +736,7 @@ fn an_undo_of_a_new_reference() {
 /// The undo stops, the reference is added again, and the same undo comes once more.
 #[test]
 fn a_reference_added_again_after_an_undo_that_stopped() {
-    if !ibis_engine::test_support::has_program("strace") {
-        return;
-    }
+    needs_strace();
     let mut gone = 0;
     for call in ["rename", "fsync"] {
         for step in 1.. {
@@ -800,9 +806,7 @@ fn history(on: &str, mut command: Command) -> Answer {
 /// The next command finishes what was stopped, also one that only reads.
 #[test]
 fn turning_citation_history_off() {
-    if !ibis_engine::test_support::has_program("strace") {
-        return;
-    }
+    needs_strace();
     let save = Save {
         between: None,
         arrange: |home| {
@@ -871,14 +875,13 @@ fn an_undo_is_named_only_where_it_works() {
             assert_eq!(run_with(ibis(), command, id), Answer::Saved, "{said}");
             assert_eq!(text(&home), PAIR);
         };
-        // A sort leaves words to put back, and only an open Ibis holds them.
+        // Only an open Ibis holds the words that Undo needs.
         std::fs::write(bib(&home), PAIR).unwrap();
         let said = told(sort(&home, ibis()));
         assert_eq!(said.contains("undo"), open, "{daemon} {said}");
         if open {
             undone(&said, &["bib", "undo", bib(&home).to_str().unwrap()]);
         }
-        // What was only added is found in the file again.
         std::fs::write(bib(&home), PAIR).unwrap();
         let work = home.0.path().join("beacon.json");
         std::fs::write(
@@ -890,7 +893,11 @@ fn an_undo_is_named_only_where_it_works() {
         add.stdin(std::fs::File::open(work).unwrap())
             .args(["add", "--yes", "--bib"])
             .arg(bib(&home));
-        undone(&told(add), &["undo", "--yes"]);
+        let said = told(add);
+        assert_eq!(said.contains("undo"), open, "{daemon} {said}");
+        if open {
+            undone(&said, &["undo", "--yes"]);
+        }
         if let Some(app) = app {
             app.finish();
         }
@@ -931,9 +938,7 @@ fn a_backup_put_back() {
 /// The command asks the daemon, and the daemon stops before it answers.
 #[test]
 fn a_backup_put_back_by_a_daemon_that_stops() {
-    if !ibis_engine::test_support::has_program("strace") {
-        return;
-    }
+    needs_strace();
     let [before, after] = ["light", "dark"].map(|value| {
         let home = Home::new();
         set_appearance(&home, value);
@@ -947,9 +952,7 @@ fn a_backup_put_back_by_a_daemon_that_stops() {
 
 #[test]
 fn a_batch_stopped_between_pdfs_names_the_copies_on_restart() {
-    if !ibis_engine::test_support::has_program("strace") {
-        return;
-    }
+    needs_strace();
     for call in ["renameat2", "link", "linkat"] {
         for step in 1.. {
             let home = Home::new();
@@ -997,9 +1000,7 @@ fn a_batch_stopped_between_pdfs_names_the_copies_on_restart() {
 
 #[test]
 fn a_drive_without_exclusive_rename_keeps_the_paper() {
-    if !ibis_engine::test_support::has_program("strace") {
-        return;
-    }
+    needs_strace();
     let home = Home::new();
     let before = "@book{lake,title={Invented Lake},file={paper.pdf}}\n";
     let paper = home.0.path().join("paper.pdf");

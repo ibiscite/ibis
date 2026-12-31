@@ -14,6 +14,7 @@ pub(super) fn declare_share(_: Method, subcommand: Command) -> Command {
          The metadata omits library notes, annotations and links to files on this computer; web links\n\
          go along as they are. Without --to, preview the pack.\n\n\
          Examples:\n  \
+         ibis pack vale2024lanterns fen2023clouds\n  \
          ibis pack vale2024lanterns fen2023clouds --pdfs\n  \
          ibis pack vale2024lanterns fen2023clouds --pdfs --numbered --to \"Reading pack.zip\"\n  \
          ibis pack --keys-from keys.txt --style ieee --folder --to pack\n  \
@@ -116,7 +117,8 @@ pub(super) fn share<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     } else {
         share.value.document_keys.iter().map(String::as_str).collect()
     };
-    let (text, notes) = human::share_report(&share.value, &labels, destination.as_deref());
+    let (text, mut notes) = human::share_report(&share.value, &labels, destination.as_deref());
+    notes.extend(engine.repeated(labels.into_iter().map(str::to_owned).collect(), None));
     let mut result = result;
     if !matches.get_flag("json") {
         result.text = Some(text);

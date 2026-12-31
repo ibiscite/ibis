@@ -23,7 +23,7 @@ impl Logbook {
     ) -> Result<Vec<Claim>, WriteError> {
         self.known()?;
         let undoable = |record: &Record| !record.under_way() && record.undoable();
-        let mut record = self.record(id).ok_or(WriteProblem::NothingToUndo)?;
+        let record = self.record(id).ok_or(WriteProblem::NothingToUndo)?;
         if !undoable(&record) {
             return Err(if record.under_way() {
                 WriteProblem::Changed
@@ -32,7 +32,6 @@ impl Logbook {
             }
             .into());
         }
-        record.find_words();
         if !record.change.renamed.is_empty() {
             let [step] = record.change.steps.as_slice() else {
                 return Err(WriteProblem::Invalid.into());
@@ -71,10 +70,9 @@ impl Logbook {
             let text = self.take_back(files, client, id, cancel, record, |doc| {
                 matches!(doc, Document::Text { .. })
             })?;
-            let Some(mut list) = self.record(id).filter(undoable) else {
+            let Some(list) = self.record(id).filter(undoable) else {
                 return Ok(text);
             };
-            list.find_words();
             let bib = |doc: &Document| matches!(doc, Document::Bib { .. });
             let remaining = list
                 .change
@@ -183,8 +181,14 @@ impl Logbook {
                         Why::Used(name)
                     })
                 });
+                let renamed = matches!((now, &step.document), (Now::Before | Now::Gone, Document::Bib { .. }))
+                    && (step.document.file()).is_some_and(|path| super::bib::renamed(path, &step.edits[place]));
+                let now = if renamed { Now::Changed } else { now };
                 record.states[at][place] = match (now, needed) {
                     (Now::Before, _) => State::Gone,
+                    // An addition is over. What Ibis changed can still come back with an older copy.
+                    (Now::Gone, _) if step.edits[place].before.is_none() => State::Gone,
+                    (Now::Gone, _) => State::Left(Why::Gone),
                     (Now::Split(result), None) if was[at][place] == State::Interrupted(result) => State::TakingBack,
                     _ if matches!(was[at][place], State::Interrupted(_)) => was[at][place].clone(),
                     (Now::Split(_) | Now::Changed, _) => State::Left(Why::Changed),
@@ -333,6 +337,9 @@ impl Logbook {
             let Err(error) = file::carry(carrier.as_ref(), &order, &record.change.renamed, &check) else {
                 // Not written down, the next look finds it. The person is told now.
                 let _ = self.ended(&permit, State::Done);
+                if let Some(path) = step.document.file() {
+                    file::watch(path, Some(files));
+                }
                 let going = record.states[at].iter_mut().filter(|state| state.runs(true));
                 going.for_each(|state| *state = State::TakenBack);
                 continue;

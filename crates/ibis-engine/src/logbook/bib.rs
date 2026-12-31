@@ -3,7 +3,7 @@
 use super::{Carrier, Document, Edit, Move, Now, Order, Review, Seen, Staged, Step, Text, Why, file, needed};
 use crate::write::{self, Locked, Proposals, Target, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
-use ibis_sources::bibtex_edit::{BibFile, EditProblem, Name, Piece};
+use ibis_sources::bibtex_edit::{BibFile, EditProblem, Entry, Name, Piece};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
@@ -42,47 +42,7 @@ fn kept(text: &str) -> Text {
         bytes: None,
         print: Fingerprint::of_bytes(text.trim().as_bytes()),
         text: Some(text.into()),
-        around: None,
     }
-}
-
-/// Drop the words of an added entry, which the file has, but not the space around them.
-pub(super) fn leave_words(edit: &mut Edit) {
-    let Some(after) = edit.after.as_mut() else { return };
-    if let Some(text) = after.text.take() {
-        let lead = text.len() - text.trim_start().len();
-        let tail = text.trim_end().len().max(lead);
-        after.around = Some(match edit.spot.as_str() {
-            WHOLE => Default::default(),
-            _ => (text[..lead].into(), text[tail..].into()),
-        });
-    }
-}
-
-/// Read the words that [`leave_words`] dropped back from the file, where they are still the same.
-/// Says whether there were any.
-pub(crate) fn find_words(step: &mut Step) -> bool {
-    let mut some = false;
-    let left = |edit: &Edit| edit.after.as_ref().is_some_and(|after| after.around.is_some());
-    let Document::Bib { path } = &step.document else {
-        return some;
-    };
-    if !step.edits.iter().any(left) {
-        return some;
-    }
-    let Ok(text) = write::bib::read(path) else { return some };
-    let Ok(list) = List::read(&text) else { return some };
-    for edit in &mut step.edits {
-        let Some(after) = &mut edit.after else { continue };
-        let Some((lead, tail)) = &after.around else { continue };
-        if let Ok(Some((words, _))) = list.at(&edit.spot)
-            && print(words) == after.print
-        {
-            after.text = Some(format!("{lead}{words}{tail}"));
-            some = true;
-        }
-    }
-    some
 }
 
 /// What `text` gives a name to.
@@ -112,11 +72,11 @@ pub(crate) fn adding(path: &Path, file: &BibFile<'_>, entries: &[(String, String
 /// where an entry stands is never how Ibis finds it again.
 pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Step, WriteError> {
     let new = List::read(after)?;
+    let mut shared_before = false;
     let whole = |text: &str| Text {
         bytes: None,
         print: print(text),
         text: Some(text.into()),
-        around: None,
     };
     let mut step = Step {
         document: Document::Bib { path: path.into() },
@@ -139,13 +99,17 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
             .any(|piece| piece.name == Name::None && !unnamed.insert(piece.text));
         if !twins && let Some(edits) = edits(&old, &new).filter(|edits| !edits.is_empty()) {
             let moves: Vec<_> = edits.iter().map(|edit| Move { edit, back: false }).collect();
-            if moved(text, &moves)? == after {
+            // A key that several entries have leads to none of them, so the whole file is the edit.
+            if moved(text, &moves).is_ok_and(|made| made == after) {
                 step.edits = edits;
                 return Ok(step);
             }
         }
+        shared_before = new.shares_only_what(&old);
     }
-    new.unique()?;
+    if !shared_before {
+        new.unique()?;
+    }
     step.edits.push(Edit {
         spot: WHOLE.into(),
         before: before.map(whole),
@@ -154,6 +118,18 @@ pub(crate) fn step(path: &Path, before: Option<&str>, after: &str) -> Result<Ste
         needs: Vec::new(),
     });
     Ok(step)
+}
+
+/// Whether somebody gave an added entry another key, so that it is there still.
+pub(super) fn renamed(path: &Path, edit: &Edit) -> bool {
+    let ours = edit.after.as_ref().and_then(|after| after.text.as_deref());
+    let Some(ours) = ours.filter(|_| edit.before.is_none()) else {
+        return false;
+    };
+    let Ok(text) = write::bib::read(path) else {
+        return false;
+    };
+    BibFile::for_adding(ours).is_ok_and(|ours| List::read(&text).is_ok_and(|list| list.renamed(&ours)))
 }
 
 /// A surviving key must not take over another surviving key's work.
@@ -330,7 +306,7 @@ impl<'a> List<'a> {
         let aliases = self.aliases.as_ref().ok_or(WriteProblem::Changed)?;
         for entry in self.file.entries() {
             if keys.insert(entry.key.to_lowercase(), &entry.key).is_some() || self.file.key_shared(&entry.key) {
-                return Err(WriteProblem::Changed.into());
+                return Err(WriteProblem::Repeated.into());
             }
         }
         for (alias, owner) in aliases {
@@ -338,10 +314,55 @@ impl<'a> List<'a> {
                 .insert(alias.to_lowercase(), owner)
                 .is_some_and(|other| other != owner)
             {
-                return Err(WriteProblem::Changed.into());
+                return Err(WriteProblem::Repeated.into());
             }
         }
         Ok(())
+    }
+
+    /// Whether every name that several entries claim here was claimed by the same ones in `old`,
+    /// and entries under one key still stand in their order: the first is the one that is cited.
+    fn shares_only_what(&self, old: &Self) -> bool {
+        let (Some(now), Some(was)) = (self.claimed(), old.claimed()) else {
+            return false;
+        };
+        let texts = |list: &Self| {
+            let mut texts: HashMap<String, Vec<String>> = HashMap::new();
+            for entry in list.file.entries() {
+                texts
+                    .entry(entry.key.clone())
+                    .or_default()
+                    .push(entry.text().to_owned());
+            }
+            texts
+        };
+        let was_texts = texts(old);
+        now.iter().all(|(name, owners)| was.get(name) == Some(owners))
+            && texts(self).iter().all(|(key, now)| {
+                (!self.file.key_shared(key) || old.file.key_shared(key))
+                    && (now.len() < 2
+                        || was_texts.get(key).is_some_and(|was| {
+                            now.len() == was.len()
+                                && now.iter().zip(was).all(|(now, own)| now == own || !was.contains(now))
+                        }))
+            })
+    }
+
+    /// The names that more than one entry goes by, each with its owners.
+    fn claimed(&self) -> Option<HashMap<String, Vec<String>>> {
+        let mut names: HashMap<String, Vec<String>> = HashMap::new();
+        for entry in self.file.entries() {
+            names
+                .entry(entry.key.to_lowercase())
+                .or_default()
+                .push(entry.key.clone());
+        }
+        for (alias, owner) in self.aliases.as_ref()? {
+            names.entry(alias.to_lowercase()).or_default().push(owner.clone());
+        }
+        names.retain(|_, owners| owners.len() > 1);
+        names.values_mut().for_each(|owners| owners.sort());
+        Some(names)
     }
 
     fn alias_of_another(&self, key: &str, owner: Option<&str>) -> bool {
@@ -435,11 +456,20 @@ impl<'a> List<'a> {
         Some(place)
     }
 
+    /// Whether an entry of `ours` stands here under another key.
+    fn renamed(&self, ours: &BibFile<'_>) -> bool {
+        let body = |entry: &Entry<'_>| entry.rekeyed(entry.text(), "");
+        let bodies: HashSet<_> = ours.entries().iter().map(body).collect();
+        self.file.entries().iter().any(|entry| bodies.contains(&body(entry)))
+    }
+
     fn now(&self, edit: &Edit) -> Now {
         if self.locate(edit, true).is_some() {
             Now::After
         } else if self.locate(edit, false).is_some() {
             Now::Before
+        } else if edit.spot != WHOLE && edit.after.is_some() && matches!(self.at(&edit.spot), Ok(None)) {
+            Now::Gone
         } else {
             Now::Changed
         }
@@ -452,7 +482,7 @@ impl<'a> List<'a> {
         let mut changed: Vec<_> = edits
             .iter()
             .zip(&now)
-            .filter(|(_, state)| **state == Now::Changed)
+            .filter(|(_, state)| matches!(state, Now::Changed | Now::Gone))
             .map(|(edit, _)| edit)
             .collect();
         while let Some(parent) = changed.pop() {
@@ -615,15 +645,30 @@ impl Carrier for Bib<'_> {
         if let Some(edit) = creating(&step.edits) {
             let (now, mark) = if missing(self.0) {
                 (Now::Before, file::absent())
-            } else if step.created.is_none() || file::identity(self.0) != step.created {
-                return Ok(Seen {
-                    now: vec![Now::Changed],
-                    marked: false,
-                });
             } else {
-                let mark = print(&write::bib::read(self.0)?);
-                let same = edit.after.as_ref().is_some_and(|text| text.print == mark);
-                (if same { Now::After } else { Now::Changed }, mark)
+                let text = write::bib::read(self.0)?;
+                let mark = print(&text);
+                let own = step.created.is_some() && file::identity(self.0) == step.created;
+                if own && edit.after.as_ref().is_some_and(|after| after.print == mark) {
+                    return Ok(Seen {
+                        now: vec![Now::After],
+                        marked: mark == step.mark,
+                    });
+                }
+                // Someone else's file, or words. Whether any of Ibis's entries is there still is the question.
+                let list = List::read(&text)?;
+                let ours = edit.after.as_ref().and_then(|after| after.text.as_deref());
+                let ours = ours.and_then(|text| BibFile::for_adding(text).ok());
+                let gone = ours.is_some_and(|ours| {
+                    let pieces = ours.pieces();
+                    !pieces.is_empty()
+                        && pieces.iter().all(|piece| matches!(list.at(&spot(piece)), Ok(None)))
+                        && !list.renamed(&ours)
+                });
+                return Ok(Seen {
+                    now: vec![if gone { Now::Gone } else { Now::Changed }],
+                    marked: own && mark == step.mark,
+                });
             };
             return Ok(Seen {
                 now: vec![now],

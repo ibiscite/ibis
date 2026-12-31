@@ -1400,6 +1400,11 @@
           "const": "online-unknown-prefix"
         },
         {
+          "description": "An AI app named a file that isn't in the folder of one the person chose.",
+          "type": "string",
+          "const": "file-not-chosen"
+        },
+        {
           "description": "The reference was deleted while a window still showed it.",
           "type": "string",
           "const": "reference-gone"
@@ -3058,11 +3063,6 @@
           "description": "Another program has the file open and could still write to it. Replaced, that\nsave would reach nobody.",
           "type": "string",
           "const": "open-elsewhere"
-        },
-        {
-          "description": "The system didn't say in time whether another program has the file open.",
-          "type": "string",
-          "const": "open-unknown"
         },
         {
           "description": "Replacing one hard link would leave the other names behind.",

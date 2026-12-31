@@ -138,7 +138,6 @@ impl Focus {
             return;
         }
         let display = gtk::prelude::WidgetExt::display(window);
-        let mut title = None;
         let (target, pid, class) = match Compositor::current() {
             Compositor::X11 => connect_x11(&display)
                 .and_then(|connection| {
@@ -161,7 +160,6 @@ impl Focus {
             Compositor::Hyprland => crate::hyprland::active()
                 .filter(|front| front.pid != Some(std::process::id()))
                 .map_or((None, None, None), |front| {
-                    title = front.title;
                     (Some(Target::Hyprland(front.address)), front.pid, front.class)
                 }),
             Compositor::Kwin if let Some(windows) = self.kwin.get().filter(|windows| windows.available()) => {
@@ -203,17 +201,18 @@ impl Focus {
             })
         });
         if editor {
-            let title = title.or_else(|| match (&target, pid) {
+            let title = match (&target, pid) {
+                (Some(Target::Hyprland(address)), _) => crate::hyprland::title(address),
                 (Some(Target::X11(_)), Some(pid)) => connect_x11(&display).and_then(|found| title_x11(&found, Some(pid))),
                 (Some(Target::AtSpi(sender, path)), Some(pid)) => {
                     if app_of(pid).is_some_and(|app| app.id == MUTTER_X11_FRAMES) {
-                        title_x11(&RustConnection::connect(None).ok()?.0, None)
+                        RustConnection::connect(None).ok().and_then(|(found, _)| title_x11(&found, None))
                     } else {
                         accessible_title(sender, path, pid)
                     }
                 }
                 _ => None,
-            });
+            };
             self.text.set(title.as_deref().and_then(text_in_title));
         }
         if shortcut

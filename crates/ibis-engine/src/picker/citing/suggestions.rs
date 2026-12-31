@@ -144,8 +144,7 @@ impl Session {
             || screen.added != self.person.draft.order()
             || !matches!(hint, Some(Hint::Selection(now)) if Arc::ptr_eq(now, &rows))
             || !self.desktop()
-            || self.sent().is_some()
-            || self.unknown().is_some()
+            || !self.settled()
             || self.correction.is_some()
             || self.refused.is_some()
         {
@@ -157,26 +156,13 @@ impl Session {
             .iter()
             .any(|cite| rows.iter().any(|row| row.id == cite.row.id))
         {
-            self.notice = Some(crate::catalogue::say(
-                self.language,
-                "picker-reference-already-added",
-                &[],
-            ));
+            self.notice = Some(self.say("picker-reference-already-added"));
             return;
         }
         let draft = &mut self.person.draft;
         let items = rows
             .iter()
-            .map(|row| {
-                (
-                    draft.items.len(),
-                    Item {
-                        occurrence: draft.next_occurrence(),
-                        kept: KeptItem::new(row, &PickerDetails::default(), false),
-                        row: Some(row.clone()),
-                    },
-                )
-            })
+            .map(|row| (draft.items.len(), draft.new_item(row.clone(), &Default::default())))
             .collect();
         let mut edit = Edit::Insert(items);
         if rows.len() > 1 {

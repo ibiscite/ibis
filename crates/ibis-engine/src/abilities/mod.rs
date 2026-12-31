@@ -268,6 +268,10 @@ impl Online {
 }
 
 pub(crate) enum Answer {
+    #[allow(
+        dead_code,
+        reason = "deleting an ability's folder is enough to take it out, also the last one that answers with rows"
+    )]
     Rows(ShownRows),
     Report(Report),
     Open {

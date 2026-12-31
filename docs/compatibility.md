@@ -25,8 +25,8 @@ libadwaita 1.9 and Ubuntu 26.04's glibc or newer may work.
 | Platform | Current native build | Evidence |
 | --- | --- | --- |
 | macOS | Apple silicon Nightly | Release verifies the signed package, runs bundled CLI search and citation, and starts the app. |
-| Windows | [WinUI development build](../native/windows/README.md) | CI builds WinUI. See [qualification](../native/windows/qualification/README.md) for desktop results. |
-| Linux | [GTK development build](../native/linux/README.md) | CI builds GTK. The [release test](release-test.md) covers X11 and Wayland. |
+| Windows | [WinUI Nightly](../native/windows/README.md) | CI builds WinUI. See [qualification](../native/windows/qualification/README.md) for desktop results. |
+| Linux | [GTK Nightly](../native/linux/README.md) | CI builds GTK. The [release test](release-test.md) covers X11 and Wayland. |
 
 Windows and Linux users should install the newest [Nightly](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true):
 `Ibis-Windows-x64.exe` or `Ibis-Linux-x64.run`. Ibis 0.3.13 is the last release of the earlier app.
@@ -105,7 +105,7 @@ shortcut instructions are available with [0.3.13](https://github.com/ibiscite/ib
 
 On Mac, open Ibis from Applications to show the picker, or click its icon in
 the menu bar and choose **Open Ibis**. Change the opening shortcut in
-**Settings › General**; an explicitly saved shortcut is kept. If Ibis reports
+**Settings › Shortcuts**; an explicitly saved shortcut is kept. If Ibis reports
 a shortcut conflict, choose **Shortcuts…** from its menu bar icon.
 
 On macOS, letter shortcuts follow the active keyboard layout and its Command

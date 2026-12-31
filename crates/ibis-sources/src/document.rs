@@ -421,6 +421,7 @@ fn checked(manuscript: Manuscript, text: &str) -> Result<Manuscript, Refusal> {
         || references > MAX_CITATIONS
         || manuscript.problems.len() > MAX_CITATIONS
         || manuscript.unread_files.len() > MAX_CITATIONS
+        || manuscript.own_keys.len() > MAX_CITATIONS
     {
         return Err(Refusal::TooLarge);
     }

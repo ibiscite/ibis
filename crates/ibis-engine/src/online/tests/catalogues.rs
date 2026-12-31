@@ -182,7 +182,8 @@ fn a_document_check_asks_about_the_cases_it_cites() {
     let check = |services: &str| {
         std::fs::write(folder.path().join("settings.json"), services).unwrap();
         let document = engine.online_manuscript(&draft, &cancel).unwrap();
-        crate::online::check_document_links(&engine, &document, &cancel).unwrap()
+        let send = crate::online::Outgoing::of(&engine, &document, &cancel).unwrap();
+        crate::online::check_document_links(&engine, &document, &send, &cancel).unwrap()
     };
     assert!(
         check(r#"{"online_actions":true,"online_services":["websites"]}"#)

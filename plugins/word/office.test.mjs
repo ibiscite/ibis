@@ -168,6 +168,7 @@ class Result {
       style: "Normal",
       set leftIndent(value) { indent[0] = value; },
       set firstLineIndent(value) { indent[1] = value; },
+      getPreviousOrNullObject: () => this.owner.story.word.titles?.at(-1) ?? { load() {}, isNullObject: true },
     });
     return { getFirst: () => paragraph(this.indents[0]), getLast: () => paragraph(this.indents.at(-1)) };
   }
@@ -570,6 +571,8 @@ class Word {
       text,
       styleBuiltIn: "Normal",
       load() {},
+      isNullObject: false,
+      getRange: () => ({ ...protection(paragraph), insertText: (words) => { paragraph.text = words; } }),
       insertParagraph: (before, at) => {
         const made = this.title(before, at);
         this.titles.splice(this.titles.indexOf(made), 1);
@@ -1338,6 +1341,32 @@ test("citations, a locator edit and a bibliography in Zotero's fields", async ()
   assert.equal(word.texts()[0], "(Vale, 2024, p. 41)");
   assert.equal(JSON.parse(word.main[0].code.slice(" ADDIN ZOTERO_ITEM CSL_CITATION ".length)).citationID, id);
   assert.deepEqual(await run("refresh", {}, document(word.context), edit), { written: 0, kept: [] });
+});
+
+test("the heading Ibis wrote follows its list, and the person's own stays", async () => {
+  const headings = ({ titles }) => titles.map(({ text }) => text).filter(Boolean);
+  const listed = async () => {
+    const word = new Word();
+    await apa(word, "insert", { key: "vale2024" });
+    await apa(word, "bibliography", {});
+    return word;
+  };
+  const mla = (word) => run("refresh", { style: "modern-language-association" }, document(word.context), edit);
+  const word = await listed();
+  await mla(word);
+  assert.deepEqual(headings(word), ["Works Cited"]);
+  await run("undo", {}, document(word.context), edit);
+  assert.deepEqual(headings(word), ["References"]);
+  await run("undo", {}, document(word.context), edit);
+  assert.deepEqual(headings(word), []);
+  const own = await listed();
+  own.titles.at(-1).text = "Sources";
+  await mla(own);
+  assert.deepEqual(headings(own), ["Sources"]);
+  const linked = await listed();
+  linked.titles.at(-1).bookmark = "_Toc1";
+  await mla(linked);
+  assert.deepEqual(headings(linked), ["References"]);
 });
 
 test("a bibliography under a last section's heading gets its own, and one under its own heading does not", async () => {

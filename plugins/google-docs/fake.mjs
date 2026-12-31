@@ -239,6 +239,14 @@ function splice(data, start, end, insert, segment) {
   }
 }
 
+/** What google.script.run brings over: an object in a list loses what is null. */
+export function bridged(value, listed = false) {
+  if (Array.isArray(value)) return Array.from(value, v => bridged(v, true));
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined && !(listed && v === null))
+    .map(([k, v]) => [k, bridged(v, listed)]));
+}
+
 /** `kept` is what this browser still has from an earlier sidebar. */
 export async function mountSidebar(html, doc, events, fetch, kept = new Map(), choose) {
   const script = {
@@ -247,7 +255,7 @@ export async function mountSidebar(html, doc, events, fetch, kept = new Map(), c
         return new Proxy({}, { get: (_, name) => (...args) => {
           events.push(name);
           try {
-            const result = structuredClone(doc.context[name](...structuredClone(args)));
+            const result = bridged(doc.context[name](...args.map(v => bridged(v))));
             if (doc.loseReply && name === "applyEdits") reject(new Error("disconnected"));
             else resolve(result);
           }

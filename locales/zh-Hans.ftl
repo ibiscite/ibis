@@ -435,11 +435,11 @@ picker-word-refused =
         [selection] 未插入。Ibis 无法在此处添加引用。请点按正文，然后重试。
         [protected] 未插入。此文稿受保护或为只读。请在 Word 中允许编辑，然后重试。
         [zotero] 未插入。此文稿中的引用由 Zotero 管理。要切换到 Ibis，请制作文稿副本，在副本中从 Word 的“开始”选项卡打开 Ibis，并在那里选择“更新引用”。你的引用仍在选取器中。
-        [unreadable] 未插入。Ibis 无法读取此文稿中已有的引用。
+        [unreadable] 未插入。Ibis 无法读取此文稿中已有的引用。请从 Word 的“开始”选项卡打开 Ibis，检查其中列出的引用，然后重试。
         [reference] 未插入。Ibis 在你的文献库中找不到某条参考文献。
         [another-work] 未插入。{ word-pane-refusal-another-work }
-        [citation] 未插入。文稿的引用样式无法格式化此引用。
-        [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。
+        [citation] 未插入。文稿的引用样式无法格式化此引用。请检查参考文献的信息或选择其他样式，然后重试。
+        [locator] 未插入。文稿的引用样式无法显示你输入的页码或章节。请将其删除或选择其他样式，然后重试。
         [style] 未插入。 请在“设置”›“引用”中添加 .csl 文件，或选择其他样式。
         [too-large] 未插入。{ word-pane-refusal-too-large }
        *[failed] { picker-word-insert-failed }
@@ -1310,7 +1310,6 @@ word-pane-more = 更多
 word-pane-prefix = 前置文本
 word-pane-suffix = 后置文本
 word-pane-omit-author = 省略作者
-word-pane-author-omitted = 已省略作者
 word-pane-in-citation = 此引用中
 word-pane-remove = 移除 { $title }
 word-pane-citations = 引用
@@ -1323,8 +1322,6 @@ word-pane-missing = 缺少参考文献详细信息
 word-pane-held = 含有待接受或拒绝的修订
 word-pane-keep = 保留
 word-pane-restore = 恢复
-word-pane-citation-copied = 已复制引文。
-word-pane-pdf-open-failed = Ibis 无法打开此 PDF。
 word-pane-update-citation = 更新引文
 word-pane-swap = 替换
 word-pane-cancel = 取消
@@ -1370,7 +1367,6 @@ word-pane-action-selection = Ibis 无法在此处添加。请点按正文，然�
 word-pane-action-protected = 此文稿受保护或为只读。请在 Word 中允许编辑，然后重试。
 word-pane-action-halfway = Word 在更改过程中停止。请反复选择“撤销”，直到文档恢复原样，然后重试。
 word-pane-action-citation-changed = 选定的引用已更改。请重新读取引用。
-word-pane-action-style-placement = 请选择保留引用原有位置的样式，使其仍位于正文或注释中。
 word-pane-action-clues-changed = 文档已更改。请重新查找占位符。
 word-pane-action-field-missing = Word 未保留新域。
 word-pane-action-clues-not-formatted = Ibis 未能为所有选定的占位符设置格式。
@@ -1407,13 +1403,9 @@ word-pane-cited-times = { $count ->
 }
 obsidian-byline-pair = { $first }和{ $second }
 obsidian-byline-others = { $first }{ row-et-al }
-obsidian-picked-count = { $count ->
-   *[other] { $count } 条参考文献
-}
 obsidian-cited-count = 已引用 { $count } 条
 obsidian-missing-count = 缺少 { $count } 条
 obsidian-no-matches = 没有匹配的参考文献
-obsidian-type-to-search = 输入以搜索你的参考文献
 obsidian-update-ibis = Ibis：这需要更新版本的 ibis 命令。请更新 Ibis 后重试。
 obsidian-not-installed = Ibis：找不到 ibis 命令。请从 ibiscite.org 安装 Ibis，或在此插件的设置中指定命令路径。
 obsidian-failed = Ibis：{ $reason }
@@ -1425,8 +1417,6 @@ obsidian-not-in-libraries-to-edit = Ibis：{ $key } 不在你的文献库中，�
 obsidian-shared-key = Ibis：你的多条参考文献使用 { $key }，因此无法在此编辑此引用。
 obsidian-put-cursor = Ibis：请将光标放在 [@key, p. 4] 这样的引用中以进行编辑。
 obsidian-no-note-at = Ibis：{ $path } 处没有笔记。
-obsidian-search-placeholder = 按作者、标题、年份或键搜索；可添加页码，例如 p 12
-obsidian-edit-placeholder = 添加参考文献，或按 Enter 更新引用
 obsidian-key-insert = 插入
 obsidian-key-update = 更新
 obsidian-key-add = 再添加一条
@@ -1436,30 +1426,7 @@ obsidian-link-note = 链接其笔记
 obsidian-key-keep = 保留并继续搜索
 obsidian-key-back = 返回搜索
 obsidian-key-cancel = 取消
-obsidian-chip = { $title }。点按以更改页码或措辞。
-obsidian-remove = 移除
-obsidian-page-or-place = 页码或位置
-obsidian-before = 前置
-obsidian-before-example = 参见
-obsidian-after = 后置
-obsidian-after-example = 着重号为引者所加
-obsidian-place-kind = 位置类型
-obsidian-author = 作者
-obsidian-author-brackets = 括号内
-obsidian-author-sentence = 句中
-obsidian-author-none = 省略
-obsidian-add-another = 再添加一条
-obsidian-insert = 插入
-obsidian-update = 更新
-obsidian-insert-row = 插入 { $citation }
-obsidian-update-row = 更新为 { $citation }
-obsidian-no-key-to-cite = Ibis：此参考文献没有可用于引用的引用键。
-obsidian-missing-details = Ibis：此结果缺少引用详细信息。请重新搜索。
-obsidian-no-key = 无引用键
-obsidian-author-left-out = 已省略作者
-obsidian-chosen = 已选择
 obsidian-in-this-note = 在此笔记中
-obsidian-recent = 最近
 obsidian-note-changed = Ibis：引用期间笔记发生了变化，因此没有插入任何内容。请重试。
 obsidian-missing = 不在你的文献库中。
 obsidian-missing-keys = 不在你的文献库中：{ $keys }。
@@ -1638,7 +1605,6 @@ home-checked =
        *[other] {" · "}{ $findings } 条需要注意
     }
 home-local-check = 已离线检查。打开“在线操作”即可同时检查 DOI。
-home-local-first = 已离线检查。选择“{ home-check-document }”即可同时检查 DOI。
 home-incomplete-check = 文稿中有一部分无法检查。
 home-check-marker = 无法读取的引用标记
 home-check-field = 引用信息已损坏。请重新插入
@@ -2273,9 +2239,9 @@ app-library-zotero-web-try-again = 暂时无法读取 zotero.org；请重试
 picker-native-zotero-web = zotero.org
 settings-zotero-web-my-library = 我的文献库
 settings-zotero-web = zotero.org
-settings-zotero-web-line = 无需 Zotero 应用即可使用你的 zotero.org 文献库。Ibis 用你的密钥读取它们，并在这台电脑上保留副本以便离线使用。只读。
+settings-zotero-web-line = 无需 Zotero 应用即可使用你的 zotero.org 文献库。Ibis 用你的密钥读取它们，并在这台电脑上保留副本以便离线使用。只有在你确认后才会向其中添加文献。
 settings-zotero-web-key = API 密钥
-settings-zotero-web-key-line = Ibis 将密钥保存在这台电脑的密码存储中，绝不写入其设置文件。只读密钥即可。
+settings-zotero-web-key-line = Ibis 将密钥保存在这台电脑的密码存储中，绝不写入其设置文件。搜索和引用只需只读密钥。
 settings-zotero-web-key-saved = 已保存在这台电脑上
 settings-zotero-web-key-none = 未添加
 account-identity = { $name } · 密钥 ID { $id }
@@ -2355,7 +2321,7 @@ libreoffice-addon-selection = 请将光标放在正文或脚注中，然后重�
 libreoffice-addon-not-in-citation = 请将光标放在引用中，然后重试。
 libreoffice-addon-kept-edited = 你手动修改过某条引用或参考文献表，因此 Ibis 将其保留原样。要让 Ibis 重新写入，请选择“更新引用”。
 libreoffice-addon-restore-edited = 你手动修改过某条引用或参考文献表，因此 Ibis 将其保留原样。要用 Ibis 写入的内容替换你的修改吗？
-libreoffice-addon-kept-held = 某条引用或参考文献表的文字中有待接受或拒绝的修订、脚注或图片，因此 Ibis 将其保留原样。请先处理，再选择“更新引用”。
+libreoffice-addon-kept-held = 某条引用或参考文献表的文字中有待接受或拒绝的修订、链接、脚注或图片，因此 Ibis 将其保留原样。请先接受、拒绝或移除，再选择“更新引用”。
 libreoffice-addon-copied = 有些文字看起来像引用，但不可更新，因此 Ibis 将其保留原样。LibreOffice 会把复制的引用粘贴为纯文本。需要可更新的引用时，请在该处重新引用这条文献。
 libreoffice-addon-typed-protected = 此引用位于文档的受保护部分，因此保留为文本。
 libreoffice-addon-file-kept = Ibis 未能让此文件中的引用在 Writer 中可更新。请在存为其他格式之前选择“更新引用”。
@@ -2457,12 +2423,9 @@ word-pane-include-paginated-urls = 在参考文献中包含有页码文章的网
 word-pane-use-medline-abbreviations = 使用 MEDLINE 期刊缩写
 word-pane-reconnected = Ibis 已重新启动，窗格已重新载入。请重试。
 word-pane-action-automation-failed = { word-pane-word-error }
-word-pane-action-automation-code = Word 无法完成此操作（错误 { $code }）。
 word-pane-action-need-key = 请用 --key 指定文献。
 word-pane-action-need-field = 请用 --field 选择 read 列出的引用。
 word-pane-action-unknown-command = 未知命令：{ $command }
-word-pane-action-unknown-field = 没有此域：{ $id }
-word-pane-action-document-switched = 另一文档切换到了前台，Ibis 已停止更改。
 word-pane-other-citations = { $count ->
    *[other] 来自 { $app } 的 { $count } 条引用将保持原样。请在 { $app } 中更新。
 }
@@ -2629,12 +2592,12 @@ demo-slide-latex-line = Ibis 会记住每个应用的格式，这里使用 LaTeX
 demo-slide-markdown = 写作时直接引用
 demo-slide-markdown-line = 按下快捷键，输入作者和页码，引用即插入光标处。Pandoc 会排版引用和参考文献表。
 demo-slide-word = Word 中可编辑的引用
-demo-slide-word-line = Ibis 插入 Word 可更新的引用域和对应的参考文献条目。
+demo-slide-word-line = Ibis 插入 Word 可更新的引用域。需要时，由你添加参考文献列表。
 demo-slide-check = 发送前找出缺失的来源
 demo-slide-share = 共享所引文献
 demo-slide-share-line = 协作者可用自己的工具打开阅读清单和文献库文件。
 demo-slide-ai = AI 应用向文献库提问
-demo-slide-ai-line = AI 应用通过 Ibis 的 MCP 工具搜索、引用并核实，确保文献真实存在。
+demo-slide-ai-line = 连接 Ibis 后，AI 应用会搜索你的文献库，从中引用，并核对所引内容。
 demo-explain-how = Ibis 的工作原理
 demo-explain-how-line = Ibis 直接读取现有文献库，按编辑器需要的格式写入每条引用。
 demo-explain-library = 你的文献库
@@ -3042,7 +3005,7 @@ cli-check-near = 你指的是 { $keys } 吗？
 cli-check-candidate = 可能是：{ $work }
 cli-check-add = 将 { $source } 添加到所引键下：ibis bib add REFS.bib { $key }={ $source }
 cli-check-ambiguous = 多篇文献对应此键
-cli-check-duplicate = 文献库中此键出现两次，Ibis 均不使用
+cli-check-duplicate = 文献库中有多个条目使用此键{ $at }，可能会引用错误的条目
 cli-check-damaged = 无法读取文献库条目
 cli-check-cut-short = 文献库太大，无法完整读取，其中可能有此键
 cli-check-invalid = Ibis 无法查询此键
@@ -3083,7 +3046,7 @@ cli-bib-renamed-cited = { $key } 将改为 { $new }。请更新 { $documents } �
 cli-bib-file-renamed = 文件 { $from } 将改为 { $to }。
 cli-bib-free-pdf = { $key }：来自 { $url } 的免费 PDF（{ $version }）保存为 { $to }。
 claim-pdf-missing = { $key }：无法下载免费 PDF。请打开文献链接自行保存。
-cli-bib-kept = { $key } 保持原键：@comment 块中的分组列出了此键。
+cli-bib-kept = { $key } 保持原键：有多个条目使用此键，或 @comment 块中的分组列出了此键。
 cli-bib-missing = 引用了 { $key }，但文件中没有对应条目。
 cli-bib-skipped = 无法读取 { $name } 第 { $line } 行的条目，已略过。
 cli-bib-damaged-at = 无法读取第 { $line } 行的条目，Ibis 未更改文件。请修复后重新运行命令。ibis bib check 会列出所有问题。
@@ -3143,7 +3106,6 @@ preview-next-page = 下一页
 preview-find-count = 第 { $index } 项，共 { $count } 项
 preview-match-count = 第 { $index } 项，共 { $count } 项
 preview-find-incomplete = 搜索未完成
-preview-no-matches = 无匹配项
 preview-no-text = 此页是没有文本的图像
 preview-page-text = 页面文本
 preview-fit-width = 适合宽度
@@ -3167,7 +3129,6 @@ preview-link-file = 已有此 PDF
 preview-link-id = 标识符匹配
 preview-link-title = 标题匹配
 preview-cite = 引用
-preview-cite-page = 引用此页
 preview-cite-range = 引用第 { $label } 页
 preview-cite-through-page = 引用至此页
 preview-since-cited = 从上次引用处到此页
@@ -3186,7 +3147,6 @@ preview-original-needed = 在另一个 PDF 中选中原文，然后选择“{ pr
 preview-different-pdf = 请在另一个 PDF 中选择译文。
 preview-copy-with-citation = 拷贝引文
 preview-review-scan = 核对识别的文本
-preview-recognized = 识别的文本
 preview-error-print = 无法打印此 PDF
 preview-error-scan = 无法识别此页的文本
 preview-share = 共享
@@ -3201,7 +3161,6 @@ preview-retry = 重试
 preview-loading = 正在打开 PDF…
 preview-page-loading = 正在绘制页面…
 preview-page-failed = 无法绘制此页
-preview-page-thumbnail = 页面缩略图
 preview-print = 打印…
 preview-page-indicator = 第 { $label } 页 · PDF 第 { $page } 页，共 { $count } 页
 preview-page-unknown = PDF 第 { $page } 页，共 { $count } 页 · 无印刷页码

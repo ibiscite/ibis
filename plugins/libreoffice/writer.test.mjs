@@ -8,12 +8,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { prefPieces, joinPrefs } from "../word/client.mjs";
-import { libreOffice } from "./writer.mjs";
+import { missing, office } from "./needs.mjs";
 
-const office = libreOffice();
 const runner = fileURLToPath(new URL("writer.mjs", import.meta.url));
 const ibis = process.env.IBIS;
-assert.ok(ibis, "Run cargo test --locked -p ibis --test all -- plugins::libreoffice");
+assert.ok(ibis, "Run cargo test --locked -p ibis --test all --test writer -- plugins::libreoffice");
 const library = `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @book{fen2023, author = {Fen, Rowan}, title = {Clouds over Invented Hills}, year = {2023}, publisher = {Paper Sky Press}}
 `;
@@ -32,7 +31,7 @@ test("the headless runner prints Writer catalogue errors without starting LibreO
   assert.equal(result.stderr.trim(), /^libreoffice-addon-document = (.+)$/m.exec(english)[1]);
 });
 
-test("the add-on's own side of a stopped edit", { skip: !office && "LibreOffice with Python UNO is absent" }, () => {
+test("the add-on's own side of a stopped edit", { skip: missing.writer }, () => {
   const result = spawnSync(office.python, [fileURLToPath(new URL("writer_adapter_test.py", import.meta.url))],
     { encoding: "utf8", windowsHide: true, timeout: 120_000 });
   assert.equal(result.status, 0, result.stderr);
@@ -55,7 +54,9 @@ async function fixture(t) {
   const document = join(folder, "invented draft.odt");
   await writeFile(bib, library);
   // Empty lines between paragraphs are not counted by --at.
-  await writeFile(draft, "Lanterns on blue shelves.\n\nClouds over paper hills.\n\nOne more lantern.\n\n");
+  // Writer on Windows reads only CRLF as the end of a paragraph.
+  const paragraphs = ["Lanterns on blue shelves.", "Clouds over paper hills.", "One more lantern.", ""];
+  await writeFile(draft, paragraphs.join(process.platform === "win32" ? "\r\n\r\n" : "\n\n"));
   const save = (source, format) => execFileSync(office.soffice, [
     `-env:UserInstallation=${pathToFileURL(join(folder, "profile")).href}`,
     "--headless", "--convert-to", format, "--outdir", folder, source,
@@ -87,7 +88,7 @@ function insertThree(writer, style, page) {
 const clean = { written: 0, kept: [] };
 
 for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", true]]) {
-  test(`headless Writer round trip with ${style}`, { skip: !office && "LibreOffice with Python UNO is absent" }, async (t) => {
+  test(`headless Writer round trip with ${style}`, { skip: missing.writer }, async (t) => {
     const { args, bib, document, env, writer } = await fixture(t);
     insertThree(writer, style, "7");
     const ids = notes ? ["n1.1", "n2.1", "n3.1"] : ["b1", "b2", "b3"];
@@ -143,7 +144,7 @@ async function citedText(t) {
 }
 
 test("headless Writer round trip between in-text citations and notes",
-  { skip: !office && "LibreOffice with Python UNO is absent" }, async (t) => {
+  { skip: missing.writer }, async (t) => {
   const { document, flat, save, writer } = await citedText(t);
   const reopened = writer("read");
 
@@ -165,7 +166,7 @@ test("headless Writer round trip between in-text citations and notes",
 });
 
 test("headless Writer round trip keeps neighbouring citations apart",
-  { skip: !office && "LibreOffice with Python UNO is absent" }, async (t) => {
+  { skip: missing.writer }, async (t) => {
   const { byHand, document, flat, save, writer } = await citedText(t);
   const first = writer("read").fields[0];
 

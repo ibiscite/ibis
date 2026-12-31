@@ -20,6 +20,12 @@ use std::{
     path::PathBuf,
 };
 
+/// What stays, and how a person takes it out too. Shown in the help and at the end.
+const KEPT: &str = "Libraries, documents and Ibis's settings are kept. Keys and tokens you saved stay in this computer's password store, under com.ibiscite.ibis: \
+    delete them there, or run ibis accounts forget NAME and ibis zotero-web forget --key before you remove Ibis. \
+    For system-managed copies, finish removal with the system installer: \
+    Mac, drag Ibis to the Bin; Windows, Settings > Apps; Ubuntu, App Center or apt remove.";
+
 pub(super) fn commands() -> [Command; 2] {
     let dry_run = Arg::new("dry-run")
         .long("dry-run")
@@ -38,10 +44,7 @@ pub(super) fn commands() -> [Command; 2] {
     [
         Command::new("uninstall")
             .about("Take out what Ibis added to Word, LibreOffice Writer, Obsidian and AI apps, and clear its caches")
-            .after_help(
-                "Libraries, documents and Ibis's settings are kept. For system-managed copies, finish removal with the system installer: \
-                 Mac, drag Ibis to the Bin; Windows, Settings > Apps; Ubuntu, App Center or apt remove.",
-            )
+            .after_help(KEPT)
             .arg(dry_run.clone())
             .arg(yes.clone())
             .arg(confirmed.clone()),
@@ -316,10 +319,7 @@ fn report(name: &str, steps: &[Step], unchanged: bool, plan: &ibis_core::contrac
         text.push_str("\nNothing was changed.\n");
     }
     if name == "uninstall" {
-        text.push_str(
-            "\nLibraries, documents and Ibis's settings are kept. For system-managed copies, finish removal with the system installer: \
-             Mac, drag Ibis to the Bin; Windows, Settings > Apps; Ubuntu, App Center or apt remove.\n",
-        );
+        text.push_str(&format!("\n{KEPT}\n"));
     }
     let failed = steps.iter().any(|step| step.outcome == "failed");
     DispatchResult {

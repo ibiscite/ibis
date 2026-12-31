@@ -1,7 +1,9 @@
 //! The Google Docs connection lasts until the person disconnects it. Only a
 //! native answer to the current notice can issue one. The settings file holds
-//! a hash of its random key, so reading the file does not give access, and a
-//! Disconnect in Settings reaches the running listener at its next request.
+//! a hash of its random key, and a Disconnect in Settings reaches the running
+//! listener at its next request. The hash keeps the key itself from a reader,
+//! but not the access: a program of the person's that reads the file can make a
+//! pass from it, and search the library while Ibis runs and this stands.
 //!
 //! Any program can listen at our port while Ibis is closed. So the sidebar never
 //! sends the key: this app proves first that it knows its hash, and both derive

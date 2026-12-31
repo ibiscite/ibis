@@ -101,12 +101,15 @@ impl Window {
         }
         let effect = match input {
             Show { page, detail } => {
+                // What a key was refused for belongs to the visit it was pressed in.
+                self.key_refusal = None;
                 self.page = Some(page);
                 self.path = detail.into_iter().collect();
                 self.query.clear();
                 return Ok(None);
             }
             Back { screen } if screen == self.number => {
+                self.key_refusal = None;
                 self.path.pop();
                 self.query.clear();
                 return Ok(None);
@@ -195,6 +198,49 @@ impl Window {
         Ok(None)
     }
 
+    /// Rows the page leaves out for now, so a search never leads to them.
+    fn hides(
+        &self,
+        row: &d::Row,
+        read: &mut impl FnMut(SettingsDetailRequest) -> Result<detail::SettingsDetailResult, EngineError>,
+    ) -> Result<bool, EngineError> {
+        // Nothing to allow before an app is connected.
+        if row.id == SettingsRowId::AiPermission {
+            let grants = read(SettingsDetailRequest {
+                target: SettingsDetailTarget::AssistantGrants {},
+                query: None,
+            })?;
+            return Ok(grants
+                .groups
+                .iter()
+                .flat_map(|group| &group.rows)
+                .all(|row| row.id == "empty"));
+        }
+        Ok(row.capability == d::Capability::Updates
+            && self.updates.as_ref().is_some_and(|updates| {
+                let status = matches!(row.control, d::Control::Status { .. }) && updates.managed_by.is_some();
+                !updates.available && !status
+            }))
+    }
+
+    /// The rows a search finds on the pages as they stand, in the engine's language.
+    pub(crate) fn search(
+        &self,
+        query: &str,
+        mut read: impl FnMut(SettingsDetailRequest) -> Result<detail::SettingsDetailResult, EngineError>,
+    ) -> Result<d::SearchResult, EngineError> {
+        let declaration = d::compile(d::Platform::HERE, crate::catalogue::language()).map_err(|_| bad())?;
+        let rows = || declaration.pages.iter().flat_map(|p| &p.groups).flat_map(|g| &g.rows);
+        let mut hits = Vec::new();
+        for hit in declaration.search(query) {
+            let row = rows().find(|row| row.id == hit.row).ok_or_else(bad)?;
+            if !self.hides(row, &mut read)? {
+                hits.push(hit);
+            }
+        }
+        Ok(d::SearchResult { hits })
+    }
+
     pub(crate) fn act(
         &mut self,
         input: SettingsAct,
@@ -265,6 +311,15 @@ impl Window {
             screen.search = page.search_prompt.clone();
             let scope = ibis_core::contract::Fingerprint::of_bytes(&serde_json::to_vec(target).map_err(|_| bad())?);
             screen.body = view.details(scope.as_str(), page, target);
+            if let SettingsDetailTarget::OnlineServices { at: Some(at) } = target
+                && let Some(line) = screen
+                    .body
+                    .iter_mut()
+                    .flat_map(|section| &mut section.rows)
+                    .find(|line| line.id.rsplit('/').next() == Some(at))
+            {
+                line.origin = Some(SettingsRowId::OnlineServices);
+            }
         } else {
             let mac = matches!(d::Platform::HERE, d::Platform::MacOS);
             let rows = || pane.groups.iter().flat_map(|g| &g.rows);
@@ -284,20 +339,8 @@ impl Window {
             for (index, group) in pane.groups.iter().enumerate() {
                 let (mut rows, mut own) = (vec![], vec![]);
                 for (i, row) in group.rows.iter().enumerate() {
-                    // Nothing to allow before an app is connected.
-                    if row.id == SettingsRowId::AiPermission {
-                        let grants = read(SettingsDetailRequest {
-                            target: SettingsDetailTarget::AssistantGrants {},
-                            query: None,
-                        })?;
-                        if grants
-                            .groups
-                            .iter()
-                            .flat_map(|group| &group.rows)
-                            .all(|row| row.id == "empty")
-                        {
-                            continue;
-                        }
+                    if self.hides(row, read)? {
+                        continue;
                     }
                     if let d::Control::Detail {
                         target, button: None, ..
@@ -321,7 +364,8 @@ impl Window {
                         } else if let Some(item) = inline
                             .iter_mut()
                             .flat_map(|g| &mut g.rows)
-                            .find(|line| !line.label.is_empty())
+                            // The mark beside the version has words too, but it is a picture.
+                            .find(|line| !line.label.is_empty() && line.facts.is_empty())
                         {
                             item.origin = Some(row.id);
                         }
@@ -345,9 +389,7 @@ impl Window {
                     if row.capability == d::Capability::Updates
                         && let Some(updates) = &self.updates
                     {
-                        if let Some(line) = view.update(row, updates)? {
-                            rows.push(line);
-                        }
+                        rows.push(view.update(row, updates)?);
                         continue;
                     }
                     let mut line = view.row(row, saved)?;
@@ -571,7 +613,7 @@ impl View {
         groups
     }
 
-    fn update(&mut self, row: &d::Row, saved: &UpdatesResult) -> Result<Option<SettingsLine>, EngineError> {
+    fn update(&mut self, row: &d::Row, saved: &UpdatesResult) -> Result<SettingsLine, EngineError> {
         use UpdatesRequest::*;
         use d::StatusEffect;
         let command = |request| {
@@ -626,7 +668,6 @@ impl View {
                     ));
                 }
             }
-            _ if !saved.available => return Ok(None),
             d::Control::Toggle { .. } => {
                 line.parts
                     .push(self.toggle(id, saved.checks, Some(command(Some(SetChecks { on: !saved.checks })))))
@@ -654,7 +695,7 @@ impl View {
             }
             _ => return Err(bad()),
         }
-        Ok(Some(line))
+        Ok(line)
     }
 
     fn row(&mut self, row: &d::Row, saved: &SettingsResult) -> Result<SettingsLine, EngineError> {
@@ -1000,16 +1041,59 @@ mod tests {
                 detail: None,
             };
             let rows = || vec![detail::SettingsDetailRow::new(id, "Example")];
-            let screen = Window::default()
-                .act(show, &saved, |_| {
-                    Ok(detail::SettingsDetailResult::new("settings-ai-apps", rows()))
-                })
-                .unwrap();
+            let read = |_| Ok(detail::SettingsDetailResult::new("settings-ai-apps", rows()));
+            let mut window = Window::default();
+            let screen = window.act(show, &saved, read).unwrap();
             let mut lines = screen.body.iter().flat_map(|section| &section.rows);
-            lines.any(|line| line.origin == Some(SettingsRowId::AiPermission))
+            let shown = lines.any(|line| line.origin == Some(SettingsRowId::AiPermission));
+            let rows = d::platform_pages(d::Platform::HERE)
+                .into_iter()
+                .flat_map(|p| p.groups)
+                .flat_map(|g| g.rows);
+            let label = rows
+                .into_iter()
+                .find(|row| row.id == SettingsRowId::AiPermission)
+                .unwrap()
+                .label;
+            let found = window.search(&words(label), read).unwrap().hits;
+            assert_eq!(found.iter().any(|hit| hit.row == SettingsRowId::AiPermission), shown);
+            shown
         };
         assert!(!shown("empty"));
         assert!(shown("claude"));
+    }
+
+    #[test]
+    fn a_refused_key_is_forgotten_with_the_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let owner = Owner::open(dir.path().join("settings.json"));
+        let saved = native::read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        let mut window = Window::default();
+        let mut told = |input| {
+            window
+                .key_refusal
+                .get_or_insert((SettingsRowId::OnlineActions, "Taken".into()));
+            let screen = window
+                .act(input, &saved, |_| {
+                    Ok(detail::SettingsDetailResult::new("settings-general", vec![]))
+                })
+                .unwrap();
+            let mut lines = screen.body.iter().flat_map(|section| &section.rows);
+            lines.any(|line| line.description == "Taken")
+        };
+        let page = d::platform_pages(d::Platform::HERE)
+            .into_iter()
+            .find(|page| {
+                page.groups
+                    .iter()
+                    .flat_map(|g| &g.rows)
+                    .any(|row| row.id == SettingsRowId::OnlineActions)
+            })
+            .unwrap()
+            .id;
+        assert!(!told(SettingsAct::Show { page, detail: None }));
+        assert!(told(SettingsAct::Refresh {}));
+        assert!(!told(SettingsAct::Show { page, detail: None }));
     }
 
     #[test]

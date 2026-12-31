@@ -106,7 +106,7 @@ pub struct WebLibraries(Vec<WebLibrary>);
 pub use ibis_core::zotero::WebLibrary;
 
 #[derive(schemars::JsonSchema)]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "only its schema is read, for the limits of WebLibraries")]
 struct WebLibraryList(#[schemars(length(min = 1, max = 32))] Vec<WebLibrary>);
 
 impl WebLibraries {
@@ -753,6 +753,7 @@ impl Portable {
             picker_size: self.picker_size(),
             commands_in_search: self.commands_in_search(),
             always_add_page: self.always_add_page(),
+            return_opens_in_zotero: self.return_opens_in_zotero(),
             remember_search: self.remember_search(),
             citation_locale: self.citation_locale.clone(),
             plain_references: self.bibliography_format() == BibliographyFormat::PlainText,

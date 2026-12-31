@@ -53,6 +53,7 @@ impl Page {
                 let Ok(seen) = self.print(&edit.spot) else {
                     return Now::Changed;
                 };
+                let gone = seen.is_none();
                 if seen.as_ref() == edit.before.as_ref().map(|side| &side.print) {
                     Now::Before
                 } else if seen.as_ref() == edit.after.as_ref().map(|side| &side.print) {
@@ -79,7 +80,7 @@ impl Page {
                             return Now::Split(false);
                         }
                     }
-                    Now::Changed
+                    if gone { Now::Gone } else { Now::Changed }
                 }
             })
             .collect();

@@ -218,11 +218,11 @@ final class UpdateStatusTests: XCTestCase {
     func testUpdatesRowsShowOnlyInBuildsWithAnUpdater() {
         let rows = SettingsDeclaration.rows.values.filter { $0.capability.rawValue == "updates" }
         XCTAssertEqual(Set(rows.map(\.id)), [.updates, .automaticUpdates, .updateChannel])
-        let check = SettingsHit(page: .general, row: .updates, title: "Updates")
+        let check = SettingsHit(detail: nil, page: .general, row: .updates, title: "Updates")
         XCTAssertEqual(SettingsMatch(check, capabilities: SettingsCapabilities(updates: true))?.id, .updates)
         XCTAssertFalse(rows.contains(where: SettingsCapabilities().supports))
         XCTAssertTrue(rows.allSatisfy(SettingsCapabilities(updates: true).supports))
-        let hit = SettingsHit(page: .general, row: .automaticUpdates, title: "Automatic updates")
+        let hit = SettingsHit(detail: nil, page: .general, row: .automaticUpdates, title: "Automatic updates")
         XCTAssertNil(SettingsMatch(hit, capabilities: SettingsCapabilities()))
         XCTAssertEqual(SettingsMatch(hit, capabilities: SettingsCapabilities(updates: true))?.id, hit.row)
     }

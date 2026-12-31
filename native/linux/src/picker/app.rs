@@ -17,6 +17,8 @@ pub(crate) struct PickerApplication {
     ibis_window: RefCell<Option<ibis_window::IbisWindow>>,
     /// Quit was asked for and waits for a save.
     quitting: Cell<bool>,
+    /// The installer asked for the quit under way.
+    making_way: Cell<bool>,
     quote: OnceCell<ibis_window::QuoteBar>,
     demo: Rc<crate::demo::Demo>,
 }
@@ -243,6 +245,7 @@ impl PickerApplication {
                     .as_ref()
                     .is_some_and(|window| window.saving())
             };
+            let waiting = move |state: &Self| saving(state) || crate::saves::under_way();
             let quit = |state: &Self, app: &adw::Application| {
                 if !settings::updates::may_quit() {
                     return;
@@ -251,26 +254,37 @@ impl PickerApplication {
                 state.hold.take();
                 app.quit();
             };
-            if !saving(state) {
+            // What was typed in a form is nowhere else, so it is saved or cancelled first. An
+            // update downloads first, and a save can be refused meanwhile: it waits for any form.
+            let form = |state: &Self| {
+                state
+                    .ibis_window
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|window| window.show_form())
+            };
+            let replaced = state.making_way.take() || settings::updates::asked();
+            if !waiting(state) {
+                if crate::forms::hold() || replaced && form(state) {
+                    return settings::updates::stay();
+                }
                 return quit(state, app);
             }
-            // A reference that waits to be saved is nowhere else yet. If it
+            // What waits to be saved in any window is nowhere else yet. If it
             // can't be saved, its form stays open and so does Ibis.
             if state.quitting.replace(true) {
                 return;
             }
             let (state, app) = (state.clone(), app.clone());
             glib::spawn_future_local(async move {
-                while saving(&state) {
+                let (mut saved_form, failed) = (false, crate::saves::failed());
+                while waiting(&state) {
+                    saved_form |= saving(&state);
                     glib::timeout_future(Duration::from_millis(100)).await;
                 }
                 state.quitting.set(false);
-                let kept = state
-                    .ibis_window
-                    .borrow()
-                    .as_ref()
-                    .is_some_and(|window| window.form_open());
-                if kept {
+                let kept = crate::forms::hold() || (saved_form || replaced) && form(&state);
+                if kept || failed != crate::saves::failed() {
                     settings::updates::stay();
                 } else {
                     quit(&state, &app);
@@ -278,6 +292,11 @@ impl PickerApplication {
             });
         });
         app.set_accels_for_action("app.quit", &["<Primary>q"]);
+        // The installer's: like Quit, but never over an open form.
+        self.action(app, "make-way", None, |state, app, _| {
+            state.making_way.set(true);
+            app.activate_action("quit", None);
+        });
 
         self.action(app, "settings", None, move |state, app, _| {
             if let Some(window) = state.picker_window(app) {

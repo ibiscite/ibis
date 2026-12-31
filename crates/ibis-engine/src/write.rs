@@ -1,6 +1,6 @@
 //! AI clients may queue additions and individual edits. Only a local review
 //! decision can commit either. Edits never get an addition's removal receipt.
-mod add;
+pub(crate) mod add;
 mod ai;
 pub(crate) mod bib;
 pub mod bibtools;
@@ -14,6 +14,7 @@ pub(crate) mod manuscript;
 pub(crate) mod project;
 mod saved;
 pub(crate) mod undo;
+pub use crate::logbook::file::answer_idle;
 use crate::logbook::requests;
 #[cfg(test)]
 mod tests;
@@ -157,6 +158,16 @@ impl Destination {
             Self::Bibtex { file, .. } => &file.library,
             Self::Zotero { library, .. } => library,
         }
+    }
+
+    pub(crate) fn is_web(&self) -> bool {
+        matches!(
+            self,
+            Self::Zotero {
+                route: Route::Web { .. },
+                ..
+            }
+        )
     }
 
     fn same_library(&self, other: &Self) -> bool {
@@ -381,6 +392,8 @@ pub struct WriteError {
     /// The line of the library file that is in the way.
     line: Option<NonZeroU32>,
     named: Option<Box<Named>>,
+    /// Zotero is open but didn't answer.
+    silent: bool,
 }
 
 /// The files a refusal names, as a person can read them.
@@ -416,11 +429,25 @@ impl From<WriteProblem> for WriteError {
             credential: None,
             line: None,
             named: None,
+            silent: false,
         }
     }
 }
 
 impl WriteError {
+    /// Zotero on this computer took the request or not, and never said.
+    fn silent() -> Self {
+        let error = EngineError {
+            reason: Some(ErrorReason::ZoteroSilent),
+            ..WriteProblem::ZoteroWrite.into()
+        };
+        Self {
+            problem: Box::new(error.into()),
+            silent: true,
+            ..WriteProblem::ZoteroWrite.into()
+        }
+    }
+
     pub(crate) fn about(field: &str) -> Self {
         Self {
             kind: WriteProblem::Invalid,
@@ -428,6 +455,7 @@ impl WriteError {
             credential: None,
             line: None,
             named: None,
+            silent: false,
         }
     }
 
@@ -440,6 +468,7 @@ impl WriteError {
             credential: None,
             line,
             named: None,
+            silent: false,
         }
     }
 
@@ -508,6 +537,7 @@ impl From<WriteError> for EngineError {
             WriteProblem::AddingDisabled => ErrorReason::AiAddingDisabled,
             WriteProblem::ZoteroAuthorization => ErrorReason::ZoteroAddAuthorization,
             WriteProblem::ZoteroKey => ErrorReason::ZoteroWebKeyRefused,
+            WriteProblem::ZoteroWrite if error.silent => ErrorReason::ZoteroSilent,
             WriteProblem::ZoteroWrite => ErrorReason::OnlineZotero,
             WriteProblem::LookupOff => ErrorReason::OnlineActionsOff,
             WriteProblem::LookupNotFound => ErrorReason::OnlineNotFound,
@@ -744,8 +774,14 @@ pub(crate) fn not_created(error: std::io::Error) -> EngineError {
 pub(crate) enum Review {
     /// No inline preview. Agent requests use the journal's review instead.
     None,
-    /// Shown first, and made only when this names the preview shown.
-    Confirm(Option<Fingerprint>),
+    /// Made only when `shown` names the preview that was shown. With `create`,
+    /// a library file that isn't there yet is made for it.
+    Confirm {
+        shown: Option<Fingerprint>,
+        create: bool,
+        /// What else the question says. A yes to other words is none.
+        also: Option<String>,
+    },
     Import(String),
 }
 
@@ -1203,6 +1239,10 @@ impl Identity {
         let isbns = |one: &Self| one.ids.iter().filter(|id| id.kind == "isbn").count();
         let shared = self.ids.iter().any(|id| id.kind == "isbn" && other.ids.contains(id));
         self.matches(other) && !self.contradicts(other) && (shared || isbns(self) == 0 || isbns(other) == 0)
+    }
+
+    fn same_doi(&self, other: &Self) -> bool {
+        self.ids.iter().any(|id| id.kind == "doi" && other.ids.contains(id))
     }
 
     fn has_doi(&self) -> bool {

@@ -321,6 +321,7 @@ fn read(
         TextKind::Markdown | TextKind::Quarto => {
             if let Some((masked, everything)) = mask_markdown(text, &mut work) {
                 out.cites_everything = everything;
+                out.own_keys = own_references(text).unwrap_or_default();
                 markdown(kind, &masked, &mut work, &mut places, &mut out, &mut keys);
                 left_marks(&masked, &[], &mut work, &mut out);
             }
@@ -562,6 +563,27 @@ fn mask_front(text: &str, end: usize, bytes: &mut [u8]) -> bool {
         }
     }
     everything
+}
+
+/// The ids under `references:` in the front matter, where Pandoc takes whole references.
+fn own_references(text: &str) -> Option<Vec<String>> {
+    let front = text.strip_prefix("---")?.split_once('\n')?.1;
+    let end = front
+        .lines()
+        .position(|line| matches!(line.trim_end(), "---" | "..."))?;
+    let mut within = false;
+    let mut ids = Vec::new();
+    for line in front.lines().take(end) {
+        if !line.starts_with([' ', '\t', '-', '#']) && !line.trim().is_empty() {
+            within = line.trim_end() == "references:";
+        } else if within
+            && let line = line.trim_start().trim_start_matches("- ").trim()
+            && let Some(id) = line.strip_prefix("id:")
+        {
+            ids.push(id.trim().trim_matches(['"', '\'']).to_owned());
+        }
+    }
+    Some(ids)
 }
 
 // Columns inside quotes, with one content column per open list item.
@@ -1105,6 +1127,12 @@ impl Tex {
                 let len = bytes.len();
                 blank(&mut bytes, i..len);
                 break;
+            } else if command_name(rest) == "iffalse"
+                && let Some(end) = never_true(&rest["iffalse".len()..], work)
+            {
+                let end = i + 1 + "iffalse".len() + end;
+                blank(&mut bytes, i..end);
+                at = end;
             } else if let Some(end) = tex_address(rest, work) {
                 blank(&mut bytes, i..i + 1 + end);
                 at = i + 1 + end;
@@ -1121,6 +1149,46 @@ impl Tex {
             text: into_text(bytes),
             commands,
         })
+    }
+}
+
+/// Where the text after `\iffalse` that TeX skips ends: its `\else`, or past its `\fi`.
+/// None when a condition this doesn't know leaves that unclear.
+fn never_true(rest: &str, work: &mut Work<'_>) -> Option<usize> {
+    const OPENS: [&str; 16] = [
+        "if",
+        "ifx",
+        "ifnum",
+        "ifdim",
+        "ifodd",
+        "ifcase",
+        "iftrue",
+        "iffalse",
+        "ifcat",
+        "ifmmode",
+        "ifhmode",
+        "ifvmode",
+        "ifdefined",
+        "ifcsname",
+        "ifpdf",
+        "ifdraft",
+    ];
+    let (mut at, mut depth) = (0, 0);
+    loop {
+        at += work.find(&rest[at..], |c| c == '%' || c == '\\')?;
+        if rest.as_bytes()[at] == b'%' {
+            at += rest[at..].find('\n')?;
+            continue;
+        }
+        let name = command_name(&rest[at + 1..]);
+        match name {
+            "else" if depth == 0 => return Some(at),
+            "fi" if depth == 0 => return Some(at + 3),
+            "fi" => depth -= 1,
+            _ if OPENS.contains(&name) => depth += 1,
+            _ => {}
+        }
+        at += 1 + rest[at + 1..].chars().next().map_or(0, char::len_utf8).max(name.len());
     }
 }
 
@@ -1283,6 +1351,15 @@ fn walk_tex(
             }
             push_unread(out, path.as_deref().map(str::trim), true);
             at = text.len() - rest.len();
+            continue;
+        }
+        if name == "bibitem" {
+            let mut rest = &text[start + 1 + name.len()..];
+            if argument(&mut rest, '[', ']', work).is_ok()
+                && let Ok(Some(key)) = argument(&mut rest, '{', '}', work)
+            {
+                out.own_keys.push(key.trim().to_owned());
+            }
             continue;
         }
         let read = tex_citation(&text[start..], name, work);

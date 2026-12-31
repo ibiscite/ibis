@@ -37,8 +37,7 @@ impl Session {
     ) -> Result<(PickerRow, PickerDetails), EngineError> {
         if self.correction.is_some()
             || self.refused.is_some()
-            || self.sent().is_some()
-            || self.unknown().is_some()
+            || !self.settled()
             || self.known.searching(&self.person, self.language)
         {
             return Err(ErrorCode::BadInput.into());
@@ -138,13 +137,7 @@ impl Session {
                 out,
             );
         } else {
-            let occurrence = self.person.draft.next_occurrence();
-            let item = Item {
-                occurrence,
-                kept: KeptItem::new(&row, &details, false),
-                row: Some(row),
-            };
-            self.edit(Edit::Insert(vec![(self.person.draft.items.len(), item)]), out);
+            self.insert(row, &details, out);
         }
     }
 }
@@ -180,12 +173,11 @@ impl Session {
     ) -> Option<Arc<Excerpt>> {
         let screen = self.screens.iter().find(|s| s.number == number)?;
         if !self.known.front.pane
-            || self.sent().is_some()
-            || self.unknown().is_some()
+            || !self.settled()
             || screen.typing != self.person.field.number()
             || self.menu.is_some()
             || self.panel.is_some()
-            || !screen.offer.as_ref().is_some_and(|o| self.stands(&Press::Add, o))
+            || !self.add_stands(screen)
         {
             return None;
         }

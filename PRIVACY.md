@@ -160,7 +160,8 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   Wayland). It keeps only the kind of file the title names, LaTeX, Typst or
   Markdown, so the citation has a form that file can use. Ibis discards the
   title immediately and neither sends, saves nor logs it. It reads no other
-  app's title for this.
+  app's title for this. Hyprland sends the title along whenever Ibis asks which
+  window is in front; Ibis passes over it unless that window is such an editor.
 - **Windows paste:** checks foreground window/process, integrity and password
   field status through UI Automation. Uncertain or disallowed targets copy
   instead. Delivery safeguards are in [architecture](docs/architecture.md#desktop-app).
@@ -250,10 +251,11 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   The text itself, which can include citations and parts of your document, is
   kept only for the last 20 changes that Undo can take back. Ibis remembers up
   to 300 changes.
+  A request from an AI app keeps its text while it waits for your answer.
   While Citation history is off, a change to references in a `.bib` never writes
   their text to this folder, and other finished changes keep none. A change in
   Word, Writer or Google Docs has its text there only until it has ended, so
-  that a stopped one can be put right. What Undo of an edited or removed
+  that a stopped one can be put right. What Undo of an added, edited or removed
   reference, or of a change in one of these apps, needs stays in memory alone:
   in Ibis's background process, and in the Ibis helper that made the change
   while that runs. Other people's accounts on this computer can't ask that
@@ -262,17 +264,22 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   process ends: at most about a minute after the last Ibis window, menu and
   connected app has closed, when Ibis updates or the computer restarts, or
   after a crash. For a command that ran without the background process it is
-  gone when the command ends. Ibis then no longer offers that Undo. It can
-  still take out what was added to a `.bib`, because its key and fingerprint
-  find it in the file.
+  gone when the command ends. Ibis then no longer offers that Undo.
+  A record that Ibis can no longer read stays in the folder as it is, until you
+  delete it. The folder never leaves this computer and is not part of a settings
+  backup.
 - **Copies of your `.bib`:** while Citation history is on, Ibis copies a `.bib`
   before it changes it, and keeps the last 20 copies of each file in the
   `library-backups` folder beside `settings.json`. You can delete that folder at
   any time. Turning Citation history off removes these copies, and Ibis makes no
-  more while it is off.
-  A record that Ibis can no longer read stays in the folder as it is, until you
-  delete it. The folder never leaves this computer and is not part of a settings
-  backup.
+  more while it is off. They never leave this computer.
+- **A file just replaced on a Mac:** the text from before a change can wait beside
+  the new file, under a name that starts with `.ibis-`, also while Citation
+  history is off. Another program could still save into it at that moment, and
+  that save must not be lost. Ibis deletes it as soon as macOS says that no
+  program has it open: usually at once, later while a drive is slow to answer, also
+  when Ibis has ended by then. Where a program still has it open, Ibis goes on at
+  its next start.
 - **References you linked to a PDF:** the same folder's `reader-links` file holds
   the reference you chose for a PDF, with fingerprints of the file and its place.
   It never holds the path.
@@ -335,7 +342,9 @@ each with one line on what it receives. Software lookups (`pypi:`, `cran:`,
 package or record yourself. Adding a reference that has a DOI
 also sends that DOI to Crossref to check for a retraction. Wayback, link
 checks, Unpaywall and ORCID stay off until you switch each on. Turning Online
-actions off stops every request below, and Ibis keeps that choice.
+actions off stops these requests, and Ibis keeps that choice. Reading a
+zotero.org library you chose and checking for app updates aren't lookups:
+each has its own switch, described below.
 
 Ibis starts with these settings. Welcome shows Open at Login, and Settings has
 them all:
@@ -374,29 +383,27 @@ stays until a newer one replaces it; the file holds at most 20,000
 DOIs and 20,000 links and is never in an exported backup. Delete it at any
 time.
 
-The Word pane sends searches and citation data only to Ibis on this computer
-over HTTPS on localhost. Ibis makes the certificate on this device. Ibis does
-not store document text or send it elsewhere. Word loads the Office.js runtime
-from Microsoft separately from these local requests.
-
 | Flow | Destination and consent |
 | --- | --- |
 | Running Zotero | `127.0.0.1:23119`, after choosing Zotero. Reads metadata and Better BibTeX keys; requests stay on this computer. |
+| zotero.org library | Only while a zotero.org library is chosen in Settings › Libraries or named on the command line. Ibis then asks `api.zotero.org` on its own, without a press: when it opens the library, as for the picker, and at most every five minutes, or at once when you reload. Each request carries your API key and names the library, never a search or a document. Ibis keeps a copy of the library in the `zotero-web` folder of its cache, so it also works offline, and the key in the system password store. Online actions doesn't stop this. Choose another library to stop it; **Remove key** there deletes the key, and `ibis zotero-web forget` deletes a kept copy. After you confirm an addition, edit or Undo there, and with Online actions on, Ibis sends the reviewed fields to `api.zotero.org` and a PDF to the storage address zotero.org names. Turning Online actions off also stops a PDF on its way. |
 | Editor endpoint | Off by default. While enabled and Ibis is running, the daemon listens on `127.0.0.1:23124` with a private address token and refuses browser requests. The requesting editor receives the citation you select. Protocol. |
-| Google Docs | Off until you turn it on in Settings › Editors. While it is on and Ibis is running, Ibis listens on `127.0.0.1:37478`. It answers only the sidebar of the document you allowed in Ibis's own notice, until you disconnect it. The sidebar runs in your browser and sends Ibis the document's citations, which stay on this computer. Your library is shown only in Ibis's own frame, which Google's page can't read. Updating citations from your library asks you in Ibis first. The citations you choose go into the document with their reference data, so Google and everyone with access to the document receive them. |
+| Word pane | Off until you turn it on in Settings › Editors. The pane sends searches and citation data only to Ibis on this computer, over HTTPS on `localhost` with a certificate Ibis makes there. Ibis does not store document text or send it elsewhere. Word itself loads the Office.js runtime from Microsoft. |
+| Google Docs | Off until you turn it on in Settings › Editors. While it is on and Ibis is running, Ibis listens on `127.0.0.1:37478`. It answers only the sidebar of the document you allowed in Ibis's own notice, until you disconnect it. A program on this computer that can read Ibis's settings file could pass itself off as that sidebar and search your library in that time. The sidebar runs in your browser and sends Ibis the document's citations, which stay on this computer. The browser also remembers what the last eight documents cited. **Disconnect** in the sidebar clears that at once; after you disconnect in Ibis, it goes the next time the sidebar opens while Ibis runs. Your library is shown only in Ibis's own frame, which Google's page can't read. Updating citations from your library asks you in Ibis first. The citations you choose go into the document with their reference data, so Google and everyone with access to the document receive them. |
 | Share as Link | When you choose a cloud folder for a pack, Ibis saves the pack there, PDFs included if you added them. The cloud service on your computer uploads it. Ibis itself sends nothing. |
-| Native Mac app updates | Sparkle checks its signed GitHub feed and downloads verified updates automatically in the background. There is no update switch. A downloaded update installs while Ibis is idle, when you choose Restart to Update or when you quit, never while a citation is in progress. Ibis keeps three records in its preferences on this computer: the last unexpected updater error from a feed check, download or install (its error domain, code and time); the last update's paste-permission check (the builds it came from and went to, whether permission was on before and after, and the time); and, from an update until Ibis next starts, a marker whose preference name includes the app's location, holding the previous build, whether paste permission was on and the time. GitHub receives the IP address and standard request headers with app and Sparkle versions. Ibis disables Sparkle’s optional system profile. |
-| Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › General › Updates. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
+| Native Mac app updates | Sparkle checks its signed GitHub feed and downloads verified updates automatically in the background while **Keep Ibis up to date** in Settings › General is on, as it is at first. Turned off, Ibis checks only when you choose Check for Updates… yourself. A downloaded update installs while Ibis is idle if that switch is on, when you choose Restart to Update or when you quit, never while a citation is in progress. Ibis keeps three records in its preferences on this computer: the last unexpected updater error from a feed check, download or install (its error domain, code and time); the last update's paste-permission check (the builds it came from and went to, whether permission was on before and after, and the time); and, from an update until Ibis next starts, a marker whose preference name includes the app's location, holding the previous build, whether paste permission was on and the time. GitHub receives the IP address and standard request headers with app and Sparkle versions. Ibis disables Sparkle’s optional system profile. |
+| Other app updates | Until 1.0, automatic checks are on by default, shown as a switch in Settings › General › Updates. None runs by itself before you finish the welcome screen or use that switch. While the switch is on, Ibis also downloads a newer version and installs it while you aren't using Ibis. Turned off, it checks only when you choose Check for Updates… or Check Now, and downloads only when you choose Install and Relaunch. GitHub receives the IP address and app version. A download must match the size and hash its release lists. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
 | Find works by grant | With Crossref enabled, an explicit `grant:` search sends the award number and, if supplied, the funder DOI to Crossref. Ibis checks the returned awards on this computer. |
 | Compare a report with a grant | Only when you press **Send Number and Compare** in a document’s report or run `ibis grant-report`, with Crossref on. Crossref receives the award number and, if you add it, the funder DOI. The document is read and compared on this computer, and the result isn’t kept. |
 | Open Reference | When you choose Open Reference for an identifier, your browser opens the corresponding website. For a reported case, the browser searches CourtListener by volume, reporter and page only. This works independently of the online lookup switch and API token. |
-| Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID or PMCID to NCBI’s citation exporter or E-utilities. NCT number to ClinicalTrials.gov, ISRCTN as its registry DOI to Crossref, and Federal Register document number to federalregister.gov. Scanning a manuscript for trial numbers stays offline. arXiv ID to arXiv or DataCite. ISBN to Open Library or Crossref. Ibis extracts identifiers from publisher URLs and dropped PDFs on this computer. |
-| Look up software | `pypi:`, `cran:`, `npm:`, `github:` and Zenodo lookups send only the package, repository or record name to pypi.org, crandb.r-pkg.org (CRAN), registry.npmjs.org, api.github.com and raw.githubusercontent.com, or zenodo.org. A local `CITATION.cff` file is read on this computer. |
+| Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID or PMCID to NCBI’s citation exporter or E-utilities. NCT number to ClinicalTrials.gov, ISRCTN as its registry DOI to Crossref, and Federal Register document number to federalregister.gov. Scanning a manuscript for trial numbers stays offline. arXiv ID to arXiv or DataCite. ISBN to Open Library or Crossref. Wikidata item number to Wikidata, and then the numbers of the people and journals that item names. OpenAlex ID to OpenAlex, which also gets a DOI that `doi.org` sends to a registry Ibis doesn’t support. Ibis extracts identifiers from publisher URLs and dropped PDFs on this computer. |
+| Look up software | `pypi:`, `cran:`, `npm:`, `github:` and Zenodo lookups send only the package, repository, its owner or record name to pypi.org, crandb.r-pkg.org (CRAN), registry.npmjs.org, api.github.com and raw.githubusercontent.com, or zenodo.org. A local `CITATION.cff` file is read on this computer. |
 | Shared bibliography | The `https` address you choose in Settings › Libraries or with `ibis shared-bib`, and any public `https` address it redirects to. With Online Actions on, Ibis requests it when you choose it and when you reload the library, never while you search or cite. The site receives your IP address and the address itself, never a search, key or email address. Ibis keeps a copy in the `shared-bib` folder of its cache and never writes to the site. The address is saved in Ibis’s settings, so exported and synced settings include it. |
 | Look up a web page or media URL | Ibis fetches the pasted URL. YouTube, Vimeo, Spotify and Apple Podcasts media also send that URL to the provider’s oEmbed endpoint. Ibis skips redirects and resources linked by the page. |
 | Read a pasted legal citation | Ibis parses the printed citation on this computer. |
 | Look up a title or search phrase | OpenAlex receives the words Ibis shows before the lookup, at most six and a year, and returns metadata and any freely available PDF link. Ibis puts the works in order on your computer. |
+| Show what a work cites, or what cites it | Only when you ask for it. OpenAlex receives the work’s DOI or OpenAlex ID, and then its own ID for that work. |
 | Search a named catalogue | Each catalogue is off by default. The words after `dnb:` go to `services.dnb.de`, `bnf:` to `catalogue.bnf.fr` (or your chosen address on `bnf.fr` or a subdomain), lowercase `lab:` to the public HTTPS catalogue you set on this computer, `swisscovery:` to `swisscovery.slsp.ch` or lowercase `canada:` to `open.canada.ca`. Only the named service receives the search. Ibis removes local filters and sends the remaining search terms, up to 512 bytes. The OpenAlex six-word limit does not apply. Selecting a saved result does not repeat the search. Changing a catalogue address switches that service off. Configured addresses stay out of settings backups. The picker shows the destination before sending. Catalogue searches send no credentials and follow no redirects. With a proxy, a configured address must also resolve locally to public addresses or the search stops. |
 | Verify citations | With online verification requested and Online Actions enabled, Ibis sends unmatched DOIs to the DOI lookup services above. If you also enable CourtListener and save your token for it, it sends only the volume, reporter and page of unmatched federal cases to CourtListener with that token. Party names stay local. Optional title search uses Crossref and OpenAlex. |
 | Find new related works | Only when you press **Send DOIs and Find Works** in a document’s report, which lists the DOIs first, or run `ibis new-works`, with OpenAlex on. OpenAlex receives the DOIs of up to 100 references, up to 50 in one request, then up to 100 of its own IDs for those works and the date range. DOIs sent together show that one person cites these works. The document, its text, name and path and your label stay on this computer, and the result isn’t kept. |
@@ -408,11 +415,11 @@ from Microsoft separately from these local requests.
 | Find a copy at a library | Ibis suggests a library locally from Zotero’s OpenURL preferences or a domain you enter. The domain and decision stay on this computer. After confirmation Ibis offers a library link. WorldCat is also available. Only opening a link sends the DOI through your browser. Ibis never handles a library login. |
 | Check a quotation against a free copy | After you confirm in Check Document or on the command line, Ibis sends the displayed DOI and email address to Unpaywall. It requests the PDF from the host Unpaywall names and may follow redirects. Each host receives the request URL and your IP address. The manuscript and quotation stay on this computer. Ibis checks the PDF in memory and discards it without adding it to your library or search index. |
 | Author names | With ORCID on, each DOI goes to ORCID's public search (`pub.orcid.org`) to find the people who list it. Suggestions are returned, never written. |
-| Link checks | Each public HTTP or HTTPS URL goes to its host. Ibis follows public redirects and reports the final URL, if reached. URL query parameters are part of the request. |
+| Link checks | Each public HTTP or HTTPS URL goes to its host. Ibis follows public redirects and reports the final URL, if reached. URL query parameters are part of the request. In the Ibis window, a document’s report first says how many DOIs, cases and web addresses Check Document sends, and **See What Is Sent** lists each one. Only those go; what you add later is named first too. |
 | Wayback snapshots | The link goes to `archive.org` to check for a snapshot, also for each dead link a link check finds while Wayback is on. Only an explicit save request sends it to `web.archive.org` to create a public snapshot. |
 | Create a Zotero collection from citations | On request, Ibis checks item keys in the chosen local or online Zotero library. Confirmation sends the manuscript filename without its extension as the collection name and updates membership for the reviewed items. The manuscript text stays on this computer. |
 | Add a looked-up reference | After confirmation, Ibis appends the entry to the chosen BibTeX file or sends the reviewed fields and any dropped PDF to the authorized Zotero desktop API at `127.0.0.1:23119`. Imported reference text is read on this computer. Undo moves an unchanged Zotero item and its PDF to Trash. |
-| AI clients | `ibis mcp` passes bibliographic fields and citations over stdio to its caller, and attachment text from libraries where you allow it, and your highlights and comments only if you also turn that on for the app. It also accepts add requests and returns their status to the client. That client may send what it receives to its own service. [MCP privacy boundary](docs/cli.md#ai-agents-mcp). |
+| AI clients | `ibis mcp` passes bibliographic fields and citations over stdio to its caller, and attachment text from libraries where you allow it, and your highlights and comments only if you also turn that on for the app. It also accepts add requests and returns their status to the client. While Look up online is on for the app, it can also have a document or `.bib` checked online, which sends the DOIs, web addresses and cases that file names to the services you enabled. That works for each library or project file you chose, and for every other file in the same folder and its subfolders. Ibis refuses any other file. That client may send what it receives to its own service. [MCP privacy boundary](docs/cli.md#ai-agents-mcp). |
 
 ## Local storage locations
 
@@ -443,7 +450,11 @@ filesystem audit.
 Turn off start at login and quit through More › Quit. Closing only hides the
 picker. Save a settings backup if wanted. **Remove Ibis** in Settings ›
 General › More Options, or `ibis uninstall`, takes out what Ibis added to other apps.
-Then uninstall the package or delete the app, and remove the folders above.
+Keys and tokens you saved stay in the system's password store. To take
+them out too, before you remove Ibis run `ibis zotero-web forget --key`, and
+`ibis accounts forget NAME` for each name `ibis accounts list` shows, or delete the entries that begin with
+`com.ibiscite.ibis` in Keychain Access, Credential Manager or your desktop's
+password app. Then uninstall the package or delete the app, and remove the folders above.
 
 On Linux, remove `org.ibiscite.Ibis.desktop` from `$XDG_CONFIG_HOME/autostart` (default
 `~/.config/autostart`) if present. Windows startup uses the `Ibis` value under

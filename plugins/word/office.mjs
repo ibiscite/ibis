@@ -560,7 +560,8 @@ async function writeAll(context, found, snapshot, answer, replacements, beginWri
     const alone = aloneInNote(owner.note, entry.result);
     removing.push(() => { if (alone()) entry.wholeNote = owner.note; });
   }
-  if (removing.length) {
+  const headings = await headingsAbove(context, answer.edits, byId);
+  if (removing.length || headings.length) {
     reloadFields(found.fields);
     await context.sync();
     removing.forEach(check => check());
@@ -574,7 +575,31 @@ async function writeAll(context, found, snapshot, answer, replacements, beginWri
   }
   beginWrite?.();
   await untracked(context, found.tracking,
-    (track) => writeEdits(context, found, answer, byId, newById, decided, track));
+    (track) => {
+      for (const { paragraph, was, now, plain } of headings) {
+        if (paragraph.text !== was || !plain()) continue;
+        if (now) paragraph.getRange("Content").insertText(now, "Replace");
+        else paragraph.delete();
+      }
+      writeEdits(context, found, answer, byId, newById, decided, track);
+    });
+}
+
+// The headings Ibis wrote right above a list, while they still say so. The
+// caller's next read brings what `plain` asks.
+async function headingsAbove(context, edits, byId) {
+  const headings = edits.filter(({ id, heading }) => heading && byId.has(id)).map(({ id, heading }) => ({
+    ...heading, paragraph: byId.get(id).result.paragraphs.getFirst().getPreviousOrNullObject(),
+  }));
+  if (!headings.length) return [];
+  for (const { paragraph } of headings) paragraph.load("isNullObject,text");
+  await context.sync();
+  const ours = headings.filter(({ paragraph, was }) => !paragraph.isNullObject && paragraph.text === was);
+  for (const heading of ours) {
+    heading.paragraph.load("text");
+    heading.plain = protection(heading.paragraph.getRange());
+  }
+  return ours;
 }
 
 function writeEdits(context, found, answer, byId, newById, decided, track) {
@@ -828,7 +853,12 @@ function placeSteps(range, paragraph, steps, font, made) {
 // Treat the caret as a zero-width clue. This uses the same document order
 // and footnote numbering as Cite All. Nothing is placed until the citation is
 // written, so Word sees one change with the result and any renumbering.
-async function project(context, target, original, insert) {
+async function project(context, target, original, insert, placement) {
+  if (target.bibliography) {
+    // A list's code remembers the heading that comes with it.
+    const { steps } = await placement({ at: target.facts, insert });
+    insert = { ...insert, code: steps?.find(({ step }) => step === "insert-field")?.code ?? insert.code };
+  }
   const found = await locate(context);
   checkUnchanged(snapshot(found), original);
   const { range } = target;
@@ -1292,7 +1322,7 @@ export function document(context, placement, engine) {
       }
     },
     async project(insert, original) {
-      pending = await project(context, target, original, insert);
+      pending = await project(context, target, original, insert, placement);
       projected = true;
       return pending.replacements[0].id;
     },

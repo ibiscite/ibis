@@ -1,6 +1,6 @@
 //! A temporary home that the engine accepts as its runtime root.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Create a home under `parent` that is private (`0700`) like `/run/user/UID`.
 ///
@@ -21,5 +21,6 @@ pub fn private_home(parent: &Path) -> tempfile::TempDir {
         });
         builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
-    builder.tempdir_in(parent).unwrap()
+    // Windows takes a build folder written with `/`, and Ibis answers with `\`.
+    builder.tempdir_in(parent.components().collect::<PathBuf>()).unwrap()
 }

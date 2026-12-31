@@ -73,6 +73,7 @@ public sealed partial class PickerWindow
         if (WordPane.ReadOffer("""{"citation":"opaque","style":"apa","undo":"change-id"}""") != new PickerDocumentWord("opaque", "apa", "change-id") ||
             WordPane.ReadOffer("{}") is not PickerDocumentWord { Citation: null } ||
             WordPane.ReadOffer("""{"unavailable":true}""") is not PickerDocumentUnavailable ||
+            WordPane.ReadOffer("""{"outside":true,"unavailable":true}""") is not PickerDocumentOutside ||
             WordPane.ReadOffer("""{"citation":3}""") is not PickerDocumentUnavailable ||
             WordPane.ReadOffer("") is not PickerDocumentUnavailable)
             throw new InvalidOperationException("An unreadable Word offer cannot authorize an insertion.");

@@ -310,6 +310,7 @@ impl SourceAdapter {
                 damaged_keys: Default::default(),
                 repeats: vec![],
                 entries: Default::default(),
+                last: vec![],
             },
             token: read.revision,
         })

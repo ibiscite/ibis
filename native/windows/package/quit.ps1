@@ -18,7 +18,7 @@ foreach ($process in $open) {
         $event.Dispose()
     }
     if (!$process.WaitForExit(15000)) {
-        if (!$env:IBIS_QUESTION) { throw 'Quit Ibis and try again.' }
+        if (!$env:IBIS_QUESTION) { exit 3 } # The caller says so.
         (New-Object -ComObject WScript.Shell).Popup($env:IBIS_STUCK, 0, $env:IBIS_STUCK_TITLE, 48 + 65536) | Out-Null
         exit 3
     }

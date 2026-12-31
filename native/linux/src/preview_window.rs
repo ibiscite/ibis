@@ -475,6 +475,7 @@ fn open_window(
     let save = gio::Menu::new();
     save.append(Some(&word("preview-save-as")), Some("share.save-as"));
     let save_popup = gtk::PopoverMenu::from_model(Some(&save));
+    save_popup.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
     let share = adw::SplitButton::builder()
         .icon_name("document-send-symbolic")
         .tooltip_text(&share_label)
@@ -2941,7 +2942,7 @@ impl Reader {
             if result.is_err_and(|problem| !crate::dismissed(&problem))
                 && let Some(reader) = weak.upgrade().filter(|r| r.current(turn))
             {
-                reader.say(&word("picker-native-request-failed"));
+                reader.say(&word("picker-native-not-opened"));
             }
         });
     }

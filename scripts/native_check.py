@@ -14,13 +14,13 @@ from time import monotonic, sleep
 
 ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = ("library-switch", "library-add", "library-import", "reader-text", "library-undo-import", "library-attach",
-           "library-found", "library-many", "library-large", "matches", "library-left", "library-undo", "picker-typed", "picker-drop")
+           "library-found", "library-many", "library-large", "matches", "library-left", "library-undo", "library-outside", "library-share", "picker-typed", "picker-drop")
 STEPS = ("welcome", "shortcut", "search", "cite", "undo", "home", *LIBRARY, "settings", "quit")
 # The rows of the testers' table that steps are about. A step proves only part of its row, unless the row is in WHOLE.
 ROWS = {"welcome": "G1", "shortcut": "B1", "search": "B1", "cite": "B1", "undo": "B8", "library-switch": "G1", "library-add": "E1",
         "library-found": "E1", "library-import": "E2", "library-undo-import": "E5", "library-many": "E5", "library-large": "E1",
         "matches": "B1", "library-left": "E6",
-        "library-undo": "E6", "picker-typed": "B1", "picker-drop": "E6", "settings": "G2"}
+        "library-undo": "E6", "library-outside": "E6", "picker-typed": "B1", "picker-drop": "E6", "settings": "G2"}
 WHOLE = {"E2"}
 
 # The words every app reads, so wording changes cannot strand a check.
@@ -201,6 +201,8 @@ def library(app, step):
         left_library(app, look, switch_to)
     with step("library-undo", alone=True) as look:
         refused_undo(app, look, switch_to)
+    with step("library-outside", alone=True) as look:
+        saved_over(app, look, switch_to)
     with step("picker-typed", alone=True) as look:
         # What is typed before the chosen library has opened is a search in that library.
         shelf = app.folder / "Invented slow shelf.bib"
@@ -596,6 +598,29 @@ def refused_undo(app, look, switch_to):
     file.write_text(tidied + coast, encoding="utf-8")
     app.press(say("picker-undo"))
     assert holds(untidy + coast), "Undo did not restore the entry"
+
+
+def saved_over(app, look, switch_to):
+    """An editor saves its old copy over what Ibis added. The list follows, and Undo says what is true."""
+    file, title = app.folder / "Invented old copy.bib", "Invented lost lantern"
+    old = "@book{coast, title = {Paper coast and DNA}, author = {Vale, Iris}, year = {2024}}\n"
+    file.write_text(old, encoding="utf-8")
+    switch_to(file)
+    app.to_library()
+    app.row("Paper coast and DNA")
+    app.menu(say("verify-add"), say("home-add-reference"))
+    app.typing(say("home-local-title"))
+    app.type(title)
+    app.save(say("picker-online-confirm-save"))
+    app.row(title)
+    key = re.search(r"@\w+\{(?!coast)([^,]+),", file.read_text(encoding="utf-8"))[1]
+    file.write_text(old, encoding="utf-8")
+    app.gone(title)
+    app.row("Paper coast and DNA")
+    app.tool(say("home-local-undo", action=say("home-add-reference").rstrip("…") + " · " + file.stem))
+    app.noted(say_one("claim-gone").replace("{ $spots }", key))
+    look(app.picture)
+    assert file.read_text(encoding="utf-8") == old, "Undo changed the file somebody else saved"
 
 
 def dropped(app, look, switch_to):

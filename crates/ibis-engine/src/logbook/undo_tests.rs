@@ -324,8 +324,24 @@ fn a_list_another_program_can_still_write_to_is_left_alone_and_says_so() {
     let list = p.list();
     let mut program = fs::File::options().append(true).open(&p.path).unwrap();
     let edit = format!("{list}{ELM}");
-    assert_eq!(p.try_edit(&edit).unwrap_err().kind(), WriteProblem::OpenElsewhere);
-    assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::OpenElsewhere);
+    // A busy Mac didn't say in time. The change stands, and the late save is kept.
+    let late = |mut program: fs::File, now: &str| {
+        program.write_all(b"% late").unwrap();
+        drop(program);
+        file::settle_beside(&p.files.lock().unwrap(), &p.path).unwrap();
+        let kept = fs::read_to_string(p.path.with_file_name("refs (other save 1).bib")).unwrap();
+        assert!(kept == format!("{list}% late") && p.list() == now);
+    };
+    let edited = p.try_edit(&edit);
+    if cfg!(target_os = "macos") && edited.is_ok() {
+        return late(program, &edit);
+    }
+    assert_eq!(edited.unwrap_err().kind(), WriteProblem::OpenElsewhere);
+    let undone = p.undo(&id);
+    if cfg!(target_os = "macos") && undone.is_ok() {
+        return late(program, "");
+    }
+    assert_eq!(undone.unwrap_err().kind(), WriteProblem::OpenElsewhere);
     assert!(!p.book.is_open() && p.list() == list);
     program.write_all(OAK.replace("oak", "yew").as_bytes()).unwrap();
     drop(program);
@@ -334,10 +350,119 @@ fn a_list_another_program_can_still_write_to_is_left_alone_and_says_so() {
     assert!(p.list().contains("yew") && p.list().contains("elm"));
     let beside = fs::read_dir(p.path.parent().unwrap()).unwrap();
     assert!(
-        beside
-            .flatten()
-            .all(|file| !file.file_name().to_string_lossy().starts_with(".ibis-"))
+        cfg!(target_os = "macos")
+            || beside
+                .flatten()
+                .all(|file| !file.file_name().to_string_lossy().starts_with(".ibis-"))
     );
+}
+
+/// The system didn't say in time whether a program has the replaced file open.
+#[test]
+fn a_replaced_file_waits_until_nobody_can_save_into_it() {
+    use std::io::Write;
+    let p = Project::new();
+    fs::write(&p.path, OAK).unwrap();
+    let beside = || {
+        let files = fs::read_dir(p.path.parent().unwrap()).unwrap().flatten();
+        let mut names: Vec<_> = files.map(|file| file.file_name().into_string().unwrap()).collect();
+        names.retain(|name| name.starts_with(".ibis-") || name.contains("other save"));
+        names
+    };
+    let until = |done: &mut dyn FnMut() -> bool| {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(200);
+        while !done() {
+            assert!(std::time::Instant::now() < end, "{:?}", beside());
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    let name = p.path.file_stem().unwrap().to_str().unwrap().to_owned();
+    for late in [false, true] {
+        let out = p.path.with_file_name("out");
+        fs::write(&out, OAK).unwrap();
+        let mut program = fs::File::options().append(true).open(&out).unwrap();
+        file::wait(&p.path, &out, file::short(&Fingerprint::of_bytes(OAK.as_bytes())));
+        let settle = || file::settle_beside(&p.files.lock().unwrap(), &p.path).unwrap();
+        settle();
+        assert!(!out.exists() && beside().len() == 1 && beside()[0].starts_with(".ibis-"));
+        if late {
+            program.write_all(ELM.as_bytes()).unwrap();
+            drop(program);
+            settle();
+            // The thread that watches the file can be the one that finds it, and tells a moment later.
+            let mut told = None;
+            until(&mut || {
+                told = p.files.interrupted(ibis_core::contract::Language::English);
+                told.is_some()
+            });
+            assert!(told.unwrap().contains("other save 1"));
+            assert_eq!(beside(), [format!("{name} (other save 1).bib")]);
+            let kept = p.path.with_file_name(&beside()[0]);
+            assert_eq!(fs::read_to_string(kept).unwrap(), format!("{OAK}{ELM}"));
+        } else {
+            drop(program);
+            until(&mut || beside().is_empty());
+        }
+    }
+}
+
+/// The process that asked macOS can outlive Ibis, and then deletes only a file
+/// that waits and still holds its text.
+#[test]
+fn a_late_answer_puts_away_only_the_file_that_waits() {
+    let p = Project::new();
+    fs::write(&p.path, ELM).unwrap();
+    let print = |text: &str| file::short(&Fingerprint::of_bytes(text.as_bytes())).to_owned();
+    let start = format!(".ibis-{}", print("refs.bib"));
+    for (name, text, goes) in [
+        (format!("{start}-waiting-{}-1", print(OAK)), OAK, true),
+        (format!("{start}-waiting-{}-2", print(OAK)), ELM, false),
+        (format!("{start}-{}-{}", print(OAK), print(ELM)), OAK, false),
+        ("refs.bib".into(), ELM, false),
+    ] {
+        let file = p.path.with_file_name(&name);
+        fs::write(&file, text).unwrap();
+        file::put_away_alone(&file);
+        assert_eq!(!file.exists(), goes, "{name}");
+    }
+}
+
+/// With Citation history off the old list waits no longer than it has to, also
+/// when Ibis ended meanwhile.
+#[test]
+fn a_replaced_list_that_waits_goes_after_a_restart() {
+    let p = Project::new();
+    p.history(false);
+    fs::write(&p.path, ELM).unwrap();
+    let out = p.path.with_file_name("out");
+    fs::write(&out, OAK).unwrap();
+    let program = fs::File::options().append(true).open(&out).unwrap();
+    file::wait(&p.path, &out, file::short(&Fingerprint::of_bytes(OAK.as_bytes())));
+    let waits = || {
+        let mut files = fs::read_dir(p.path.parent().unwrap()).unwrap().flatten();
+        files.any(|file| file.file_name().to_string_lossy().starts_with(".ibis-"))
+    };
+    // Only the note is left of the process that ended.
+    drop(p.files.lock().unwrap());
+    file::note_replaced(&p.files, &p.path);
+    assert!(p.kept(), "nobody asks for it");
+    p.files.watch_replaced();
+    assert!(waits() && !p.kept());
+    drop(program);
+    // A note about a drive that isn't there stays until somebody can look.
+    let away = p.path.with_file_name("drive").join("refs.bib");
+    file::note_replaced(&p.files, &away);
+    p.files.watch_replaced();
+    let noted = |id: &String| p.files.read_note::<std::path::PathBuf>("replaced-", id).as_ref() == Some(&away);
+    assert!(p.files.notes("replaced-").iter().any(noted), "the drive is away");
+    fs::create_dir(away.parent().unwrap()).unwrap();
+    p.files.watch_replaced();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(200);
+    while waits() || !p.files.notes("replaced-").is_empty() {
+        assert!(std::time::Instant::now() < until);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(p.list(), ELM);
 }
 
 #[test]
@@ -525,15 +650,17 @@ impl Project {
         fs::read_to_string(&self.path).unwrap()
     }
 
-    /// Whether any file but the list itself has a word of the references.
+    /// Whether any file but the list itself has a word of the references. A list that
+    /// macOS hasn't said is free yet may wait beside it, while Ibis asks for it.
     fn kept(&self) -> bool {
+        let asked = file::watched(&self.path);
         let mut folders = vec![self.path.parent().unwrap().to_owned()];
         while let Some(folder) = folders.pop() {
             for entry in fs::read_dir(folder).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
                     folders.push(path);
-                } else if path != self.path {
+                } else if path != self.path && !asked.contains(&path) {
                     let text = String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned();
                     if text.contains("Invented") {
                         return true;
@@ -659,7 +786,7 @@ fn a_command_asks_again_for_words_after_a_failed_connection_and_names_no_undo_th
         "{}@book{{yew,title={{Hedge}}}}\n",
         ELM.replace("Grove", "Garden")
     ));
-    assert!(p.book.undo_lasts(&added));
+    assert!(p.offered(&added) && !p.book.undo_lasts(&added));
 }
 
 #[test]
@@ -719,14 +846,85 @@ fn private_words_go_with_the_offer() {
     assert!(!p.offered(&id) && !p.kept());
 }
 
+/// An addition too, although the file still has its words.
 #[test]
-fn an_addition_taken_back_after_a_restart_ends_its_record() {
-    let p = Project::new();
-    p.history(false);
-    let id = p.add();
-    held::end();
-    assert!(p.offered(&id));
-    assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
-    assert_eq!(p.list(), "");
-    assert!(!p.book.is_open() && !p.kept());
+fn without_history_the_undo_of_an_addition_ends_with_ibis() {
+    for restarted in [false, true] {
+        let p = Project::new();
+        p.history(false);
+        let id = p.add();
+        assert!(p.offered(&id) && !p.kept());
+        let list = p.list();
+        if restarted {
+            held::end();
+            assert!(!p.offered(&id));
+            assert_eq!(p.undo(&id).unwrap_err().kind(), WriteProblem::NothingToUndo);
+            assert_eq!(p.list(), list);
+        } else {
+            assert_eq!(p.undo(&id).unwrap(), Became::TakenBack);
+            assert_eq!(p.list(), "");
+        }
+        assert!(!p.book.is_open() && !p.kept());
+    }
+}
+
+/// An entry that somebody gave another key is there still, so Undo never says that nothing is left.
+#[test]
+fn an_addition_under_another_key_is_changed_not_gone() {
+    // The first entry of a new list, and one added to a list that was there.
+    for before in [None, Some("@book{moss,title={Invented Moss}}\n")] {
+        let p = Project::new();
+        match before {
+            Some(text) => fs::write(&p.path, text).unwrap(),
+            None => fs::remove_file(&p.path).unwrap(),
+        }
+        let after = format!("{}{OAK}", before.unwrap_or_default());
+        let step = bib::step(&p.path, before, &after).unwrap();
+        let change = Change::by_person("add", "Add".into(), vec![step]).unwrap();
+        let made = p.book.make(&p.files.lock().unwrap(), change, &|| Ok(())).unwrap();
+        let renamed = after.replacen("oak", "elder", 1);
+        assert_ne!(renamed, after);
+        fs::write(&p.path, &renamed).unwrap();
+        assert!(!matches!(p.undo(&made.change), Ok(Became::Gone | Became::TakenBack)));
+        assert_eq!(p.list(), renamed);
+    }
+}
+
+#[test]
+fn an_old_copy_written_over_an_addition_leaves_it_gone_not_changed() {
+    const ELM: &str = "@book{elm,title={Lamps}}\n";
+    let old = format!("{OAK}\n@misc{{ash, title = {{Invented Ash}}}}\n");
+    // Added to a list, then the old list again; the first entry of a new list, then an empty one.
+    for in_place in [false, true] {
+        for (before, after, now) in [
+            (Some(&*old), format!("{old}{ELM}"), &*old),
+            (None, ELM.to_owned(), ""),
+            (None, ELM.to_owned(), &*old),
+            // The words of an entry were changed, and then the entry left.
+            (Some(&*old), old.replace("Ash", "Elm"), OAK),
+        ] {
+            let p = Project::new();
+            match before {
+                Some(text) => fs::write(&p.path, text).unwrap(),
+                None => fs::remove_file(&p.path).unwrap(),
+            }
+            let step = bib::step(&p.path, before, &after).unwrap();
+            let change = Change::by_person("add", "Add".into(), vec![step]).unwrap();
+            let id = p
+                .book
+                .make(&p.files.lock().unwrap(), change, &|| Ok(()))
+                .unwrap()
+                .change;
+            // Some editors write into the file, others put a new one under its name.
+            if in_place {
+                fs::write(&p.path, now).unwrap();
+            } else {
+                let beside = p.path.with_extension("tmp");
+                fs::write(&beside, now).unwrap();
+                fs::rename(&beside, &p.path).unwrap();
+            }
+            assert_eq!(p.undo(&id).unwrap(), Became::Gone, "{in_place} {after:?} then {now:?}");
+            assert_eq!(fs::read_to_string(&p.path).unwrap(), now);
+        }
+    }
 }

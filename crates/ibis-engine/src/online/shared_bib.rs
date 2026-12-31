@@ -33,10 +33,11 @@ pub(crate) fn text(http: &Http, address: &str, cancel: &Cancellation) -> Result<
         }
         return match status.as_u16() {
             200..=299 => capped(
-                response.body_mut().with_config().limit(MAX_BIB + 2).reader(),
+                http.allowed(response.body_mut().with_config().limit(MAX_BIB + 2).reader()),
                 MAX_BIB,
                 cancel,
-            ),
+            )
+            .map_err(|error| http.stopped().unwrap_or(error)),
             401 | 403 | 404 | 410 => Err(EngineError::because(
                 ErrorCode::NotFound,
                 ErrorReason::SharedBibNotFound,

@@ -1074,6 +1074,33 @@ fn intake_keeps_the_rest_left_out_when_it_is_read_again() {
     assert!(!left_out(998) && left_out(999) && left_out(1000));
 }
 
+/// The row for the rest only counts them, so Look Up sends nothing of theirs.
+#[test]
+fn look_up_sends_nothing_of_a_work_that_has_no_row() {
+    for (listed, sent) in [(1, true), (1000, false)] {
+        let mut page = Page::new("");
+        let server = crate::online::tests::Server::new();
+        page.work.engine.online_test_http = Some(Arc::new(server.http()));
+        page.settings(json!({"online_actions":true,"online_services":["crossref"]}));
+        read_papers(page.dir.path(), &mut page.work);
+        let list = page.path("whole.bib");
+        let entries: String = (0..listed)
+            .map(|i| format!("@book{{k{i},title={{Invented volume {i}}}}}\n"))
+            .collect();
+        std::fs::write(&list, entries).unwrap();
+        let pdf = PathBuf::from(paper(page.dir.path(), "moon", "Invented moon", "10.5555/moon"));
+        let open = page.files(&[&list, &pdf]);
+        assert!(open.look_up.is_some());
+        page.look_up(&open, &(0..open.rows.len()).collect::<Vec<_>>());
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(
+            requests.iter().any(|request| request.line.contains("moon")),
+            sent,
+            "{listed}"
+        );
+    }
+}
+
 /// Two chapters of one book share its ISBN, and even their title.
 #[test]
 fn intake_keeps_two_chapters_of_one_book_apart() {
@@ -1178,6 +1205,28 @@ fn intake_attaches_pdfs_and_undo_takes_them_away() {
     page.change(ticked(&open));
     assert_eq!((page.all().total, files()), (3, count));
     assert!(papers.iter().all(|path| path.exists()));
+}
+
+/// Such as a list that another program holds open on Windows.
+#[test]
+fn an_undo_that_could_not_run_is_offered_again() {
+    let mut page = Page::new("@book{moon,title={Invented moon}}\n");
+    let incoming = page.path("incoming");
+    std::fs::create_dir(&incoming).unwrap();
+    std::fs::write(incoming.join("reef.bib"), "@book{reef,title={Invented reef}}\n").unwrap();
+    let open = page.files(&[&incoming.join("reef.bib")]);
+    page.change(ticked(&open));
+    let change = page.all().undo.unwrap().change;
+    let other = page.path("second-name");
+    std::fs::hard_link(page.path("library.bib"), &other).unwrap();
+    let HomeResult::LibraryChanged { undo, problem, .. } = page.change(Undo { change: change.clone() }) else {
+        panic!("expected the refusal")
+    };
+    assert!(problem && undo.is_some_and(|undo| undo.change == change));
+    assert!(page.text().contains("reef"));
+    std::fs::remove_file(other).unwrap();
+    page.change(Undo { change });
+    assert!(!page.text().contains("reef"));
 }
 
 #[test]
@@ -1533,6 +1582,47 @@ fn a_doi_printed_in_a_pdf_shows_in_its_row_before_it_is_sent() {
     assert!(found.look_up.is_none());
     let said = &found.rows[0].reason;
     assert!(said.contains("10.5555/reeds") && said.contains("belongs to"), "{said}");
+}
+
+/// Two files can be one row, whose lookup sends what both of them name.
+#[test]
+fn a_row_of_two_pdfs_names_every_doi_it_sends() {
+    use ibis_sources::pdf::{Answer as Reply, Said, Stated};
+    let mut page = Page::new("");
+    let (http, requests) = catalogue();
+    page.work.engine.online_test_http = Some(Arc::new(http));
+    page.settings(json!({"online_actions":true,"online_services":["crossref"]}));
+    read_papers(page.dir.path(), &mut page.work);
+    let paths = ["reeds", "shore"].map(|doi| {
+        let said = Said {
+            pages: 1,
+            info: Stated {
+                title: Some("An invented tide".into()),
+                ..Default::default()
+            },
+            xmp: Stated::default(),
+            text: vec![format!("We follow https://doi.org/10.5555/{doi} in this.")],
+        };
+        let path = page.dir.path().join(doi).with_extension("pdf");
+        let answer = serde_json::to_string(&Reply::Details(Box::new(said))).unwrap();
+        std::fs::write(&path, format!("%PDF-1.7\n{answer}\n")).unwrap();
+        path
+    });
+    let shown = page.files(&[&paths[0], &paths[1]]);
+    assert_eq!((shown.rows.len(), requests.try_iter().count()), (1, 0));
+    let said = &shown.rows[0].reason;
+    assert!(
+        said.contains("10.5555/reeds") && said.contains("10.5555/shore"),
+        "{said}"
+    );
+    page.look_up(&shown, &[0]);
+    assert_eq!(
+        requests
+            .try_iter()
+            .filter(|line| !line.contains("reeds") && !line.contains("shore"))
+            .count(),
+        0
+    );
 }
 
 /// The rows stay as they were, or the papers would look looked up.

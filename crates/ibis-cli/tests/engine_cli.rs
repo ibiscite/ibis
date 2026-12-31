@@ -34,8 +34,15 @@ fn untrusted_controls_cannot_execute_in_terminal_output_and_json_stays_literal()
             ),
             0
         );
-        let text = std::str::from_utf8(&output)?;
-        assert!(!text.contains('\u{1b}'));
+        let mut text = String::from_utf8(output.clone())?;
+        if !json {
+            // Ibis's own colors are the only controls let through; the title's are spelled out.
+            assert!(text.contains("\\u{1b}[2J"), "{text:?}");
+            for code in ["0", "1", "2", "1;31", "32", "36"] {
+                text = text.replace(&format!("\u{1b}[{code}m"), "");
+            }
+        }
+        assert!(!text.contains('\u{1b}'), "{text:?}");
         if json {
             assert_eq!(
                 serde_json::from_slice::<Value>(&output)?["data"]["object"]["data"]["csl"]["title"],

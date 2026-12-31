@@ -175,6 +175,8 @@ public sealed partial class PickerWindow
         var editor = new TextBox { Text = text, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
             Height = 150, IsSpellCheckEnabled = false, IsTextPredictionEnabled = false };
         AutomationProperties.SetName(editor, hint.Text);
+        OpenForms.Watch(page, this);
+        OpenForms.Watch(editor, this);
         var body = new StackPanel { Spacing = DesignTokens.GapRelated, Children = { image, hint, page, editor } };
         var dialog = new ContentDialog { Title = title, Content = new ScrollViewer { Content = body },
             CloseButtonText = SettingsDeclaration.Text("cancel"), PrimaryButtonText = SettingsDeclaration.Text("photoCopy") };

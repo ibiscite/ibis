@@ -2734,3 +2734,114 @@ fn writer_insertions_match_a_fresh_document_after_each_change() {
         }
     }
 }
+
+/// Works that share a key but for its capitals, a title, a year or their
+/// authors. Each journal or publisher
+/// is there once, so it tells which work a text means.
+const ALIKE: &str = "\
+@article{moor2020,title={Harbour Lamps},author={Moor, Ada},year={2020},journal={Alpha Notes}}
+@article{moor2020b,title={Tidal Bells},author={Moor, Ada},year={2020},journal={Bravo Notes}}
+@article{Moor2020,title={Harbour Lamps},author={Moor, Ada},year={2020},journal={Charlie Notes}}
+@article{moor2021,title={Harbour Lamps},author={Moor, Ada},year={2021},journal={Delta Notes}}
+@article{fen2011,title={Harbour Lamps},author={Fen, Bo},year={2011},journal={Echo Notes}}
+@article{umoor2020,title={Salt Roads},author={Moor, Ulla},year={2020},journal={Foxtrot Notes}}
+@article{team2020,title={Grey Wells},author={Moor, Ada and Ash, Di and Birch, Cy and Dale, Jo},year={2020},journal={Golf Notes}}
+@article{crew2020,title={Red Wells},author={Moor, Ada and Ash, Di and Cedar, Lu and Dale, Jo},year={2020},journal={Hotel Notes}}
+@book{plain,title={Harbour Lamps},year={2020},publisher={India Press}}
+@book{plain2,title={Harbour Lamps},year={2020},publisher={Juliett Press}}
+";
+
+/// What tells a citation's work in its text from others by the same people:
+/// its number, or its year with the letter.
+fn mark(shown: &str) -> &str {
+    let last = shown.rsplit([' ', ',']).next().unwrap();
+    last.trim_matches(['(', ')', '[', ']'])
+}
+
+/// Each citation stands for its own work in the text, the list and what the
+/// document keeps, also after the works beside it are taken out.
+#[test]
+fn works_that_look_alike_are_never_taken_for_each_other() {
+    let (engine, _folder) = open(Some(ALIKE));
+    let works: Vec<(&str, &str)> = ALIKE
+        .lines()
+        .map(|line| {
+            let key = &line[line.find('{').unwrap() + 1..line.find(',').unwrap()];
+            let place = line.rsplit('{').next().unwrap().trim_end_matches('}');
+            (key, place)
+        })
+        .collect();
+    // From the last work to the first and back, so no order helps.
+    let order: Vec<_> = works.iter().rev().chain(&works).copied().collect();
+    for (style, notes) in [
+        ("apa", false),
+        ("chicago-author-date", false),
+        ("harvard-cite-them-right", false),
+        ("ieee", false),
+        ("vancouver", false),
+        ("chicago-notes-bibliography", true),
+        ("oscola", true),
+    ] {
+        let cited = |at: usize| Some(FieldSet::Citation(vec![cite(order[at].0, None)]));
+        let note = |at: usize| if notes { u32::try_from(at).unwrap() + 1 } else { 0 };
+        let mut fields: Vec<_> = (0..order.len())
+            .map(|at| field(&at.to_string(), note(at), cited(at)))
+            .collect();
+        fields.push(field("list", 0, Some(FieldSet::Bibliography)));
+        let mut request = FieldsRequest {
+            adopt_zotero: false,
+            default_style: false,
+            locale: None,
+            current_library: false,
+            app: FieldsApp::Word,
+            prefs: None,
+            style: Some(style.into()),
+            places: None,
+            fields,
+        };
+        let first = answer(&engine, &request);
+        apply(&mut request, &first);
+        let check = |request: &FieldsRequest| {
+            let (list, citations) = request.fields.split_last().unwrap();
+            let entries: Vec<&str> = list.text.split('\r').filter(|entry| !entry.is_empty()).collect();
+            let mut shown = BTreeMap::new();
+            for one in citations {
+                let (key, place) = order[one.id.parse::<usize>().unwrap()];
+                let kept = code_json(&one.code)["citationItems"][0]["itemData"].to_string();
+                assert!(kept.contains(place), "{style} {key}: {kept}");
+                let entry: Vec<_> = entries.iter().filter(|entry| entry.contains(place)).collect();
+                let [entry] = entry[..] else {
+                    panic!("{style} {key}: {entries:?}")
+                };
+                if notes {
+                    // A first note names the work in full; a later one may point to it.
+                    let known = shown.insert(key, one.text.clone()).is_some();
+                    assert!(known || one.text.contains(place), "{style} {key}: {}", one.text);
+                    continue;
+                }
+                assert!(entry.contains(mark(&one.text)), "{style} {key}: {} {entry}", one.text);
+                if let Some(other) = shown.insert(one.text.as_str(), key.to_owned()) {
+                    assert_eq!(other, key, "{style}: both are {}", one.text);
+                }
+            }
+            assert_eq!(entries.len(), shown.len(), "{style}: {entries:?}");
+        };
+        check(&request);
+        for gone in ["moor2020", "plain", "team2020"] {
+            request
+                .fields
+                .retain(|field| field.id.parse::<usize>().is_ok_and(|at| order[at].0 != gone) || field.id == "list");
+            let next = answer(&engine, &request);
+            apply(&mut request, &next);
+            check(&request);
+        }
+        let texts: Vec<_> = request.fields.iter().map(|field| field.text.as_str()).collect();
+        if style == "apa" {
+            assert!(
+                texts.contains(&"(A. Moor, 2020a)") && texts.contains(&"(A. Moor, 2020b)"),
+                "{texts:?}"
+            );
+            assert!(texts.contains(&"(Harbour Lamps, 2020)"), "{texts:?}");
+        }
+    }
+}

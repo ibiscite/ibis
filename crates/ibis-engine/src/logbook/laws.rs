@@ -279,7 +279,6 @@ impl<const N: usize, const SHOW: bool> Rig for Invented<N, SHOW> {
                 bytes: None,
                 print: Fingerprint::of_bytes(s.as_bytes()),
                 text: Some(s.clone()),
-                around: None,
             }),
             at: None,
             needs: if i == 1 { vec![(0, 0)] } else { vec![] },
@@ -368,7 +367,6 @@ pub(super) fn open_app(document: &Document) -> Option<Box<dyn Carrier + '_>> {
                         Some(Text {
                             bytes: None,
                             text: Some(line.into()),
-                            around: None,
                             print: Fingerprint::of_bytes(line.as_bytes()),
                         }),
                     );
@@ -810,12 +808,25 @@ fn stops<R: Rig>(back: bool, power: bool, off: bool) {
         }
     }
 }
+/// The test that stops a save halfway in each kind of document. A new kind
+/// doesn't compile until its test is named here.
+fn crash_test(document: &Document) -> fn() {
+    match document {
+        Document::App { .. } | Document::Invented { .. } => documents_made_and_open_in_apps,
+        Document::Bib { .. } | Document::Output { .. } => documents_in_text,
+        Document::Text { .. } => documents_in_latex,
+        Document::Upload { .. } => only_a_stopped_upload_is_interrupted,
+        Document::Zotero { .. } => a_stop_after_an_item_may_have_reached_zotero_never_repeats_it,
+    }
+}
+
 fn check<R: Rig>() {
     for (back, power) in [(false, false), (false, true), (true, false), (true, true)] {
         stops::<R>(back, power, false);
         stops::<R>(back, power, true);
     }
     let (t, id) = made::<R>();
+    let _: fn() = crash_test(&t.sites[0].step.document);
     R::partial(&t, &id);
 
     let t = trial::<R>();

@@ -1,6 +1,7 @@
 //! Pure, bounded Zotero-to-CSL conversion shared by both future access paths.
 //! No filesystem, transport, installed Zotero, or library discovery lives here.
 
+use ibis_core::dates;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -11,7 +12,6 @@ use thiserror::Error;
 
 mod creators;
 pub(crate) use creators::particles;
-mod dates;
 mod extra;
 mod rich_text;
 

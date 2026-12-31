@@ -87,8 +87,6 @@ pub enum WriteProblem {
     /// Another program has the file open and could still write to it. Replaced, that
     /// save would reach nobody.
     OpenElsewhere,
-    /// The system didn't say in time whether another program has the file open.
-    OpenUnknown,
     /// Replacing one hard link would leave the other names behind.
     HardLink,
 }
@@ -160,7 +158,7 @@ impl Claim {
 impl WriteProblem {
     /// Someone else has the file, or had it since Ibis looked, and Ibis wrote nothing.
     pub fn is_theirs(self) -> bool {
-        matches!(self, Self::Changed | Self::OpenElsewhere | Self::OpenUnknown)
+        matches!(self, Self::Changed | Self::OpenElsewhere)
     }
 
     /// The one mapping from a write refusal to its message and fix.
@@ -215,7 +213,6 @@ impl WriteProblem {
             | Self::MergeHalfway
             | Self::ZoteroWrite
             | Self::OpenElsewhere
-            | Self::OpenUnknown
             | Self::LookupUnavailable => R::Retry,
             Self::Decided
             | Self::StillUsed

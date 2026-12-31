@@ -834,10 +834,12 @@ fn library_notes(engine: &Engine, health: &SourceHealth, about: &About) -> Resul
         let library = libraries.iter().find(|library| library.id == record.id.library);
         if let Some(library) = library
             && let Some(key) = record.citation_key().ok().flatten()
-            && library.duplicate_keys.contains_key(key)
+            && let Some(shared) = library.repeated(key)
             && repeated.insert(key)
         {
-            notes.push(note("mcp-note-repeated-key", &[("key", &view::clean(key))]));
+            let lines: Vec<_> = shared.lines.iter().map(usize::to_string).collect();
+            let named = [("key", &*view::clean(key)), ("lines", &*lines.join(", "))];
+            notes.push(note("mcp-note-repeated-key", &named));
         }
     }
     Ok(notes)
@@ -1388,20 +1390,12 @@ fn cite_output() -> Value {
     })
 }
 
-/// Every output the engine lists, but those that export whole records, which
-/// would hand an agent notes and fields it is never shown, and Zotero's scan
-/// markers, which are for a person's own Word or LibreOffice document.
-fn format_ids() -> Vec<&'static str> {
-    outputs::outputs()
-        .iter()
-        .filter(|output| !output.exports_records && !output.zotero_items)
-        .map(|output| output.id.as_str())
-        .collect()
-}
-
-/// The key and template outputs listed in `format`. The common styles are still accepted as a
-/// format, but the schema names them through `style`, which keeps the tool
-/// list short; `styles` finds every other one.
+/// The key and template outputs listed in `format`, by the schema and by the
+/// error that names them. A common style is accepted as a format too, but both
+/// name it through `style`, which keeps the tool list short; `styles` finds
+/// every other one. Left out are those that export whole records, which would
+/// hand an agent notes and fields it is never shown, and Zotero's scan markers,
+/// which are for a person's own Word or LibreOffice document.
 fn citation_format_ids() -> Vec<&'static str> {
     outputs::outputs()
         .iter()
@@ -1581,7 +1575,7 @@ fn chosen_output(arguments: &Map<String, Value>) -> Result<OutputSpec, Refusal> 
             .and_then(outputs::find)
             .filter(|output| !output.exports_records)
             .map(|output| output.output.clone())
-            .ok_or_else(|| Refusal::bad(ToolProblem::Format, &[("formats", &format_ids().join(", "))]))?,
+            .ok_or_else(|| Refusal::bad(ToolProblem::Format, &[("formats", &citation_format_ids().join(", "))]))?,
         (None, style) => OutputSpec::Csl {
             style: style
                 .map_or(Some(outputs::DEFAULT_STYLE), Value::as_str)

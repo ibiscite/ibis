@@ -251,7 +251,7 @@ impl Session {
         for id in ids {
             let spec = command(id);
             let id = spec.id;
-            if pane && spec.desktop {
+            if pane && spec.desktop || !spec.installed() {
                 continue;
             }
             if matches!(id, RespondToNotice | DismissNotice) {

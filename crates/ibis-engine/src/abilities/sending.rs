@@ -399,7 +399,6 @@ impl SendPlan {
                 spot: title.clone(),
                 before: None,
                 after: Some(Text {
-                    around: None,
                     print: mark.clone(),
                     text: None,
                     bytes: None,
@@ -455,7 +454,11 @@ impl SendPlan {
             }
         };
         files.retain(|name| !unconfirmed.contains(name));
-        let args = [("files", files.len().to_string()), ("missing", unconfirmed.join(", "))];
+        let args = [
+            ("files", files.len().to_string()),
+            ("sent", files.join(", ")),
+            ("missing", unconfirmed.join(", ")),
+        ];
         Ok(SendDone {
             state,
             message: words.with(message, &args.each_ref().map(|(name, value)| (*name, value.as_str()))),

@@ -49,6 +49,11 @@ pub(crate) fn relaunch(app: &impl IsA<gio::Application>) {
     app.as_ref().activate_action("quit", None);
 }
 
+/// Whether the quit under way is for an update.
+pub(crate) fn asked() -> bool {
+    INSTALLS.get()
+}
+
 /// Ibis stays open after all, so the update waits for another press.
 pub(crate) fn stay() {
     INSTALLS.set(false);
@@ -70,8 +75,9 @@ pub(crate) fn may_quit() -> bool {
 fn an_update_belongs_to_the_quit_that_was_asked_for_it() {
     // A save was refused, so Ibis stayed open. The next Quit is only that.
     INSTALLS.set(true);
+    assert!(asked());
     stay();
-    assert!(may_quit());
+    assert!(!asked() && may_quit());
     // No updater lies beside this test: Ibis stays open, and the next Quit works.
     INSTALLS.set(true);
     assert!(!may_quit() && may_quit());

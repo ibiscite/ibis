@@ -393,7 +393,6 @@ probe!(a_request_without_an_answer_keeps_its_words_no_longer_than_an_undo, p, {
         bytes: None,
         print: Fingerprint::of_bytes(words.as_bytes()),
         text: Some(words.into()),
-        around: None,
     };
     let step = Step {
         document: Document::Zotero {
@@ -569,7 +568,7 @@ probe!(two_processes, p, {
     let busy = p.attempt(&["cedar"], || true).err().map(|e| e.kind());
     drop(writer.stdin.take());
     assert_eq!(writer.wait().unwrap().code(), Some(23));
-    assert_eq!(busy, Some(WriteProblem::NotSaved));
+    assert_eq!(busy, Some(WriteProblem::Busy));
     assert!(p.read().is_empty());
     let id = p.add(&["cedar"]);
     assert_eq!(p.read().matches("@book{cedar,").count(), 1);

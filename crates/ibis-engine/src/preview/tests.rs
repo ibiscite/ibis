@@ -1,16 +1,6 @@
 use super::*;
 
 #[test]
-fn manual_zoom_uses_the_page_even_after_the_viewport_changes() {
-    assert_eq!(zoom_width(3200, 800_000, 1.25), 3200);
-    assert_eq!(zoom_width(400, 800_000, 0.8), 400);
-    assert_eq!(zoom_width(3200, 1_000_000, 1.25), 4000);
-    assert_eq!(zoom_width(3200, 600_000, 1.25), 3200);
-    assert_eq!(zoom_width(300, 800_000, 0.8), 300);
-    assert_eq!(zoom_width(800, 800_000, 0.8), 640);
-}
-
-#[test]
 fn standalone_copies_have_distinct_windows_and_share_a_revision_place() {
     let root = crate::test_support::scratch().unwrap();
     let engine = Engine::new().unwrap().without_file_watches();

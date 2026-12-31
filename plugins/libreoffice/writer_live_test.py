@@ -27,6 +27,7 @@ sys.path.insert(0, str(HERE))
 from writer import office, property_value  # noqa: E402 (writer loads UNO)
 from com.sun.star.uno import Exception as UnoException  # noqa: E402
 from com.sun.star.text.ControlCharacter import PARAGRAPH_BREAK  # noqa: E402
+from com.sun.star.text.TextContentAnchorType import AS_CHARACTER  # noqa: E402
 
 IBIS = os.environ.get("IBIS")
 SOFFICE = "/usr/bin/soffice"
@@ -466,6 +467,22 @@ class WriterLiveTest(unittest.TestCase):
 
     # A command with the cursor in a field.
 
+    def test_the_heading_ibis_wrote_follows_its_list(self):
+        for own in (None, "Sources"):
+            with self.subTest(own=own):
+                self.body.setString("")
+                self.type("Claim.")
+                self.cite(VALE)
+                self.assertEqual(self.restyle("APA"), [])
+                self.command("add_bibliography")
+                self.assertIn("\nReferences\n", self.body.getString())
+                if own:
+                    text = self.document.createSearchDescriptor()
+                    text.SearchString = "References"
+                    self.document.findFirst(text).setString(own)
+                self.assertEqual(self.restyle("MLA"), [])
+                self.assertIn("\n%s\n" % (own or "Works Cited"), self.body.getString())
+
     def test_a_second_bibliography_leaves_the_first_alive(self):
         self.type("Claim.")
         self.cite(VALE)
@@ -515,7 +532,7 @@ class WriterLiveTest(unittest.TestCase):
         self.document.RecordChanges = True
         self.body.createTextCursorByRange(self.mark()).setString("")
         self.assertEqual(self.shown(), "Claim. [(Vale, 2024)] as shown.")
-        self.assertEqual(self.restyle("MLA"), [self.words["kept-held"]])
+        self.assertEqual(self.restyle("MLA"), [self.words["kept-held-revision"]])
         self.assertEqual(self.shown(), "Claim. [(Vale, 2024)] as shown.")
         manager = self.document.getUndoManager()
         manager.undo()
@@ -1976,7 +1993,7 @@ class WriterLiveTest(unittest.TestCase):
                     self.document.ShowChanges = True
                     self.assertEqual(self.shown(), before)
                     self.assertEqual(self.document.getFootnotes().getCount(), 0)
-                    self.assertEqual(told, [self.words["kept-held"]])
+                    self.assertEqual(told, [self.words["kept-held-revision"]])
 
     def test_a_note_in_a_citation_or_bibliography_stays(self):
         self.type("Claim.")
@@ -1988,7 +2005,7 @@ class WriterLiveTest(unittest.TestCase):
             place.getText().insertTextContent(place, note, False)
             note.setString("Translations checked.")
         for style in ("MLA", "Chicago (notes)", "APA"):
-            self.assertEqual(self.restyle(style), [self.words["kept-held"]])
+            self.assertEqual(self.restyle(style), [self.words["kept-held-note"]])
             self.assertEqual(self.document.getFootnotes().getCount(), 2)
         # In a Word file its text and note stay too, and the open document is as it was.
         self.save_as("noted.docx")
@@ -2000,6 +2017,23 @@ class WriterLiveTest(unittest.TestCase):
         path = self.folder / "noted.docx"
         self.assertEqual(ZipFile(path).read("word/document.xml").count(b"<w:footnoteReference"), 2)
 
+    def test_a_link_or_a_picture_in_a_citation_stays_and_is_named(self):
+        for reason in ("link", "picture"):
+            with self.subTest(reason=reason):
+                self.tearDown()
+                self.setUp()
+                self.type("Claim.")
+                self.cite(VALE)
+                if reason == "link":
+                    self.within(self.mark(), 1, 4).HyperLinkURL = "https://example.org/"
+                else:
+                    picture = self.document.createInstance("com.sun.star.text.TextGraphicObject")
+                    picture.AnchorType = AS_CHARACTER
+                    self.body.insertTextContent(self.within(self.mark(), 5), picture, False)
+                before = self.shown()
+                self.assertEqual(self.restyle("MLA"), [self.words["kept-held-" + reason]])
+                self.assertEqual(self.shown(), before)
+
     def test_a_note_with_a_long_number_keeps_the_mark_to_its_citation(self):
         """Its number is one place in the text, however many digits it shows."""
         self.document.FootnoteSettings.StartAt = 99
@@ -2010,7 +2044,7 @@ class WriterLiveTest(unittest.TestCase):
         self.type(" Next words.")
         self.view().gotoRange(self.body.getEnd(), False)
         self.cite(FEN)
-        self.assertEqual(self.restyle("MLA"), [self.words["kept-held"]])
+        self.assertEqual(self.restyle("MLA"), [self.words["kept-held-note"]])
         self.assertEqual(self.mark().getString(), "(Vale100, 2024)")
         self.assertEqual(self.shown(), "Claim. (Vale100, 2024) Next words. (Fen)")
 

@@ -216,6 +216,18 @@ fn word_keeps_the_selection_end_outside_citations() {
 }
 
 #[cfg(any(target_os = "macos", windows))]
+/// A list's code remembers the heading that comes with it.
+fn headed(at: &WordPlacement, insert: &mut WordInsertion) -> Result<(), Problem> {
+    if matches!(insert, WordInsertion::Bibliography { .. })
+        && let Some(WordStep::InsertField { code: placed, .. }) = placement(at, insert.clone())?.pop()
+        && let WordInsertion::Bibliography { code, .. } = insert
+    {
+        *code = placed;
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "macos", windows))]
 fn placement(at: &WordPlacement, insert: WordInsertion) -> Result<Vec<WordStep>, Problem> {
     plan_word_placement(at, insert).ok_or(Problem::NoDocument)
 }
@@ -1217,6 +1229,7 @@ end paragraphData"#;
           if not my isSame(my locationData(probe), opening) then error number -128
         end if
         set placed to my insertField(d, p, storyID, arg1, arg2, gapText, readyText)
+        if arg2 is "1" then my leaveNote(d, p)
         if suffixGap is not "" and storyID is "" then
           set f to field ((text 2 thru -1 of placed) as integer) of d
           if not my isSame(content of field code of f, arg1) then error number -2700
@@ -1237,6 +1250,19 @@ on builtinStyle(styleId)
     return item (-(styleId as integer)) of builtins
   end tell
 end builtinStyle"#;
+
+    // Word leaves the cursor before the mark of a new note, and words typed on would go before it.
+    // Only a cursor that still is where the citation went in goes behind it.
+    const LEAVE_NOTE: &str = r#"
+on leaveNote(d, p)
+  try
+    tell application "Microsoft Word"
+      if (name of active document) is not (name of d) or (story type of selection) is not main text story then return
+      if (selection start of selection) is not p or (selection end of selection) is not p then return
+      select (create range d start (p + 1) end (p + 1))
+    end tell
+  end try
+end leaveNote"#;
 
     // A detached, collapsed range stays in its own story. Do not select it:
     // the person can be typing elsewhere throughout a refresh.
@@ -1611,20 +1637,20 @@ on applyFields(argv)
   set expectedPrefs to item (prefEnd + 1) of argv
   set fieldTotal to item (prefEnd + 2) of argv as integer
   set d to my editableDocument(argv)
-  set checkCaret to (count of argv) > (prefEnd + 2 + fieldTotal * 11)
+  set checkCaret to (count of argv) > (prefEnd + 2 + fieldTotal * 13)
   if checkCaret then my checkOpening(argv)
   if fieldTotal > 1 or checkCaret or expectedPrefs is not "" then
     repeat with k from 1 to fieldTotal
-      set dataAt to prefEnd + 3 + (k - 1) * 11
-      my verifyField(argv, d, k, items dataAt thru (dataAt + 10) of argv)
+      set dataAt to prefEnd + 3 + (k - 1) * 13
+      my verifyField(argv, d, k, items dataAt thru (dataAt + 12) of argv)
     end repeat
   end if
   my verifyStory(argv, d, fieldTotal, expectedPrefs)
   set beganWriting to false
   try
     repeat with k from 1 to fieldTotal
-      set dataAt to prefEnd + 3 + (k - 1) * 11
-      set parts to items dataAt thru (dataAt + 10) of argv
+      set dataAt to prefEnd + 3 + (k - 1) * 13
+      set parts to items dataAt thru (dataAt + 12) of argv
       set f to my verifyField(argv, d, k, parts)
       set beganWriting to true
       my writeField(argv, d, f, k, parts)
@@ -2012,8 +2038,26 @@ on verifyField(argv, d, k, parts)
   return f
 end verifyField
 
+on writeHeading(d, f, oldHeading, newHeading)
+  tell application "Microsoft Word"
+    set p to (start of content of field code of f) - 1
+    set p to start of content of text object of paragraph 1 of (create range d start p end p)
+    if p is 0 then return
+    set r to text object of paragraph 1 of (create range d start (p - 1) end (p - 1))
+    if not my isSame(my shownText(content of r), oldHeading & return) then return
+    if not my plainRange(r) or (count of fields of r) is not 0 then return
+    if newHeading is "" then
+      delete r
+    else
+      set content of (create range d start (start of content of r) end ((end of content of r) - 1)) to newHeading
+    end if
+  end tell
+end writeHeading
+
 on writeField(argv, d, f, k, parts)
-  set {expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly} to items 4 thru 11 of parts
+  set {expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly, oldHeading, newHeading} to items 4 thru 13 of parts
+  -- What stands above the list moves neither the field nor its number.
+  if oldHeading is not "" then my writeHeading(d, f, oldHeading, newHeading)
   tell application "Microsoft Word"
     if code is "" then
       if codeOnly is "note" then
@@ -2122,7 +2166,9 @@ on run argv
         Ok(input)
     }
 
-    fn edit_arguments(edit: &Edit) -> [String; 8] {
+    fn edit_arguments(edit: &Edit) -> [String; 10] {
+        let heading =
+            |words: fn(&ibis_engine::HeadingEdit) -> &String| edit.source.heading.as_ref().map(words).cloned();
         let spans = edit
             .spans
             .iter()
@@ -2146,6 +2192,8 @@ on run argv
                 flag(edit.code_only)
             }
             .into(),
+            heading(|heading| &heading.was).unwrap_or_default(),
+            heading(|heading| &heading.now).unwrap_or_default(),
         ]
     }
 
@@ -2249,7 +2297,7 @@ on run argv
             let input = write_args(&args)?;
             osascript(
                 &format!(
-                    "{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{MOVE_HELPERS}{PLACEMENT}{INSERT_FIELD}\
+                    "{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{MOVE_HELPERS}{PLACEMENT}{INSERT_FIELD}{LEAVE_NOTE}\
                      {BOOKMARKS}{BOOKMARK_ACCESS}{REVISION_COUNT}{PLAIN_RANGES}{NOTE_BODY}{WRITE_PREFS}{WRITE_INPUT}{INSERT}"
                 ),
                 &[input.path().to_str().ok_or(Problem::Engine)?],
@@ -2427,6 +2475,7 @@ on run argv
                     self.preceding_fields.ok_or(Problem::Selection)?,
                 ))
             };
+            headed(at, &mut insert)?;
             let next = before.project_insertion(
                 &mut insert,
                 self.body_point().unwrap_or(point),
@@ -2651,6 +2700,7 @@ on run argv
                 code_only,
                 source: FieldEdit {
                     remove_note: false,
+                    heading: None,
                     id: id.into(),
                     expect: expect.into(),
                     code: expect.into(),
@@ -2754,7 +2804,7 @@ on run argv
                 insert integer is italic item items last left length less level line linefeed list locked main
                 make missing move my name new no non none normal not note number object objects of on only or
                 out outline paragraph paragraphs posix properties property protection punctuation quote range
-                read real reference repeat result return reverse revision revisions seconds selection set shapes
+                read real reference repeat result return reverse revision revisions seconds select selection set shapes
                 show single size small space start starts story strike string style subscript superscript tab
                 tables tell text than then through thru timeout times to track true try type underline utf8 value
                 variable while white window windows with word heading utf";
@@ -3250,7 +3300,7 @@ end editableDocument
 on run argv
   set failAt to item 1 of argv
   set failNumber to item 2 of argv as integer
-  my applyFields({{"doc", "path", "1", "2", "key", "updated", "current", "2", "b", "1", "", "code1", "old1", "a", "new1", "", "", "", "0", "b", "2", "", "code2", "old2", "b", "new2", "", "", "", "0"}})
+  my applyFields({{"doc", "path", "1", "2", "key", "updated", "current", "2", "b", "1", "", "code1", "old1", "a", "new1", "", "", "", "0", "", "", "b", "2", "", "code2", "old2", "b", "new2", "", "", "", "0", "", ""}})
   return eventsSeen
 end run"#
         );
@@ -3316,7 +3366,7 @@ end writeField
 {BATCH}
 on run argv
   set failAt to item 1 of argv as integer
-  my applyFields({{"doc", "path", "1", "0", "", "2", "b", "1", "", "x", "a", "y", "b", "", "", "", "0", "b", "2", "", "x", "a", "z", "c", "", "", "", "0"}})
+  my applyFields({{"doc", "path", "1", "0", "", "2", "b", "1", "", "x", "a", "y", "b", "", "", "", "0", "", "", "b", "2", "", "x", "a", "z", "c", "", "", "", "0", "", ""}})
   return ""
 end run"#
         );
@@ -3331,7 +3381,8 @@ end run"#
         let field = FIELDS;
         assert_eq!(field.matches("my resetFont(r)").count(), 1);
         assert!(!field.contains("font object of r"));
-        assert_eq!(field.matches("start of content of r").count(), 1);
+        // Once for the spans, and once for a heading Ibis writes over the list.
+        assert_eq!(field.matches("start of content of r").count(), 2);
         assert!(field.contains(r#"if spans is not "" then set base to start of content of r"#));
 
         let font = font_handler().ok().unwrap();
@@ -3794,6 +3845,7 @@ mod windows {
                 .note
                 .as_ref()
                 .map(|(name, anchor, count)| (name.as_str(), *anchor, *count));
+            headed(&at, &mut insert)?;
             let next = before.project_insertion(&mut insert, point, self.notes_before, note)?;
             self.pending = Some(json!({"steps":placement(&at, insert)?, "point":point}));
             Ok(next)
@@ -3818,6 +3870,7 @@ mod windows {
                         "indent": edit.indent,
                         "codeOnly": edit.code_only,
                         "removeNote": edit.source.remove_note,
+                        "heading": edit.source.heading,
                     })
                 })
                 .collect();

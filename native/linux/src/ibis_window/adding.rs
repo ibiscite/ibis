@@ -70,7 +70,7 @@ impl Home {
             move |_| {
                 // The same button stops a long read, then closes the review.
                 if !home.busy.get() {
-                    dialog.close();
+                    crate::forms::cancel(&dialog);
                 } else if let Some(stop) = home.cancel_job.take() {
                     let _ = stop.send(());
                 }
@@ -105,6 +105,7 @@ impl Home {
         input_page.add(&group);
         page.append(&input_page);
         let input = editor();
+        crate::forms::watch_text(&input);
         input.update_property(&[gtk::accessible::Property::Label(&word("home-reference-input"))]);
         group.set_title(&word("home-reference-input"));
         group.add(&framed(&input, 160));

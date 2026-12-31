@@ -221,7 +221,9 @@ impl EngineError {
         if let Some(error) = self.citation_error {
             return error.problem().info;
         }
-        if let Some(refusal) = self.refusal {
+        // Zotero is open, so "Open Zotero" would not help.
+        let silent = self.reason == Some(ErrorReason::ZoteroSilent);
+        if let Some(refusal) = self.refusal.filter(|_| !silent) {
             let info = refusal.on_line(self.detail.and_then(|detail| detail.line)).info;
             return if self.detail.is_some_and(|detail| detail.pdfs_stay) {
                 info.with_pdfs(&[])
@@ -275,6 +277,7 @@ impl EngineError {
                 | ErrorReason::OnlinePath
                 | ErrorReason::OnlineUnknownPrefix
                 | ErrorReason::OnlineBib
+                | ErrorReason::FileNotChosen
                 | ErrorReason::OnlinePdf
                 | ErrorReason::ImportFormat => R::EditInput,
                 ErrorReason::OnlineZotero => R::OpenZotero,
