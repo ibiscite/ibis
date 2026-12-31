@@ -229,13 +229,7 @@ impl Sent {
     }
 }
 
-fn recording(
-    name: &str,
-) -> (
-    adw::ApplicationWindow,
-    Rc<Picker>,
-    Sent,
-) {
+fn recording(name: &str) -> (adw::ApplicationWindow, Rc<Picker>, Sent) {
     let PickerWindow { window, picker } = window(name);
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     picker.sender.replace(Some(tx));
@@ -488,6 +482,34 @@ fn typing_and_preedit_survive_a_late_field_assignment() {
     show(4, 1, 2);
     assert_eq!(picker.search.position(), 2);
     assert!(rx.try_recv().is_err());
+    window.destroy();
+}
+
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn a_late_reply_cannot_announce_results_for_the_next_search() {
+    let PickerWindow { window, picker } = window("PickerSpeech");
+    let reply = |number, typed| {
+        let mut scene = scene(number, 1);
+        scene.field.typed = typed;
+        scene.announcement = Some(PickerAnnouncement {
+            citation: Vec::new(),
+            notice: None,
+            hint: None,
+            results: Some(PickerResultAnnouncement {
+                count: Some("1 result".into()),
+                selection: Some("Lanterns".into()),
+                keep_count: false,
+                delay_ms: 40,
+            }),
+        });
+        picker.draw(Arc::new(scene));
+    };
+    picker.typed.set(2);
+    reply(1, 1);
+    assert!(picker.cancel_speech().is_none());
+    reply(2, 2);
+    assert!(picker.cancel_speech().is_some());
     window.destroy();
 }
 
