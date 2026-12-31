@@ -132,7 +132,14 @@ pub fn update(profile: Option<&Path>, vaults: &mut Vec<Vault>) -> Result<(), Err
         vaults.push(vault);
     }
     if !taken_out.is_empty() {
-        change_chosen(|vaults| vaults.retain(|path| !taken_out.contains(&path)))?;
+        change_chosen(|vaults| vaults.retain(|path| !taken_out.contains(&path))).map_err(|mut error| {
+            for path in taken_out {
+                error
+                    .message
+                    .push_str(&format!("\n{} has no installed Ibis plugin.", path.display()));
+            }
+            error
+        })?;
     }
     Ok(())
 }
@@ -154,6 +161,12 @@ pub fn change(profile: Option<&Path>, folder: &Path, setup: bool) -> Result<Vaul
             if !vaults.contains(&folder) {
                 vaults.push(folder.clone());
             }
+        })
+        .map_err(|error| {
+            Error::new(
+                error.code,
+                format!("Ibis could not record {} for setup.", folder.display()),
+            )
         })?;
         if let Err(error) = change_plugin(&folder, true) {
             if !known {
@@ -251,12 +264,29 @@ pub fn set_up_vaults() -> Vec<(PathBuf, bool)> {
 
 /// Takes the plugin out of a vault and turns it off there, as `ibis obsidian remove` does.
 pub fn take_out(vault: &Path) -> Result<(), Error> {
-    enabled_list(vault)?;
-    if !ours(vault, chosen().iter().any(|path| path == vault)) {
-        return Err(enabled_list_failure(vault));
+    let ids = enabled_list(vault)?;
+    let known = chosen().iter().any(|path| path == vault);
+    // A retry after a failed settings write need only forget this vault.
+    let removed =
+        known && vault.join(".obsidian").is_dir() && !has_plugin_files(vault) && !ids.iter().any(|id| id == ID);
+    if !removed {
+        if !ours(vault, known) {
+            return Err(enabled_list_failure(vault));
+        }
+        change_plugin(vault, false)?;
     }
-    change_plugin(vault, false)?;
-    change_chosen(|vaults| vaults.retain(|path| path != vault))
+    if !known {
+        return Ok(());
+    }
+    change_chosen(|vaults| vaults.retain(|path| path != vault)).map_err(|error| {
+        Error::new(
+            error.code,
+            format!(
+                "The plugin is off and removed from {}. Ibis could not update its vault list. Retry removal to finish.",
+                vault.display()
+            ),
+        )
+    })
 }
 
 /// Puts this Ibis's plugin files back in a vault, as `ibis obsidian update` does.
@@ -373,12 +403,13 @@ fn write_files(vault: &Path) -> Result<(), Error> {
 /// Removes the plugin's own files; its folder goes too once nothing else is in it.
 fn remove_files(vault: &Path) -> Result<(), Error> {
     let folder = plugin_folder(vault);
-    for (name, _) in FILES {
+    // Keep the identifying script until last so a stopped removal can be retried.
+    for (name, _) in FILES.into_iter().rev() {
         match fs::remove_file(folder.join(name)) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => {
                 return Err(Error::new(
                     ErrorCode::SourceUnavailable,
-                    format!("Ibis could not remove its plugin from {}.", vault.display()),
+                    format!("Ibis could not remove {name} from {}.", vault.display()),
                 ));
             }
             _ => {}
@@ -461,15 +492,26 @@ fn ours(vault: &Path, known: bool) -> bool {
 }
 
 fn change_plugin(vault: &Path, on: bool) -> Result<(), Error> {
-    // Never through a linked directory outside the vault.
-    enabled_list(vault)?;
     if on {
+        enabled_list(vault)?;
         if !newer(&plugin_folder(vault)) {
             write_files(vault)?;
         }
-    } else {
-        remove_files(vault)?;
+        return set_enabled(vault, true);
     }
+    // A failed list write must leave a usable installation, never an enabled but missing plugin.
+    set_enabled(vault, false)?;
+    // Obsidian or a sync may have changed the list or the plugin folder during that write.
+    if enabled_list(vault)?.iter().any(|id| id == ID) {
+        return Err(enabled_list_failure(vault));
+    }
+    remove_files(vault).map_err(|mut error| {
+        error.message.push_str(" The plugin is turned off. Some files remain.");
+        error
+    })
+}
+
+fn set_enabled(vault: &Path, on: bool) -> Result<(), Error> {
     // Obsidian may have written its list while the files were copied.
     let mut ids = enabled_list(vault)?;
     let had = ids.iter().any(|id| id == ID);
@@ -532,6 +574,35 @@ mod tests {
             change_plugin(vault, false).unwrap();
             assert_eq!(fs::read_to_string(enabled_list_path(vault))?, before);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn removal_keeps_the_plugin_until_disabled_and_reports_remaining_files() -> io::Result<()> {
+        let temp = tempfile::tempdir()?;
+        let vault = temp.path();
+        change_plugin(vault, true).unwrap();
+        let list = enabled_list_path(vault);
+        let permissions = fs::metadata(&list)?.permissions();
+        let mut locked = permissions.clone();
+        locked.set_readonly(true);
+        fs::set_permissions(&list, locked)?;
+        let failed = change_plugin(vault, false);
+        fs::set_permissions(&list, permissions)?;
+        assert!(failed.is_err());
+        let installed = describe(vault, false);
+        assert!(installed.current && installed.enabled);
+
+        let styles = plugin_folder(vault).join("styles.css");
+        fs::remove_file(&styles)?;
+        fs::create_dir(&styles)?;
+        let error = change_plugin(vault, false).unwrap_err();
+        assert!(error.message.contains("styles.css") && error.message.contains("turned off"));
+        assert!(!describe(vault, false).enabled);
+        assert!(ours(vault, true));
+        fs::remove_dir(&styles)?;
+        change_plugin(vault, false).unwrap();
+        assert!(!has_plugin_files(vault));
         Ok(())
     }
 

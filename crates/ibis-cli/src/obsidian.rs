@@ -121,7 +121,12 @@ pub(super) fn run(args: &ArgMatches) -> Result<ibis_engine::DispatchResult, Fail
     let text = lines.join("\n");
     match failure {
         None => Ok(crate::success(serde_json::Value::Null, Some(text))),
-        // The diagnostic goes to stderr even with --json. Keep paths out of the error envelope.
-        Some(code) => Err(Failure::new(code, text)),
+        Some(code) => {
+            let mut failure = Failure::new(code, text);
+            if json {
+                failure.recovery = serde_json::to_value(vaults).ok().map(crate::Recovery::CompletedVaults);
+            }
+            Err(failure)
+        }
     }
 }

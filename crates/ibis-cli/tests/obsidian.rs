@@ -90,6 +90,20 @@ fn obsidian_setup_installs_updates_and_removes_the_plugin_in_a_vault() {
     assert!(ok, "{set}");
     assert_eq!(set["vaults"][0]["current"], true);
     assert_eq!(set["vaults"][0]["enabled"], true);
+    // Updating the first vault succeeds before the second refuses to overwrite a manual installation.
+    let batch = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .args(["--json", "obsidian", "--obsidian-profile"])
+        .arg(&profile)
+        .args(["setup", "--vault"])
+        .arg(&notes)
+        .arg("--vault")
+        .arg(&essays)
+        .output()
+        .unwrap_or_else(|e| panic!("can’t run ibis: {e}"));
+    assert!(!batch.status.success());
+    let response: serde_json::Value = serde_json::from_slice(&batch.stdout).unwrap_or_default();
+    assert_eq!(response["error"]["completed_vaults"], set["vaults"], "{response}");
     let enabled = std::fs::read_to_string(&plugins).unwrap_or_default();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&enabled).ok(),

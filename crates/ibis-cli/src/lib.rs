@@ -1105,7 +1105,13 @@ fn bounded_for<T: Send + 'static>(timeout: Duration, operation: impl FnOnce() ->
 struct Failure {
     error: Diagnostic,
     message: Option<String>,
-    recovery: Option<(Vec<String>, Vec<String>)>,
+    recovery: Option<Recovery>,
+}
+
+#[derive(Clone)]
+enum Recovery {
+    Keys(Vec<String>, Vec<String>),
+    CompletedVaults(Value),
 }
 
 #[derive(Clone)]
@@ -1256,7 +1262,7 @@ fn key_failure(
                 ("route", &route),
             ],
         );
-        failure.recovery = Some((suggestions, next));
+        failure.recovery = Some(Recovery::Keys(suggestions, next));
     }
     failure
 }
@@ -2255,9 +2261,13 @@ fn emit(
                     Diagnostic::Engine(error) => json!(Envelope::<Value>::failure(error)),
                     Diagnostic::Proposal(error) => json!(Envelope::<Value, _>::failure_with(Problem::from(error))),
                 };
-                if let Some((suggestions, next)) = failure.recovery {
-                    envelope["error"]["suggestions"] = json!(suggestions);
-                    envelope["error"]["next"] = json!(next);
+                match failure.recovery {
+                    Some(Recovery::Keys(suggestions, next)) => {
+                        envelope["error"]["suggestions"] = json!(suggestions);
+                        envelope["error"]["next"] = json!(next);
+                    }
+                    Some(Recovery::CompletedVaults(vaults)) => envelope["error"]["completed_vaults"] = vaults,
+                    None => (),
                 }
                 (code, envelope, None)
             }
