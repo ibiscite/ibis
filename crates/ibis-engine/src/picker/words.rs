@@ -479,6 +479,7 @@ fn with_args() -> Vec<(&'static str, &'static str, &'static str, &'static str)> 
         ("shortcutsNamedLibrary", "picker-shortcuts-named-library", "name", VALUE),
         ("recentlyAdded", "picker-recent-heading", "state", "added"),
         ("paste", "picker-bar-paste", "app", VALUE),
+        ("waitingForWord", "picker-delivery-waiting", "app", "Word"),
         ("accessTitle", "picker-native-access-title", "app", VALUE),
         ("accessWhy", "picker-native-access-why", "app", VALUE),
         ("accessOverride", "picker-native-access-override", "app", VALUE),
@@ -499,6 +500,15 @@ mod tests {
     use super::*;
     use crate::catalogue::{parity, source};
     use std::collections::BTreeSet;
+
+    #[test]
+    fn the_shortcut_can_explain_a_word_write_without_the_document_name() {
+        for language in Language::ALL {
+            let words = shell_words(language);
+            let waiting = &words["waitingForWord"];
+            assert!(waiting.contains("Word") && !waiting.contains('{'), "{waiting}");
+        }
+    }
 
     /// A table holds one form of each word, so a shell cannot choose a plural
     /// or any other form by the value it fills in. Words that need one come

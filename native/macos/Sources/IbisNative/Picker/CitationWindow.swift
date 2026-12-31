@@ -320,6 +320,11 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     func shortcutPressed(writerToken: String?, shortcut: Bool) {
+        // The helper can still be finishing after the picker stopped waiting.
+        if shortcut && (WordPane.writing || (word != nil && store.isDelivering)) {
+            NoticeHUD.shared.show(PickerWords.text(.waitingForWord))
+            return
+        }
         if stillOpening && writerToken == nil { return }
         if isKeyWindow && !needsNewPlace && writerToken == nil { dismiss() }
         else { summon(writerToken: writerToken, shortcut: shortcut) }

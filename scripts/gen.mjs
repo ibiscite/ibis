@@ -162,7 +162,7 @@ const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings"
   "invalidFrame", "noEngine", "requestFailed", "startupDisabledByUser", "startupDisabledByPolicy",
   "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed", "recordShortcut", "shortcutNotAssigned",
   "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr", "shortcutReserved", "shortcutInUse",
-  "shortcutNotSaved", "paste", "updateOfferTitle", "updateOfferBody", "searchFromScreen", "addReferenceMenu",
+  "shortcutNotSaved", "paste", "waitingForWord", "updateOfferTitle", "updateOfferBody", "searchFromScreen", "addReferenceMenu",
   "reviewAdditions", "lastAiRequest", "aiKeep", "aiRemove", "aiKeepAll", "readerPage", "readerPageOf", "ocrLanguage",
   "readPagePhoto", "photoCheck", "photoPage", "photoCopy", "photoInvalid", "photoPrefix", "shortcuts", "done",
   "ocrUnavailable", "snipUnavailable", "best", "closest", "chosenReferences", "citedHere", "recentlyAdded",
