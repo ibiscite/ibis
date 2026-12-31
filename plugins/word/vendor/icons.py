@@ -13,7 +13,7 @@ if hashlib.sha512(archive.read_bytes()).digest() != base64.b64decode(integrity):
 
 scene = Path(__file__).parents[1] / "scene.mjs"
 names = """search dismiss refresh chevron-down chevron-up chevron-right warning error info
-           text-font language link arrow-left document-search checkmark more-horizontal add copy document-pdf""".split()
+           text-font language link arrow-left document-search checkmark more-horizontal edit add copy document-pdf""".split()
 aliases = {"refresh": "arrow_clockwise", "error": "error_circle", "language": "translate"}
 paths = []
 with tarfile.open(archive) as icons:

@@ -202,7 +202,7 @@ fn vendored_art_is_unchanged() {
     let icons: String = glyph.captures_iter(paths).map(symbol).collect();
     assert_eq!(
         digest(icons.as_bytes()),
-        "ecf7ed67696cb5440e8bb8c6b21e7e60bb81f8ecbd7516a4b8df58a2e6ffada5"
+        "da9456d8d0d6eea3982f90fc249f02c160a7c5848b08bde26164ba12eb3b2e5e"
     );
     assert!(read("plugins/word/vendor/README.md").contains("@fluentui/svg-icons 1.1.347"));
     assert!(read("plugins/word/vendor/LICENSE-fluent-system-icons.txt").contains("Microsoft Corporation"));
