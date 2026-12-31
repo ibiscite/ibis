@@ -5,16 +5,17 @@ private extension PickerCitationLine {
 
     func canDisclose(in scene: PickerScene) -> Bool {
         // Keep chosen works visible while search is empty or a reference needs attention.
-        showsPreview && !scene.sections.isEmpty && !references.contains { $0.problem != nil }
+        showsPreview && scene.hasResults && !references.contains { $0.problem != nil }
     }
 }
 
 private extension PickerScene {
-    // After Add clears the query, the references become the list. Keep the
-    // preview and delivery controls in the same place as during search.
+    // A search with no matches can still have a section. Give the list back
+    // to the chosen works instead of hiding them behind an empty result.
+    var hasResults: Bool { sections.contains { !$0.rows.isEmpty } }
+
     var showsChosenList: Bool {
-        sections.isEmpty && peek == nil && empty == nil && clue == nil && !searching
-            && citation?.showsPreview == true && citation?.references.isEmpty == false
+        !hasResults && peek == nil && !searching && citation?.references.isEmpty == false
     }
 }
 
@@ -406,12 +407,13 @@ struct SceneBody: View {
     // off the window. Short previews keep their natural height.
     @ViewBuilder private func previewText(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
         let text = citationText(line, in: scene)
-        if driver.referencesExpanded || scene.sections.isEmpty {
+        if driver.referencesExpanded || scene.showsChosenList {
             ViewThatFits(in: .vertical) {
                 text.fixedSize(horizontal: false, vertical: true)
                 ScrollView { text.frame(maxWidth: .infinity, alignment: .leading) }
             }
             .frame(maxHeight: scale.bodyPoints * 5, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
         } else {
             text.lineLimit(2).truncationMode(.middle)
         }
