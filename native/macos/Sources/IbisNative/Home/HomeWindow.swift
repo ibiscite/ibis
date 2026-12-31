@@ -188,7 +188,7 @@ private struct HomeRoot: View {
             }
         }
         .visibilityPriority(.high)
-        ToolbarItem(placement: .primaryAction) {
+        ToolbarItem(id: "ibis.filter", placement: .primaryAction) {
             let filtering = store.section == .library
             let label = SettingsDeclaration.text(filtering ? "home-local-filter" : "home-export-references")
             let tools = store.reports[.thisDocument]?.tools
@@ -204,10 +204,11 @@ private struct HomeRoot: View {
                 Label(label, systemImage: filtering ? filter : "arrow.up.doc")
             }
             .help(label)
+            .accessibilityLabel(Text(label))
             .accessibilityValue(Text(filtering ? store.filterValue : ""))
-            .menuIndicator(.hidden)
             .disabled(filtering ? store.library == nil : store.busy || tools?.exports.isEmpty != false)
         }
+        .visibilityPriority(.high)
         ToolbarItem(id: "ibis.add", placement: .primaryAction) {
             ZStack {
                 if store.section == .thisDocument {
@@ -262,7 +263,7 @@ private struct HomeRoot: View {
             } label: {
                 Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
             }
-            .menuIndicator(.hidden)
+            .accessibilityLabel(Text(PickerWords.text(.actionsTitle)))
             .popover(isPresented: $choosingStyle) {
                 if store.model != nil {
                     CitationStyleSearch(prompt: SettingsDeclaration.text("palette-search-formats"), defaultLabel: SettingsDeclaration.text("settings-format-default"),

@@ -3,8 +3,7 @@ import SwiftUI
 extension HomeStore {
     var librarySummary: String {
         guard let library else { return "" }
-        guard !libraryRows.isEmpty else { return library.matches }
-        let count = chosen.isEmpty ? library.matches :
+        let count = chosen.isEmpty || libraryRows.isEmpty ? library.matches :
             library.selectionLabel.replacingOccurrences(of: "%n", with: String(chosen.count))
         return [count, library.scope, library.note ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
@@ -16,6 +15,7 @@ struct HomeLibraryBrowser: View {
     @ObservedObject var store: HomeStore
     @State private var removal: HomeLibraryRow?
     @FocusState private var listFocused: Bool
+    @Environment(\.appearsActive) private var active
     @Environment(\.dynamicTypeSize) private var size
     @State private var noticeHeight: CGFloat = 0
 
@@ -173,24 +173,34 @@ struct HomeLibraryBrowser: View {
                 PendingAdditions(additions: additions)
             }
             ForEach(store.libraryRows, id: \.item) { row in
+                let highlighted = active && listFocused && store.chosen.contains(row.item)
+                let ink = MacLayout.selectionInk(highlighted, otherwise: supportingInk)
                 HStack(spacing: DesignTokens.gapGroup) {
-                    Image(systemName: row.hasPdf ? "doc.richtext" : "text.document")
+                    let icon = Image(systemName: row.hasPdf ? "doc.richtext.fill" : "text.document")
                         .font(.title2)
-                        .foregroundStyle(row.hasPdf ? Color.accentColor : supportingInk)
+                        .foregroundStyle(row.hasPdf ? MacLayout.selectionInk(highlighted, otherwise: .accentColor) : ink)
                         .frame(width: MacLayout.iconWidth + DesignTokens.gapRelated, height: MacLayout.iconWidth + DesignTokens.gapRelated)
-                        .background((row.hasPdf ? Color.accentColor : Color.primary).opacity(MacLayout.hoverOpacity),
+                        .background((row.hasPdf && !highlighted ? Color.accentColor : Color.primary).opacity(MacLayout.hoverOpacity),
                                     in: RoundedRectangle(cornerRadius: DesignTokens.gapRelated))
-                        .accessibilityHidden(!row.hasPdf)
-                        .accessibilityLabel(SettingsDeclaration.text("home-local-pdf"))
+                    if row.hasPdf {
+                        Button { store.openPreview?(row.item) } label: { icon }
+                            .buttonStyle(.plain)
+                            .help(PickerWords.text(.previewOpen))
+                            .accessibilityLabel(SettingsDeclaration.text("home-local-pdf"))
+                            .accessibilityHint(Text(verbatim: "\(PickerWords.text(.previewOpen)) · \(row.title)"))
+                            .disabled(store.busy || store.libraryLoading || store.libraryReadError != nil)
+                    } else {
+                        icon.accessibilityHidden(true)
+                    }
                     VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                         Text(row.title).macTextStyle(.headline).lineLimit(size > .large ? 3 : 2)
                             .help(row.title)
                         if !row.metadata.isEmpty {
-                            Text(row.metadata).macTextStyle(.callout).foregroundStyle(supportingInk)
-                                .lineLimit(row.showKey ? nil : (size > .large ? 2 : 1)).help(row.metadata)
+                            Text(row.metadata).macTextStyle(.callout).foregroundStyle(ink)
+                                .lineLimit(row.showKey ? nil : 2).help(row.metadata)
                         }
                         if let review = row.toReview {
-                            Text(review.detail).macTextStyle(.callout).foregroundStyle(supportingInk)
+                            Text(review.detail).macTextStyle(.callout).foregroundStyle(ink)
                                 .lineLimit(2).help(review.detail)
                         }
                     }
@@ -208,7 +218,7 @@ struct HomeLibraryBrowser: View {
                         .buttonStyle(.borderless)
                         .symbolVariant(inspecting ? .fill : .none)
                         .font(.title3)
-                        .foregroundStyle(inspecting ? Color.accentColor : supportingInk)
+                        .foregroundStyle(inspecting && !highlighted ? Color.accentColor : ink)
                         .help(SettingsDeclaration.text("home-local-details"))
                         .accessibilityHint(row.title)
                         .disabled(store.busy)
@@ -237,12 +247,14 @@ struct HomeLibraryBrowser: View {
         .listStyle(.inset)
         .safeAreaInset(edge: .top, spacing: 0) {
             HStack {
-                Text(store.librarySummary).macTextStyle(.callout).foregroundStyle(supportingInk)
+                Text(store.librarySummary).macTextStyle(.callout).monospacedDigit()
+                    .foregroundStyle(store.chosen.isEmpty ? supportingInk : Color.primary)
+                    .fontWeight(store.chosen.isEmpty ? .regular : .medium)
                     .lineLimit(2).help(store.librarySummary)
                 Spacer()
                 if !store.filterValue.isEmpty {
-                    Button(SettingsDeclaration.text("home-local-clear-filters"), action: store.clearFilters)
-                        .buttonStyle(.borderless)
+                    Button(SettingsDeclaration.text("home-local-clear-filters"), systemImage: "xmark.circle", action: store.clearFilters)
+                        .buttonStyle(.borderless).fixedSize()
                 }
             }
             .padding(.horizontal, DesignTokens.gapSection)
@@ -445,14 +457,25 @@ struct LibraryFiltersMenu: View {
     let library: HomeLibraryView
 
     var body: some View {
+        let sort = SettingsDeclaration.text("home-local-sort")
+        Menu(sort) {
+            Picker(sort, selection: Binding<HomeLibrarySort>(
+                get: { library.sort },
+                set: { store.setLibraryFilter(\.sort, to: $0) }
+            )) {
+                ForEach(library.sorts, id: \.sort) { Text($0.title).tag($0.sort) }
+            }
+            .pickerStyle(.inline)
+        }
+        Divider()
+        // Document history, tags and collections can add hundreds of choices.
+        // Keep them in one submenu so year, PDF and reset are always in reach.
         Picker(SettingsDeclaration.text("home-local-show"), selection: filter(\.list)) {
             Text(SettingsDeclaration.text("home-local-all")).tag(nil as HomeLibraryListId?)
             ForEach(library.lists, id: \.id) { list in
                 Text("\(list.title) (\(list.count))").tag(Optional(list.id))
             }
         }
-        .pickerStyle(.inline)
-        Divider()
         if library.sources.count > 1 {
             Picker(SettingsDeclaration.text("local-origin"), selection: filter(\.source)) {
                 Text(SettingsDeclaration.text("home-local-all")).tag(nil as String?)
@@ -469,12 +492,6 @@ struct LibraryFiltersMenu: View {
                 Text(SettingsDeclaration.text("home-local-with-pdf")).tag(Optional(HomeLibraryPdf.with))
                 Text(SettingsDeclaration.text("home-local-without-pdf")).tag(Optional(HomeLibraryPdf.without))
             }
-        }
-        Picker(SettingsDeclaration.text("home-local-sort"), selection: Binding<HomeLibrarySort>(
-            get: { library.sort },
-            set: { store.setLibraryFilter(\.sort, to: $0) }
-        )) {
-            ForEach(library.sorts, id: \.sort) { Text($0.title).tag($0.sort) }
         }
         Divider()
         Button(SettingsDeclaration.text("home-local-clear-filters"), action: store.clearFilters)
