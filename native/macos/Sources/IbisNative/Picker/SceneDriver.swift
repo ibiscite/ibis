@@ -66,6 +66,7 @@ final class SceneDriver: ObservableObject {
     var searchScreenOnOpen = false
     var visibleRows: [UInt64] = []
     @Published var numbering = false
+    @Published var referencesExpanded = false
     @Published var focusFooter = 0
     @Published var moveToken = 0
     private var capture: PickerTouch?
@@ -143,6 +144,7 @@ final class SceneDriver: ObservableObject {
         let pid = destination?.processIdentifier ?? 0
         let focus = !reload && pid != 0 ? ibis_native_opening_focus(pid) : 0
         openingGeneration += 1
+        referencesExpanded = false
         queuedPress = nil
         scene = nil
         catalog = nil
@@ -295,6 +297,7 @@ final class SceneDriver: ObservableObject {
     }
 
     func type(_ text: String) {
+        if referencesExpanded { referencesExpanded = false }
         if window?.field.stringValue != text { window?.assign(text, selected: false) }
         typed += 1
         enqueue { [weak self, typed, engine] revision in

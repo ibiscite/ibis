@@ -329,7 +329,7 @@ fn draw_preview(
     preview.set_tooltip_text(Some(text));
     preview.set_hexpand(true);
     preview.set_lines(2);
-    preview.set_ellipsize(pango::EllipsizeMode::End);
+    preview.set_ellipsize(pango::EllipsizeMode::Middle);
     if let Some(page) = &citation.add_page
         && scene.buttons.iter().any(|b| b.id == page.button)
     {
@@ -388,6 +388,7 @@ fn draw_preview(
                 .build();
             let picker = Rc::downgrade(picker);
             let scroll = scroll.clone();
+            let preview = preview.clone();
             let update = move |button: &gtk::ToggleButton| {
                 let expanded = button.is_active();
                 content.set_icon_name(if expanded {
@@ -396,6 +397,7 @@ fn draw_preview(
                     "pan-down-symbolic"
                 });
                 button.update_state(&[gtk::accessible::State::Expanded(Some(expanded))]);
+                preview.set_lines(if expanded { 5 } else { 2 });
                 scroll.set_visible(expanded);
             };
             update(&toggle);

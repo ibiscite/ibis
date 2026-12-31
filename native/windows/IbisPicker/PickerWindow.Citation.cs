@@ -35,12 +35,13 @@ public sealed partial class PickerWindow
         ReferencesLabel.Text = citation?.Count ?? "";
         ReferencesBadge.Visibility = Shown(ReferencesLabel.Text.Length > 0);
         // While a citation is written or refused, its references stay in reach.
-        string text = citation?.Text ?? string.Join(" / ", (citation?.References ?? []).Select(reference => reference.Label));
+        string text = citation?.Text ?? string.Join(" / ", (citation?.References ?? []).Select(ReferenceWithLocator));
         CitationPreviewButton.Visibility = Shown(text.Length > 0);
         ShelfChevron.Visibility = Shown(citation?.References.Length > 0);
         if (citation is null || text.Length == 0)
         {
             Preview.Text = "";
+            ExpandedCitation.Text = "";
             return;
         }
         if (addPage is not null && citation.AddPage is { } missing)
@@ -57,20 +58,43 @@ public sealed partial class PickerWindow
                 link.Click += (_, _) => invokePage();
                 PagePreview.Inlines.Add(link);
                 AppendDisplayRuns(PagePreview.Inlines, missing.After, singleLine: true);
-                ToolTipService.SetToolTip(PagePreview, missing.Description);
             }
         }
         else if (citation is { Text: not null, Display: { } display })
             ShowDisplay(Preview, display, text, singleLine: true);
         else
             Preview.Text = text;
+        // The engine can keep the previous render while updating a locator, or omit it in this style.
+        string[] locators = citation.Text is not null && (citation.Writing || citation.LeftOut is not null)
+            ? citation.References.Where(reference => LocatorText(reference) is not null).Select(ReferenceWithLocator).ToArray()
+            : [];
         string[] problems = citation.References.Select(reference => reference.Problem).OfType<string>().Distinct().ToArray();
         CitationProblems.Text = string.Join("\n", problems);
         AutomationProperties.SetName(CitationPreviewButton, string.Join(", ",
-            new[] { citation.Replaces, SettingsDeclaration.Text("token", text), citation.LeftOut, citation.Count }.OfType<string>()));
+            new[] { citation.Replaces, SettingsDeclaration.Text("token", text), citation.LeftOut, citation.Count }
+                .OfType<string>().Concat(locators)));
         AutomationProperties.SetHelpText(CitationPreviewButton, CitationProblems.Text);
-        ToolTipService.SetToolTip(CitationPreviewButton, string.Join("\n", problems.Prepend(text)));
+        string tooltip = string.Join("\n", locators.Concat(problems).Prepend(text));
+        ToolTipService.SetToolTip(CitationPreviewButton, tooltip);
+        ToolTipService.SetToolTip(PagePreview, citation.AddPage is { } page ? $"{tooltip}\n{page.Description}" : tooltip);
     }
+
+    // Only repeat the preview inside the scroll area when the shelf clipped it.
+    private void UpdateExpandedCitation()
+    {
+        bool trimmed = referencesOpen && Preview.Visibility == Visibility.Visible && Preview.IsTextTrimmed;
+        ExpandedCitation.Visibility = Shown(trimmed);
+        if (!trimmed || scene?.Citation is not { } citation) return;
+        if (citation is { Text: { } text, Display: { } display })
+            ShowDisplay(ExpandedCitation, display, text, singleLine: false);
+        else
+            ExpandedCitation.Text = citation.Text ?? Preview.Text;
+    }
+
+    private static string? LocatorText(PickerReference reference) => reference.Note ?? reference.Details.Locator?.Value;
+
+    private static string ReferenceWithLocator(PickerReference reference) =>
+        LocatorText(reference) is { Length: > 0 } locator ? $"{reference.Label} · {locator}" : reference.Label;
 
     /// <summary>Preserve the engine's typography, inheriting the foreground of the whole citation.</summary>
     internal static void ShowDisplay(TextBlock target, DisplayTree display, string fallback, bool singleLine) =>
@@ -113,17 +137,20 @@ public sealed partial class PickerWindow
         }
     }
 
-    private void CitationPreviewClicked(object sender, RoutedEventArgs args) => ToggleReferences();
+    private void CitationPreviewClicked(object sender, RoutedEventArgs args)
+    {
+        if (scene is not { Panel: null, Citation.References.Length: > 0 }) return;
+        ToggleReferences();
+        CitationPreviewButton.Focus(FocusState.Programmatic);
+    }
 
-    private void ToggleReferences(bool focusFirst = true)
+    private void ToggleReferences()
     {
         referencesOpen = !referencesOpen && scene is { Panel: null, Citation.References.Length: > 0 };
         ShowPanel(scene);
         ShowBands();
         if (!referencesOpen)
             Search.Focus(FocusState.Programmatic);
-        else if (focusFirst)
-            (PanelContent.Children.FirstOrDefault() as Control)?.Focus(FocusState.Programmatic);
     }
 
     /// <summary>Left at the start of the search goes to the part added last.</summary>
@@ -132,7 +159,7 @@ public sealed partial class PickerWindow
         if (scene is not { Panel: null, Citation.References: { } references } ||
             Array.FindLastIndex(references, reference => reference.Added) is not (>= 0 and var last))
             return false;
-        if (!referencesOpen) ToggleReferences(focusFirst: false);
+        if (!referencesOpen) ToggleReferences();
         return (PanelContent.Children.ElementAtOrDefault(last) as Control)?.Focus(FocusState.Keyboard) is true;
     }
 
@@ -172,16 +199,19 @@ public sealed partial class PickerWindow
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            line.Children.Add(new FontIcon { Glyph = reference.Added ? "\uE73E" : "\uE8A5", FontSize = 14 });
+            var mark = new FontIcon { Glyph = reference.Added ? "\uE73E" : "\uE8A5", FontSize = 14 };
+            AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
+            line.Children.Add(mark);
             if (reference.Menu.Any(group => group.Buttons.Length > 0))
             {
                 var more = new FontIcon { Glyph = "\uE712", FontSize = 16 };
+                AutomationProperties.SetAccessibilityView(more, AccessibilityView.Raw);
                 Grid.SetColumn(more, 2);
                 line.Children.Add(more);
             }
             var text = new StackPanel();
             text.Children.Add(PanelText(reference.Label, "BodyStrongTextBlockStyle"));
-            if (reference.Note is { } note)
+            if (LocatorText(reference) is { } note)
                 text.Children.Add(PanelText(note, "SecondaryCaptionTextBlockStyle"));
             if (reference.Problem is { } problem)
                 text.Children.Add(PanelText(problem, "CitationProblemStyle"));
@@ -196,7 +226,7 @@ public sealed partial class PickerWindow
                 Padding = new Thickness(DesignTokens.GapGroup, DesignTokens.GapTight, DesignTokens.GapGroup, DesignTokens.GapTight),
             };
             AutomationProperties.SetName(row, string.Join(", ",
-                new[] { reference.Label, reference.Note, reference.Problem }.OfType<string>()));
+                new[] { reference.Label, LocatorText(reference), reference.Problem }.OfType<string>()));
             if (reference.Added) AutomationProperties.SetItemStatus(row, SettingsDeclaration.Text("cited"));
             var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
             TrackFlyout(menu);

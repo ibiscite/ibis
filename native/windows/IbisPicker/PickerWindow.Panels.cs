@@ -20,6 +20,7 @@ public sealed partial class PickerWindow
         var references = shown?.Citation?.References ?? [];
         referencesOpen &= panel is null && references.Length > 0;
         ShelfChevron.Glyph = referencesOpen ? "\uE70E" : "\uE70D";
+        UpdateExpandedCitation();
         CitationProblems.Visibility = Shown(!referencesOpen && CitationProblems.Text.Length > 0);
         ShowPaper(shown?.Peek);
         ShowMenu(panel as PickerPanelMenu);
@@ -51,6 +52,8 @@ public sealed partial class PickerWindow
                 break;
         }
         PanelArea.Visibility = Shown(PanelContent.Children.Count > 0);
+        if (!wasOpen && referencesOpen)
+            PanelArea.ChangeView(null, 0, null, true);
         if (wasOpen && PanelArea.Visibility == Visibility.Collapsed && active)
             FocusPicker();
         ApplyFrame();

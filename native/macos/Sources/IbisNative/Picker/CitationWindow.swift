@@ -577,6 +577,11 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         }
         if event.keyCode == 53 {
             guard !event.isARepeat else { return true }
+            if store.referencesExpanded, scene.panel == nil, scene.peek == nil {
+                store.referencesExpanded = false
+                focusSearch()
+                return true
+            }
             touch = .button(id: "escape", on: nil)
         } else if case let .menu(_, _, groups, marked, _, _) = scene.panel {
             guard acceptsMenuChoice(scene) else {

@@ -225,7 +225,11 @@
                 <!-- What lies over the list: the references of the citation, the fields of one, or a question. -->
                 <ScrollViewer x:Name="PanelArea" Padding="{StaticResource PickerDetailsInset}" Visibility="Collapsed"
                               HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                    <StackPanel x:Name="PanelContent" Spacing="{StaticResource GapTight}" />
+                    <StackPanel Spacing="{StaticResource GapTight}">
+                        <TextBlock x:Name="ExpandedCitation" Visibility="Collapsed" FontSize="16" TextWrapping="Wrap"
+                                   IsTextSelectionEnabled="True" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
+                        <StackPanel x:Name="PanelContent" Spacing="{StaticResource GapTight}" />
+                    </StackPanel>
                 </ScrollViewer>
                 <!-- Commands, formats or files to choose from. Search filters them. -->
                 <Grid x:Name="MenuArea" Visibility="Collapsed">

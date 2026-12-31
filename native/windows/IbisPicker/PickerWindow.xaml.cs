@@ -71,6 +71,7 @@ public sealed partial class PickerWindow : Window
     {
         this.demo = demo;
         InitializeComponent();
+        Preview.IsTextTrimmedChanged += (_, _) => UpdateExpandedCitation();
         SettingsDeclaration.Mirror(this);
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
         Title = SettingsDeclaration.Text("pickerWindow");

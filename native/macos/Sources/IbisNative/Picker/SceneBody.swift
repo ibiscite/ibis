@@ -10,7 +10,6 @@ struct SceneBody: View {
     @State private var hoveredNotice: UInt64?
     @FocusState private var focusedReference: String?
     @FocusState private var footer: String?
-    @State private var showReferences = false
     @State private var focusOnExpansion: String?
     @State private var rows: [UInt64] = []
     private var scale: PickerScale { PickerScale(driver.textSize) }
@@ -66,7 +65,9 @@ struct SceneBody: View {
                             if let id = scene.formatButton { button(id, in: scene, title: scene.format) }
                             else { Text(verbatim: scene.format) }
                             ForEach(scene.footer, id: \.self) { id in
-                                button(id, in: scene).focused($footer, equals: id)
+                                button(id, in: scene)
+                                    .buttonStyle(.accessoryBar)
+                                    .focused($footer, equals: id)
                             }
                         }
                         ViewThatFits(in: .horizontal) {
@@ -93,7 +94,6 @@ struct SceneBody: View {
             } else { ProgressView().controlSize(.small) }
         }
         .onChange(of: driver.openingGeneration) {
-            showReferences = false
             focusOnExpansion = nil
         }
         .dropDestination(for: String.self) { texts, _ in
@@ -356,6 +356,35 @@ struct SceneBody: View {
         .anchor(.citationQuote, if: ReviewState.requested != nil)
     }
 
+    @ViewBuilder private func citationText(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
+        if let page = line.addPage {
+            HStack(spacing: 0) {
+                Text(CitationText.styled(page.before, scale: scale, style: .title3))
+                button(page.button, in: scene, title: page.label).accessibilityLabel(page.description)
+                Text(CitationText.styled(page.after, scale: scale, style: .title3))
+            }
+        } else if let tree = line.display {
+            Text(CitationText.styled(tree, fallback: line.text ?? "", scale: scale, style: .title3))
+        } else if let text = line.text {
+            Text(verbatim: text).font(scale.font(.title3))
+        }
+    }
+
+    // A long citation can scroll in the expanded shelf without pushing delivery
+    // off the window. Short previews keep their natural height.
+    @ViewBuilder private func previewText(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
+        let text = citationText(line, in: scene)
+        if driver.referencesExpanded || scene.sections.isEmpty {
+            ViewThatFits(in: .vertical) {
+                text.fixedSize(horizontal: false, vertical: true)
+                ScrollView { text.frame(maxWidth: .infinity, alignment: .leading) }
+            }
+            .frame(maxHeight: scale.bodyPoints * 5, alignment: .leading)
+        } else {
+            text.lineLimit(2).truncationMode(.middle)
+        }
+    }
+
     private func shelf(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
         let preview = line.addPage != nil || line.display != nil || line.text != nil
         // Leave chosen works in reach while the search is empty.
@@ -365,37 +394,25 @@ struct SceneBody: View {
             if preview {
                 HStack(spacing: scale.iconGap) {
                     quote
-                    Group {
-                        if let page = line.addPage {
-                            HStack(spacing: 0) {
-                                Text(CitationText.styled(page.before, scale: scale, style: .title3))
-                                button(page.button, in: scene, title: page.label).accessibilityLabel(page.description)
-                                Text(CitationText.styled(page.after, scale: scale, style: .title3))
-                            }
-                        } else if let tree = line.display {
-                            Text(CitationText.styled(tree, fallback: line.text ?? "", scale: scale, style: .title3))
-                        } else if let text = line.text {
-                            Text(verbatim: text).font(scale.font(.title3))
-                        }
-                    }
-                    .lineLimit(2)
-                    .help(line.text ?? "")
-                    .frame(maxWidth: .infinity, minHeight: scale.bodyPoints * 2.8, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture { if disclose && line.addPage == nil { showReferences.toggle() } }
-                    .anchor(.citationText, if: ReviewState.requested != nil)
+                    previewText(line, in: scene)
+                        .help(line.text ?? "")
+                        .frame(maxWidth: .infinity, minHeight: scale.bodyPoints * 2.8, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { if disclose && line.addPage == nil { driver.referencesExpanded.toggle() } }
+                        .anchor(.citationText, if: ReviewState.requested != nil)
                     if disclose {
-                        Button { showReferences.toggle() } label: {
+                        Button { driver.referencesExpanded.toggle() } label: {
                             HStack(spacing: scale.tightSpacing) {
                                 if let count = line.count { Text(verbatim: count).font(scale.labelFont) }
-                                Image(systemName: showReferences ? "chevron.up" : "chevron.down")
+                                Image(systemName: driver.referencesExpanded ? "chevron.up" : "chevron.down")
                                     .frame(width: DesignTokens.target, height: DesignTokens.target)
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(line.count ?? PickerWords.text(.chosenReferences))
-                        .accessibilityAddTraits(showReferences ? .isSelected : [])
+                        .accessibilityValue(line.text ?? "")
+                        .accessibilityAddTraits(driver.referencesExpanded ? .isSelected : [])
                         .anchor(.citationDisclosure, if: ReviewState.requested != nil)
                     }
                 }
@@ -407,7 +424,7 @@ struct SceneBody: View {
             }
             if line.writing { ProgressView().controlSize(.small) }
             if let loss = line.leftOut { Text(verbatim: loss).foregroundStyle(supportingInk) }
-            if !disclose || showReferences {
+            if !disclose || driver.referencesExpanded {
                 referenceList(line, in: scene, preview: preview)
                     .onAppear {
                         // The target must be mounted before SwiftUI can give it focus.
@@ -420,9 +437,9 @@ struct SceneBody: View {
         }
         .onChange(of: driver.moveToken) {
             guard let id = line.references.last(where: { $0.added })?.id else { return }
-            if disclose && !showReferences {
+            if disclose && !driver.referencesExpanded {
                 focusOnExpansion = id
-                showReferences = true
+                driver.referencesExpanded = true
             } else { focusedReference = id }
         }
         .onChange(of: focusedReference) { _, id in
@@ -493,7 +510,7 @@ struct SceneBody: View {
         return HStack(spacing: scale.spacing) {
             ForEach(choices.filter { $0 != "repeat" }, id: \.self) { id in
                 if (id == "details" || id.hasPrefix("remove:")), let spec = scene.buttons.first(where: { $0.id == id }) {
-                    RowButton(symbol: id == "details" ? "chevron.down" : "xmark.circle", title: spec.label, key: spec.keys.first) {
+                    RowButton(symbol: id == "details" ? "pencil" : "xmark.circle", title: spec.label, key: spec.keys.first) {
                         driver.click(id, in: scene, on: on)
                     }
                     .foregroundStyle(supportingInk)
