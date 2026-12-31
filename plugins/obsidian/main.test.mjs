@@ -45,6 +45,7 @@ const obsidian = {
       };
     }
     addCommand(c) { this.commands.push(c); }
+    addRibbonIcon(icon, title, click) { this.ribbon = { icon, title, click }; }
     addSettingTab(tab) { this.settingsTab = tab; }
     registerView() {}
     registerEditorExtension() {}
@@ -74,6 +75,7 @@ const obsidian = {
     setInstructions(instructions) { this.instructions = instructions; }
   },
   TFile: class {},
+  addIcon(id, svg) { obsidian.icons ??= new Map(); obsidian.icons.set(id, svg); },
   setIcon(element, icon) { element.icon = icon; },
   normalizePath: (path) => path.replace(/\/+/g, "/").replace(/^\/|\/$/g, "") || "/",
   MarkdownView: class {},
@@ -1045,6 +1047,7 @@ test("on a phone, citations show as a computer last read them, found again after
   reader.data = JSON.parse(JSON.stringify({ shown: plugin.shown }));
   await reader.onload();
   assert.equal(reader.engine, undefined);
+  assert.equal(reader.ribbon, undefined);
   const read = await Phone.written(reader, "# A\n\n🏮 A line written on the phone.\n\nAs [@dale2025] says; [@missing2020] and [@new2027].", "A.md");
   assert.deepEqual(
     read.citations.map((one) => [one.source, one.cited.place.line, one.cited.place.column, one.runs && one.runs.map((run) => run.text).join("")]),
@@ -1505,6 +1508,43 @@ test("Ibis with no library chosen says what to do, not how it failed", { skip: !
   notices.length = 0;
   await ready.onUserEnable();
   assert.deepEqual(notices, ["Ibis is ready. Type @ in a note to cite."]);
+});
+
+test("the desktop Ibis ribbon opens the active editor and leaves reading view alone", async (t) => {
+  const { plugin, editor } = await modal({ command: "" });
+  const view = { editor, getMode: () => "preview" };
+  plugin.app.workspace.getActiveViewOfType = () => view;
+  let opened;
+  t.mock.method(Modal.prototype, "open", function () { opened = this; });
+  assert.equal(plugin.ribbon.icon, "ibis-citation");
+  assert.equal(plugin.ribbon.title, "Ibis: Insert citation");
+  assert.match(obsidian.icons.get(plugin.ribbon.icon), /fill="currentColor"/);
+  assert.ok(plugin.commands.some(({ id }) => id === "insert-citation"));
+  plugin.ribbon.click();
+  assert.equal(opened, undefined);
+  assert.match(notices.at(-1), /open a note in editing view/i);
+  view.getMode = () => "source";
+  plugin.ribbon.click();
+  assert.equal(opened.editor, editor);
+  assert.equal(editor.transactions.length, 0);
+});
+
+test("enable notices reflect the library choice and the vault's citation trigger", async () => {
+  const { plugin } = await modal({ command: "" });
+  let libraries = [];
+  plugin.engine.call = async (method, params) => {
+    assert.equal(method, "libraries");
+    assert.deepEqual(params, { action: "list" });
+    return { libraries };
+  };
+  await plugin.onUserEnable();
+  assert.match(notices.at(-1), /no library is chosen yet/);
+  libraries = [{ name: "Invented library" }];
+  await plugin.onUserEnable();
+  assert.match(notices.at(-1), /type @ in a note/i);
+  plugin.settings.suggest = false;
+  await plugin.onUserEnable();
+  assert.match(notices.at(-1), /use Ibis: Insert citation in a note/i);
 });
 
 test("a reference note made before, here or by another plugin, is opened instead of a new one", () => {

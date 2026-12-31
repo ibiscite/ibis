@@ -267,6 +267,7 @@ const WORDS = {
     "openBase": "افتح القاعدة",
     "openNoteFor": "افتح ملاحظة \u2068{key}\u2069",
     "openNotePlaceholder": "افتح ملاحظة مرجع: ابحث بالمؤلف أو العنوان أو السنة أو المفتاح",
+    "openNoteToCite": "Open a note in editing view to insert a citation.",
     "openReference": "Open cited reference in Zotero or Ibis",
     "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "افتح ملاحظة المرجع",
@@ -287,6 +288,7 @@ const WORDS = {
     "quoted": "«\u2068{quote}\u2069»",
     "readOnComputer": "افتح هذه الملاحظة مرةً على حاسوب عليه Ibis لتظهر مراجعها هنا أيضًا.",
     "ready": "\u200fIbis جاهز. اكتب @ في ملاحظة لإدراج استشهاد.",
+    "readyInsert": "Ibis is ready. Use Ibis: Insert citation in a note.",
     "referenceNotes": "ملاحظات المراجع",
     "referencesBase": "قاعدة المراجع",
     "referencesBaseAbout": "قاعدة في المجلد أعلاه تسرد ملاحظات مراجعك حسب السنة، مع عرض مجمّع حسب النوع. تُنشأ أول مرة تفتحها.",
@@ -564,6 +566,7 @@ const WORDS = {
     "openBase": "Open base",
     "openNoteFor": "Open note for \u2068{key}\u2069",
     "openNotePlaceholder": "Open the note for a reference: search by author, title, year or key",
+    "openNoteToCite": "Open a note in editing view to insert a citation.",
     "openReference": "Open cited reference in Zotero or Ibis",
     "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "Open reference note",
@@ -584,6 +587,7 @@ const WORDS = {
     "quoted": "“\u2068{quote}\u2069”",
     "readOnComputer": "Open this note once on a computer with Ibis, and its references show here too.",
     "ready": "Ibis is ready. Type @ in a note to cite.",
+    "readyInsert": "Ibis is ready. Use Ibis: Insert citation in a note.",
     "referenceNotes": "Reference notes",
     "referencesBase": "References base",
     "referencesBaseAbout": "A base in the folder above that lists your reference notes by year, with a view grouped by type. Made the first time you open it.",
@@ -861,6 +865,7 @@ const WORDS = {
     "openBase": "Abrir base",
     "openNoteFor": "Abrir la nota de \u2068{key}\u2069",
     "openNotePlaceholder": "Busca por autor, título, año o clave de cita para abrir la nota de una referencia",
+    "openNoteToCite": "Open a note in editing view to insert a citation.",
     "openReference": "Open cited reference in Zotero or Ibis",
     "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "Abrir nota de referencia",
@@ -881,6 +886,7 @@ const WORDS = {
     "quoted": "“\u2068{quote}\u2069”",
     "readOnComputer": "Abre esta nota una vez en un ordenador con Ibis para ver aquí sus referencias.",
     "ready": "Ibis está listo. Escribe @ en una nota para citar.",
+    "readyInsert": "Ibis is ready. Use Ibis: Insert citation in a note.",
     "referenceNotes": "Notas de referencia",
     "referencesBase": "Base de referencias",
     "referencesBaseAbout": "Se crea al abrirla por primera vez en la carpeta indicada arriba. Muestra tus notas de referencia por año y ofrece una vista agrupada por tipo.",
@@ -1155,6 +1161,7 @@ const WORDS = {
     "openBase": "ベースを開く",
     "openNoteFor": "\u2068{key}\u2069 のノートを開く",
     "openNotePlaceholder": "著者、タイトル、年、キーで検索して参考文献のノートを開く",
+    "openNoteToCite": "Open a note in editing view to insert a citation.",
     "openReference": "Open cited reference in Zotero or Ibis",
     "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "参考文献ノートを開く",
@@ -1175,6 +1182,7 @@ const WORDS = {
     "quoted": "「\u2068{quote}\u2069」",
     "readOnComputer": "Ibisが入ったコンピューターでこのノートを一度開くと、ここでも参考文献を表示できます。",
     "ready": "Ibisの準備ができました。ノートに @ を入力すると引用できます。",
+    "readyInsert": "Ibis is ready. Use Ibis: Insert citation in a note.",
     "referenceNotes": "参考文献ノート",
     "referencesBase": "参考文献ベース",
     "referencesBaseAbout": "上のフォルダにあるベースです。参考文献ノートを年順に並べ、種類別のビューも用意します。初めて開いたときに作成します。",
@@ -1449,6 +1457,7 @@ const WORDS = {
     "openBase": "打开数据库",
     "openNoteFor": "打开 \u2068{key}\u2069 的笔记",
     "openNotePlaceholder": "打开参考文献的笔记：按作者、标题、年份或键搜索",
+    "openNoteToCite": "Open a note in editing view to insert a citation.",
     "openReference": "Open cited reference in Zotero or Ibis",
     "openReferenceFor": "Open \u2068{key}\u2069 in Zotero or Ibis",
     "openReferenceNote": "打开参考文献笔记",
@@ -1469,6 +1478,7 @@ const WORDS = {
     "quoted": "“\u2068{quote}\u2069”",
     "readOnComputer": "在安装了 Ibis 的电脑上打开一次此笔记，此处也会显示参考文献。",
     "ready": "Ibis 已就绪。在笔记中输入 @ 即可引用。",
+    "readyInsert": "Ibis is ready. Use Ibis: Insert citation in a note.",
     "referenceNotes": "参考文献笔记",
     "referencesBase": "参考文献数据库",
     "referencesBaseAbout": "上述文件夹中的一个数据库，按年份列出你的参考文献笔记，并有一个按类型分组的视图。首次打开时创建。",
@@ -1631,6 +1641,8 @@ const SCENES = {
   }
 };
 // End of generated words.
+
+const IBIS_RIBBON_ICON = "<svg width=\"100\" height=\"100\" viewBox=\"23 21 66 66\" fill=\"currentColor\">\n  <!-- Derived from brand/exports/ibis-mark-flat.svg. The eye is a cutout. -->\n  <path d=\"M31.8 80.4C30.8 70.6 25.7 62.5 27.8 51.2C29.5 43.5 33.1 37.8 38.9 34.3A4.25 4.25 0 0 1 43.1 41.7C39.8 43.6 37.5 47.1 36.2 52.9C34.4 61.7 39.2 69.4 40.2 79.6A4.25 4.25 0 0 1 31.8 80.4Z\"/>\n  <path fill-rule=\"evenodd\" d=\"M41 25C62 25.5 77 39 84.5 69C75 50 63 41.5 45.4 42.9A9.5 9.5 0 1 1 41 25ZM45.6 32.5A2.1 2.1 0 1 0 41.4 32.5A2.1 2.1 0 1 0 45.6 32.5Z\"/>\n</svg>";
 
 // Generated by node scripts/gen.mjs from the engine method rows.
 const deadlineMs = {
@@ -2907,7 +2919,7 @@ const sceneStyle = `
 
 // src/settings.js
 // SPDX-License-Identifier: MIT
-const { Component, EditorSuggest, HoverPopover, ItemView, Keymap, MarkdownRenderChild, MarkdownRenderer, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, normalizePath, setIcon } = require("obsidian");
+const { Component, EditorSuggest, HoverPopover, ItemView, Keymap, MarkdownRenderChild, MarkdownRenderer, MarkdownView, Modal, Notice, Plugin, PluginSettingTab, Setting, SuggestModal, TFile, addIcon, normalizePath, setIcon } = require("obsidian");
 // On a phone or tablet there is no ibis to run: citations show from what a
 // computer wrote into the synced data.json, and nothing else runs.
 const DESKTOP = require("obsidian").Platform?.isDesktopApp !== false;
@@ -6240,10 +6252,17 @@ class IbisPlugin extends Plugin {
     this.engine = vaultLibraries(this);
     // For other plugins and scripts: app.plugins.plugins.ibis.api.v1.
     this.api = { v1: api(this) };
+    const insert = (editor, view) => new CitationWindow(this, editor, view).open();
     this.addCommand({
       id: "insert-citation",
       name: word("insertCitation"),
-      editorCallback: (editor, view) => new CitationWindow(this, editor, view).open(),
+      editorCallback: insert,
+    });
+    addIcon("ibis-citation", IBIS_RIBBON_ICON);
+    this.addRibbonIcon("ibis-citation", `Ibis: ${word("insertCitation")}`, () => {
+      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+      if (view?.getMode() !== "source") return new Notice(word("openNoteToCite"));
+      insert(view.editor, view);
     });
     this.addCommand({
       id: "fill-next-mark",
@@ -6423,8 +6442,9 @@ class IbisPlugin extends Plugin {
   async onUserEnable() {
     if (!DESKTOP) return;
     try {
-      await this.engine.call("libraries", { action: "list" });
-      new Notice(word("ready"));
+      const { libraries } = await this.engine.call("libraries", { action: "list" });
+      if (!libraries.length) return new Notice(NO_LIBRARY_CHOSEN, 15_000);
+      new Notice(word(this.settings.suggest && this.settings.trigger === "@" ? "ready" : "readyInsert"));
     } catch (error) {
       new Notice(error.message, 15_000);
     }

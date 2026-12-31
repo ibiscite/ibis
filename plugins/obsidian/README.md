@@ -108,7 +108,9 @@ Better BibTeX), or in a BibTeX, BibLaTeX, CSL-JSON or RIS file.
 1. Install [Ibis](https://ibiscite.org/get/).
 2. In Obsidian, open Settings › Community plugins, search for **Ibis**,
    install it and turn it on.
-3. Type `@` in a note, or give **Ibis: Insert citation** a hotkey.
+3. Open a note in editing view. Click the Ibis bird in the left ribbon, type
+   `@`, or run **Ibis: Insert citation** from the Command palette. You can
+   give the command a hotkey in Obsidian Settings.
 
 The plugin reads the libraries you chose in the Ibis app, such as Zotero, so
 open Ibis once and pick one. To use a file or Zotero without the app's
@@ -119,7 +121,8 @@ or what to do first.
 The plugin also comes with Ibis. In the Ibis app, open Settings › Editors ›
 Obsidian: it lists the vaults Obsidian knows,
 and turning one on installs the plugin there, turns it on and keeps it up to
-date. On the command line, `ibis obsidian setup --vault ~/Notes`,
+date. If the vault was already open and Ibis does not appear, reopen the vault
+so Obsidian reads the changed plugin settings. On the command line, `ibis obsidian setup --vault ~/Notes`,
 `ibis obsidian status`, `update` and `remove --vault FOLDER` do the same. Ibis
 checks only vaults you choose. You can also set up or remove a synced copy.
 Removing Ibis keeps your notes and the plugin settings in `data.json`. Or copy `main.js`, `manifest.json` and

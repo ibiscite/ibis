@@ -4127,6 +4127,7 @@ obsidian-no-note-named = No note named { $links }.
 obsidian-zotero-failed = Ibis: Zotero couldn’t open { $key }.
 obsidian-view = References
 obsidian-open-a-note = Open a note to see what it cites.
+obsidian-open-note-to-cite = Open a note in editing view to insert a citation.
 obsidian-note-unreadable = Ibis couldn’t read this note’s citations: { $reason }
 obsidian-cites-nothing-yet = This note cites nothing yet.
 obsidian-cites-nothing = Ibis: this note cites nothing in your libraries yet.
@@ -4259,6 +4260,7 @@ obsidian-read-on-computer = Open this note once on a computer with Ibis, and its
 obsidian-no-library-chosen = Ibis: no library is chosen yet. Choose one in the Ibis app, or name a library file or turn on Zotero in this plugin’s settings.
 # Said once, when the plugin is turned on and Ibis answers.
 obsidian-ready = Ibis is ready. Type @ in a note to cite.
+obsidian-ready-insert = Ibis is ready. Use Ibis: { obsidian-insert-citation } in a note.
 # Under a key no library holds: a library key a letter or two away, or the one reference the key's words name.
 obsidian-did-you-mean = Did you mean { $keys }?
 # A link that writes $key in place of the missing key wherever the note cites it.
