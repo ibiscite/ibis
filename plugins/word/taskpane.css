@@ -209,7 +209,6 @@ kbd {
 #insert-form > :not(.citation-fields), .document-shelf > :not(details) { flex: none; }
 .citation-fields, .document-shelf details { overflow: auto; min-block-size: 0; }
 @media (max-height: 400px) {
-  #insert-form { max-block-size: 50%; }
   .document-shelf { max-block-size: 72%; }
   #insert-form, .document-shelf { gap: 4px; padding-block: 4px; }
   .search-band { padding-block: 4px; }
