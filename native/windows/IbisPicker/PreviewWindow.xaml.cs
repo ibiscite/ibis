@@ -48,6 +48,7 @@ public sealed partial class PreviewWindow : Window
     private XamlRoot? xamlRoot;
     private bool opening;
     private bool navigating;
+    private bool sidebarFolded;
 
     internal PreviewWindow(WinPreviewTarget target, string? printed = null, string? find = null, string? libraryFile = null,
         Func<Func<PickerEngine, Task>, Task>? pickerTurn = null, Action? refreshPicker = null,
@@ -75,9 +76,10 @@ public sealed partial class PreviewWindow : Window
         WindowChrome.Extend(this, Chrome, Word("preview-window"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 760));
 
-        var sidebar = Button("preview-sidebar", Symbol.List, ToggleSidebar, always: true);
+        Chrome.PaneToggleRequested += (_, _) => ToggleSidebar();
         backButton = Button("preview-back", Symbol.Back, () => _ = Step(new PreviewWireInputBack(NumberShown)));
         forwardButton = Button("preview-forward", Symbol.Forward, () => _ = Step(new PreviewWireInputForward(NumberShown)));
+        Toolbar.PrimaryCommands.Add(new AppBarSeparator { DynamicOverflowOrder = 2 });
         indicator = Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage());
         findButton = Button("preview-find", Symbol.Find, () => ShowFind());
         Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage(), secondary: true);
@@ -88,19 +90,19 @@ public sealed partial class PreviewWindow : Window
         share = Button("preview-share", Symbol.Share, () => _ = Share());
         AutomationProperties.SetAutomationId(share, "PreviewShare");
         backButton.DynamicOverflowOrder = forwardButton.DynamicOverflowOrder = 2;
-        sidebar.DynamicOverflowOrder = indicator.DynamicOverflowOrder = 3;
-        findButton.DynamicOverflowOrder = 3;
+        indicator.DynamicOverflowOrder = findButton.DynamicOverflowOrder = 3;
         original = Button("preview-open-original", Symbol.OpenFile, () => _ = RunAction("open"), secondary: true);
         zotero = Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
         Button("preview-page-text", Symbol.Page, () => _ = RunAction("read-page"), secondary: true);
         Button("preview-shortcuts", Symbol.Keyboard, () => _ = ShowShortcuts(), secondary: true, always: true);
         citeThrough = Button("preview-cite-through-page", Symbol.Add, () => _ = RunAction("cite-through"), secondary: true);
+        Toolbar.SecondaryCommands.Add(new AppBarSeparator());
         Button("preview-previous-page", Symbol.Previous, () => StepPage(-1), secondary: true);
         Button("preview-next-page", Symbol.Next, () => StepPage(1), secondary: true);
         Button("preview-zoom-in", Symbol.ZoomIn, () => _ = Step(new PreviewWireInputLarger(Factor, NumberShown), false), secondary: true);
         Button("preview-zoom-out", Symbol.ZoomOut, () => _ = Step(new PreviewWireInputSmaller(Factor, NumberShown), false), secondary: true);
         Button("preview-fit-width", Symbol.FullScreen, ResetZoom, secondary: true);
-        Button("preview-zoom-reset", Symbol.Zoom, ResetZoom, secondary: true);
+        Button("preview-actual-size", Symbol.Zoom, () => _ = Step(new PreviewWireInputZoom(1000), false), secondary: true);
         FindField.PlaceholderText = Word("preview-find-hint");
         AutomationProperties.SetName(FindField, FindField.PlaceholderText);
         AutomationProperties.SetName(PreviousMatch, Word("reader-previous-match"));
@@ -112,7 +114,19 @@ public sealed partial class PreviewWindow : Window
         Inferred.Text = Word("preview-inferred");
         Layout.SizeChanged += (_, args) =>
         {
-            if (args.NewSize.Width < 650) Sidebar.Visibility = Visibility.Collapsed;
+            double width = args.NewSize.Width;
+            Sidebar.Width = Math.Clamp(width / 5, 180, 220);
+            ArrangeFindStatus();
+            if (width < 650 && (args.PreviousSize.Width >= 650 || args.PreviousSize.Width == 0))
+            {
+                sidebarFolded = Sidebar.Visibility == Visibility.Visible;
+                Sidebar.Visibility = Visibility.Collapsed;
+            }
+            else if (width >= 650 && sidebarFolded)
+            {
+                sidebarFolded = false;
+                Sidebar.Visibility = Visibility.Visible;
+            }
         };
         ShowSection(Section.Contents);
 
@@ -144,6 +158,16 @@ public sealed partial class PreviewWindow : Window
     }
 
     private static string Word(string id) => SettingsDeclaration.Text(id);
+
+    private void ArrangeFindStatus()
+    {
+        // Keep the query and navigation on one line even when OCR is offered.
+        bool below = Layout.ActualWidth < 650 || ScanPages.Visibility == Visibility.Visible;
+        if ((Grid.GetRow(FindStatus) == 1) == below) return;
+        Grid.SetRow(FindStatus, below ? 1 : 0);
+        Grid.SetColumn(FindStatus, below ? 0 : 3);
+        Grid.SetColumnSpan(FindStatus, below ? 5 : 1);
+    }
 
     /// <summary>A command on the open document, which waits until there is one unless it is `always` on.</summary>
     private AppBarButton Button(string? key, Symbol symbol, Action clicked, bool secondary = false, bool always = false)
@@ -232,7 +256,7 @@ public sealed partial class PreviewWindow : Window
         }
         catch (PreviewFailure error)
         {
-            ReferenceTitle.Text = error.Failure.Title;
+            SetTitle(error.Failure.Title);
             ShowProblem(error.Failure.Message, retry: error.Failure.Retry, recovery: error.Failure.Recovery);
         }
         catch (PickerRequestException error) { ShowProblem(error.Error.Text, retry: true); }
@@ -432,12 +456,16 @@ public sealed partial class PreviewWindow : Window
             RecoveryActions.Children.Add(action);
     }
 
+    private void SetTitle(string name, string? authors = null, string? year = null)
+    {
+        Title = Chrome.Title = string.IsNullOrWhiteSpace(name) ? Word("preview-window") : name;
+        Chrome.Subtitle = string.Join(" · ", new[] { authors, year }.Where(part => !string.IsNullOrWhiteSpace(part)));
+        AutomationProperties.SetName(Chrome, Chrome.Subtitle.Length == 0 ? Title : $"{Title} · {Chrome.Subtitle}");
+    }
+
     private void ShowReference(WinPreviewDoc opened)
     {
-        ReferenceTitle.Text = opened.Title;
-        ReferenceAuthors.Text = opened.Authors ?? "";
-        ReferenceYear.Text = opened.Year is null ? "" : (ReferenceAuthors.Text.Length == 0 ? "" : "· ") + opened.Year;
-        ReferenceByline.Visibility = ReferenceAuthors.Text.Length + ReferenceYear.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SetTitle(opened.Title, opened.Authors, opened.Year);
         AutomationProperties.SetName(Viewport, opened.Title);
         UpdateActions();
     }
@@ -503,6 +531,7 @@ public sealed partial class PreviewWindow : Window
         screen = next;
         ScanPages.Content = next.Scans;
         ScanPages.Visibility = next.Scans is null ? Visibility.Collapsed : Visibility.Visible;
+        ArrangeFindStatus();
         MatchCount.Text = next.Matches;
         if (Shown == Section.Matches) UpdateSidebar();
         if (next.More is null && next.Search != 0)
