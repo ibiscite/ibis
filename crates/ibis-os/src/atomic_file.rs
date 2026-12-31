@@ -599,13 +599,18 @@ pub fn open_elsewhere(path: &Path) -> InUse {
 /// macOS counts a reader as a possible writer too, so a brief read gets time to end.
 fn let_go(path: &Path) -> InUse {
     let until = Instant::now() + Duration::from_millis(300);
-    loop {
-        let answer = open_elsewhere(path);
-        if !cfg!(target_os = "macos") || answer != InUse::Yes || Instant::now() >= until {
-            return answer;
-        }
+    let mut answer = open_elsewhere(path);
+    while cfg!(target_os = "macos") && answer == InUse::Yes && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
+        // Once a handle is known to be open, only an explicit all-clear
+        // can supersede that answer. A timed-out retry proves nothing.
+        let next = open_elsewhere(path);
+        if next == InUse::Unknown {
+            break;
+        }
+        answer = next;
     }
+    answer
 }
 
 /// `ibis` started with this and a path answers for that file, and ends.
