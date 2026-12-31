@@ -123,14 +123,15 @@ public sealed partial class PickerWindow
         if (pressed == "Control+c" && (focused is TextBlock { SelectedText.Length: > 0 } ||
             focused is TextBox { SelectionLength: > 0 } box && !(searchSelectionIsSeeded && box == Search)))
             return false;
-        // The window opened the list of references, so Escape folds it away first.
-        if (pressed == "Escape" && referencesOpen)
+        // Automatic rows are ordinary content. Only an explicitly opened
+        // disclosure consumes Escape and blocks Return from Search.
+        if (pressed == "Escape" && referenceChoice is true)
         {
             if (!repeat)
                 ToggleReferences();
             return true;
         }
-        if (referencesOpen && pressed == "Return") return true;
+        if (referenceChoice is true && pressed == "Return") return true;
         if (focused is Button part && PanelContent.Children.IndexOf(part) is >= 0 and var place && MovePart(place, pressed, repeat))
             return true;
         // The menu is on its way. Return must not cite from the list it covers.

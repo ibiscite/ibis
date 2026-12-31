@@ -495,8 +495,10 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
              f"the focused page field with {value!r} and Format closed")
 
     def edit_first(value):
-        invoke("CitationPreviewButton")
-        invoke("EditFirst")
+        # The chosen works already occupy the list when Search is empty.
+        if not snapshot(action="EditFirst").get("chosen"):
+            invoke("CitationPreviewButton")
+            invoke("EditFirst")
         invoke("details")
         expect_page(value)
 

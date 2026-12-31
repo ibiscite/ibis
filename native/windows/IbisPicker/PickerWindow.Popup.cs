@@ -479,6 +479,7 @@ public sealed partial class PickerWindow
         bool shown = AppWindow.IsVisible;
         openFlyout?.Hide();
         HidePeek();
+        referenceChoice = null;
         referencesOpen = false;
         if (shown && !forDelivery)
             SayLeft();

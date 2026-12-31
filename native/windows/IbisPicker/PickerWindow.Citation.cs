@@ -13,6 +13,7 @@ public sealed partial class PickerWindow
 {
     // The list of references is folded out by the window. Everything in it comes from the scene.
     private bool referencesOpen;
+    private bool? referenceChoice;
     private Action? invokePage;
     private PickerAddPage? pageLink;
     private (Gesture? At, ulong From)? reorder;
@@ -146,7 +147,7 @@ public sealed partial class PickerWindow
 
     private void ToggleReferences()
     {
-        referencesOpen = !referencesOpen && scene is { Panel: null, Citation.References.Length: > 0 };
+        referenceChoice = !referencesOpen;
         ShowPanel(scene);
         ShowBands();
         if (!referencesOpen)

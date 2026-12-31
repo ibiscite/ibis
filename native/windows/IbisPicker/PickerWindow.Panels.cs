@@ -18,7 +18,12 @@ public sealed partial class PickerWindow
     {
         var panel = shown?.Panel;
         var references = shown?.Citation?.References ?? [];
-        referencesOpen &= panel is null && references.Length > 0;
+        // Use the vacant results area after Add. A disclosure choice lasts
+        // until the next query, even when the preview finishes rendering.
+        if (panel is not null || references.Length == 0) referenceChoice = null;
+        referencesOpen = panel is null && references.Length > 0 && (referenceChoice ??
+            (shown is { Searching: false, Empty: null, Clue: null, Peek: null } && Search.Text.Length == 0 &&
+             shown.Sections.All(section => section.Rows.Length == 0) && references.All(reference => reference.Added)));
         ShelfChevron.Glyph = referencesOpen ? "\uE70E" : "\uE70D";
         UpdateExpandedCitation();
         CitationProblems.Visibility = Shown(!referencesOpen && CitationProblems.Text.Length > 0);
