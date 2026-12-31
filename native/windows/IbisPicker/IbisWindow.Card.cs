@@ -245,7 +245,7 @@ public sealed partial class IbisWindow
                     }
                 }
                 if (row.Preview is { Monospaced: true }) text.FontFamily = new FontFamily(PickerWindow.Monospace);
-                text.IsTextSelectionEnabled = true;
+                text.IsTextSelectionEnabled = row.Preview?.Selectable ?? true;
                 AutomationProperties.SetAutomationId(text, row.Id);
                 AutomationProperties.SetLiveSetting(text, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
                 panel.Children.Add(text);
@@ -297,7 +297,6 @@ public sealed partial class IbisWindow
         content.Children.Add(extra);
         CardButton? Button(CardRole role) => card.Buttons.FirstOrDefault(button => button.Role == role);
         CardButton? Second() => Button(CardRole.Back) ?? Button(CardRole.More);
-        dialog.DefaultButton = ContentDialogButton.Primary;
         dialog.PrimaryButtonClick += (_, args) =>
         {
             args.Cancel = true;
@@ -330,8 +329,10 @@ public sealed partial class IbisWindow
             extra.IsEnabled = other?.Enabled == true;
             extra.Visibility = other == null ? Visibility.Collapsed : Visibility.Visible;
             dialog.CloseButtonText = Button(CardRole.Cancel)?.Label ?? "";
-            dialog.PrimaryButtonText = Button(CardRole.Main)?.Label ?? "";
-            dialog.IsPrimaryButtonEnabled = Button(CardRole.Main)?.Enabled == true;
+            var main = Button(CardRole.Main);
+            dialog.PrimaryButtonText = main?.Label ?? "";
+            dialog.IsPrimaryButtonEnabled = main?.Enabled == true;
+            dialog.DefaultButton = main is null || main.Explicit == true ? ContentDialogButton.None : ContentDialogButton.Primary;
             dialog.SecondaryButtonText = Second()?.Label ?? "";
             dialog.IsSecondaryButtonEnabled = Second()?.Enabled == true;
             message.Text = error ?? card.Message ?? "";

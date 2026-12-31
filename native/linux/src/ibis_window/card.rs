@@ -625,12 +625,14 @@ impl Sheet {
         if row.line.is_none() {
             for text in &row.details {
                 let line = dim(text);
-                let styled = row.preview.iter().flat_map(|preview| &preview.styled);
-                if let Some(runs) = styled.into_iter().find(|runs| runs.iter().map(|run| run.text.as_str()).collect::<String>() == *text) {
-                    line.set_markup(&runs_markup(runs.iter()));
-                }
-                if row.preview.as_ref().is_some_and(|preview| preview.monospaced) {
-                    line.add_css_class("monospace");
+                if let Some(preview) = &row.preview {
+                    line.set_selectable(preview.selectable);
+                    if let Some(runs) = preview.styled.iter().find(|runs| runs.iter().map(|run| run.text.as_str()).collect::<String>() == *text) {
+                        line.set_markup(&runs_markup(runs.iter()));
+                    }
+                    if preview.monospaced {
+                        line.add_css_class("monospace");
+                    }
                 }
                 part.append(&line);
             }
@@ -762,10 +764,13 @@ impl Sheet {
         for shown in card.buttons {
             match shown.role {
                 CardRole::Main => {
+                    let explicit = shown.explicit;
                     let main = self.action(home, shown);
                     self.apply.set_child(Some(&main));
                     self.apply.set_visible(true);
-                    self.dialog.set_default_widget(Some(&main));
+                    if !explicit {
+                        self.dialog.set_default_widget(Some(&main));
+                    }
                 }
                 CardRole::Cancel => self.cancel.set_label(&shown.label),
                 CardRole::Back | CardRole::More | CardRole::Extra => self.actions.append(&self.action(home, shown)),
@@ -1193,6 +1198,37 @@ mod tests {
         assert_eq!(menu.selected(), 1);
         home.show_card(card.clone(), false);
         let sheet = home.library.card.borrow().clone().unwrap();
+        // Acknowledging a PDF review must be deliberate, even on a reused dialog.
+        let mut locked = card.clone();
+        locked.buttons[1].explicit = true;
+        let mut preview = told("SharePreview", None, &["Tides"]);
+        preview.preview = Some(ibis_core::contract::home::CardPreview {
+            first: 0,
+            entries: 1,
+            selectable: false,
+            monospaced: false,
+            styled: vec![],
+            urls: false,
+            filename: None,
+            folder: false,
+            cloud: false,
+            save: None,
+        });
+        locked.rows = vec![preview.clone()];
+        home.show_card(locked, false);
+        assert!(sheet.dialog.default_widget().is_none());
+        assert!(sheet.apply.child().unwrap().is_sensitive());
+        let selectable = |row| {
+            sheet
+                .row(&home, row)
+                .first_child()
+                .and_downcast::<gtk::Label>()
+                .unwrap()
+                .is_selectable()
+        };
+        assert!(!selectable(&preview));
+        preview.preview.as_mut().unwrap().selectable = true;
+        assert!(selectable(&preview));
         let mut unchanged = card.clone();
         unchanged.buttons.retain(|button| button.role != CardRole::Main);
         home.show_card(unchanged, false);
