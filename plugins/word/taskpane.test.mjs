@@ -27,7 +27,14 @@ function spreadsheet() {
     get valuesAsJson() { return Array.from({ length: rows }, (_, i) => [sheet.cells[i]?.value ?? { type: "Empty" }]); },
     set valuesAsJson(value) { put.push([this.address, value]); },
     get hasSpill() { return sheet.cells.slice(0, rows).some(cell => cell?.spill); },
-    getSpecialCellsOrNullObject() { return { isNullObject: !sheet.cells.slice(0, rows).some(cell => cell?.formula) }; },
+    getSpecialCellsOrNullObject(kind) {
+      assert.equal(kind, "Formulas");
+      const overlap = sheet.cells.slice(0, rows).some(cell => cell?.formula);
+      return {
+        isNullObject: !(overlap || sheet.formulaOutsideSelection),
+        getIntersectionOrNullObject: () => ({ isNullObject: !overlap }),
+      };
+    },
     getMergedAreasOrNullObject() { return { isNullObject: !sheet.cells.slice(0, rows).some(cell => cell?.merged) }; },
     getResizedRange(extraRows, extraColumns) {
       assert.equal(extraColumns, 0);
@@ -53,6 +60,7 @@ const stringCell = (basicValue) => ({ type: "String", basicValue });
 
 test("Excel appends to one plain text cell and stores formula-like input as literal text", async () => {
   const { sheet, put, doc } = spreadsheet();
+  sheet.formulaOutsideSelection = true;
   const value = "=Charted\nin\tMay";
   sheet.cells = [{ value: stringCell(value) }];
   await doc.type("Vale");

@@ -19,7 +19,13 @@ export async function excelSelection(office, nowhere, bibliography, excel = glob
     const formulas = range.getSpecialCellsOrNullObject("Formulas");
     const merged = range.getMergedAreasOrNullObject();
     await context.sync();
-    if (!formulas.isNullObject || !merged.isNullObject || range.hasSpill !== false) throw new Error(nowhere);
+    if (!merged.isNullObject || range.hasSpill !== false) throw new Error(nowhere);
+    if (!formulas.isNullObject) {
+      // Only a formula inside the actual destination can block the write.
+      const overlap = formulas.getIntersectionOrNullObject(range);
+      await context.sync();
+      if (!overlap.isNullObject) throw new Error(nowhere);
+    }
     const values = range.valuesAsJson.map(([cell]) => cell);
     if (values.some(cell => cell.type !== "Empty" && (bibliography || cell.type !== "String"
       || typeof cell.basicValue !== "string" || cell.properties || cell.referencedValues))) throw new Error(nowhere);
