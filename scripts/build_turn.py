@@ -15,7 +15,7 @@ from time import monotonic, sleep, time
 
 QUEUE = Path(os.environ.get("HOME") or Path.home()) / ".cache/ibis-build"
 TURN_WAIT = 60 * 60
-QUIET_WAIT = 5 * 60
+QUIET_WAIT = 15
 SUITE_LIMIT = 45 * 60
 GIB = 1 << 30
 # People work on this computer too: free disk to start with, and to stop at.
@@ -113,7 +113,8 @@ def turn(limit=None):
         return
     QUEUE.mkdir(parents=True, exist_ok=True)
     # Before taking the turn, so that nobody else is held up by it.
-    wait_until(quiet, QUIET_WAIT, "This computer is busy. Waiting up to five minutes.")
+    # A sustained load should reduce parallelism rather than stall every short rebuild.
+    rested = wait_until(quiet, QUIET_WAIT, f"This computer is busy. Waiting up to {QUIET_WAIT} seconds.")
     with (QUEUE / "turn.lock").open("a") as lock:
         if not wait_until(lambda: take(lock), TURN_WAIT, "Waiting for another build to finish."):
             sys.exit("Build stopped after waiting 60 minutes for a turn.")
@@ -123,7 +124,8 @@ def turn(limit=None):
         if disk() < DISK_START:
             sys.exit("Build stopped. Less than 20 GiB of disk is free. Remove your own finished builds first.")
         env = dict(os.environ, IBIS_BUILD_TURN="1")
-        env.setdefault("CARGO_BUILD_JOBS", str(max(1, min(4, free // (2 * GIB)))))
+        jobs = min(4, free // (2 * GIB)) if rested else 1
+        env.setdefault("CARGO_BUILD_JOBS", str(jobs))
         letting_go = Timer(limit, lock.close) if limit else None
         if letting_go:
             letting_go.daemon = True

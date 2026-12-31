@@ -82,6 +82,10 @@ with build_turn.turn():
             self.assertFalse(free())
             self.assertTrue(build_turn.wait_until(free, 5, "Waiting"))
 
+    def test_a_busy_machine_starts_with_one_job_after_a_short_wait(self):
+        with mock.patch.multiple(build_turn, quiet=lambda: False, QUIET_WAIT=0), build_turn.turn() as env:
+            self.assertEqual(env["CARGO_BUILD_JOBS"], "1")
+
     def test_too_little_memory_stops_the_build(self):
         with mock.patch.multiple(build_turn, available=lambda: build_turn.GIB), \
                 contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(SystemExit, "2 GiB"), build_turn.turn():
