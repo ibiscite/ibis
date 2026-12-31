@@ -139,8 +139,10 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         libraryButton.target = self
         libraryButton.action = #selector(openLibraryChooser)
         libraryButton.isHidden = true
-        libraryButton.widthAnchor.constraint(equalToConstant: DesignTokens.control).isActive = true
-        search.addArrangedSubview(libraryButton)
+        // Keep Search and its clear button still when the chooser disappears as you type.
+        let slot = NSStackView(views: [libraryButton])
+        slot.widthAnchor.constraint(equalToConstant: DesignTokens.control).isActive = true
+        search.addArrangedSubview(slot)
         search.alignment = .centerY
         search.addSubview(glyph)
         glyph.translatesAutoresizingMaskIntoConstraints = false

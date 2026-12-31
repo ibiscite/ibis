@@ -208,14 +208,17 @@ private struct HomeRoot: View {
             .menuIndicator(.hidden)
             .disabled(filtering ? store.library == nil : store.busy || tools?.exports.isEmpty != false)
         }
-        ToolbarItem(placement: .primaryAction) {
-            if store.section == .thisDocument {
-                Button(SettingsDeclaration.text("home-choose-document"), systemImage: "doc.badge.plus", action: store.chooseDocument)
-                    .help(SettingsDeclaration.text("home-choose-document"))
-                    .disabled(store.busy)
-            } else {
-                libraryAdd
+        ToolbarItem(id: "ibis.add", placement: .primaryAction) {
+            ZStack {
+                if store.section == .thisDocument {
+                    Button(SettingsDeclaration.text("home-choose-document"), systemImage: "doc.badge.plus", action: store.chooseDocument)
+                        .help(SettingsDeclaration.text("home-choose-document"))
+                        .disabled(store.busy)
+                } else {
+                    libraryAdd
+                }
             }
+            .labelStyle(.iconOnly)
         }
         .visibilityPriority(.high)
         ToolbarSpacer(.fixed, placement: .primaryAction)
@@ -234,15 +237,18 @@ private struct HomeRoot: View {
             .help(label)
             .disabled(store.busy || (library ? store.chosen.isEmpty || store.libraryLoading || store.libraryReadError != nil : store.bibliography == nil))
         }
-        ToolbarItem(placement: .primaryAction) {
-            if let check = document?.checkAction {
-                HomeActionButton(store: store, action: check, symbol: "checklist")
-            } else {
-                Button(SettingsDeclaration.text("home-local-details"), systemImage: "sidebar.right", action: store.toggleReferencePane)
-                    .symbolVariant(store.libraryPane == nil ? .none : .fill)
-                    .help(SettingsDeclaration.text("home-local-details"))
-                    .disabled(store.section != .library || (store.librarySelection == nil && store.libraryPane == nil))
+        ToolbarItem(id: "ibis.inspect", placement: .primaryAction) {
+            ZStack {
+                if let check = document?.checkAction {
+                    HomeActionButton(store: store, action: check, symbol: "checklist")
+                } else {
+                    Button(SettingsDeclaration.text("home-local-details"), systemImage: "sidebar.right", action: store.toggleReferencePane)
+                        .symbolVariant(store.libraryPane == nil ? .none : .fill)
+                        .help(SettingsDeclaration.text("home-local-details"))
+                        .disabled(store.section != .library || (store.librarySelection == nil && store.libraryPane == nil))
+                }
             }
+            .labelStyle(.iconOnly)
         }
         .visibilityPriority(.high)
         ToolbarItem(placement: .primaryAction) {
