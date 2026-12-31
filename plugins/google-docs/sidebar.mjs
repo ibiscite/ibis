@@ -32,7 +32,7 @@ const element = (tag, text) => {
   el.textContent = text;
   return el;
 };
-let key, token, picked, stopPicking, busy = false, currentStyle;
+let key, token, picked, stopPicking, busy = false, currentStyle, commandNumber = 0;
 
 // Ibis keeps this connection until someone disconnects it. The key never leaves
 // this browser: Apps Script properties would send it to Google, and another
@@ -138,6 +138,7 @@ function failed(error) {
 }
 async function perform(work) {
   if (busy) return;
+  commandNumber++;
   busy = true;
   document.body.setAttribute("aria-busy", "true");
   tell("");
@@ -251,13 +252,16 @@ async function repairPlain(chosen, shown) {
 let listed, looking = false, pageTyped = false;
 const listing = ({ id, tab, prefs, fields }) => JSON.stringify([id, tab, prefs, fields.map(f => [f.id, f.code, f.text, f.held])]);
 async function lookAgain() {
-  if (busy || looking || main.hidden || pageTyped || !get("use-style").hidden) return;
+  // A page, a pending style or a command can arrive while Docs is answering.
+  const started = commandNumber;
+  const late = () => busy || started !== commandNumber || main.hidden || pageTyped || !get("use-style").hidden;
+  if (looking || late()) return;
   looking = true;
   try {
     const doc = googleDocument(), now = await doc.held();
-    if (busy) return;
-    if (listing(now) === listed) await listPlain(doc, () => busy);
-    else await listDocument(null, doc, () => busy);
+    if (late()) return;
+    if (listing(now) === listed) await listPlain(doc, late);
+    else await listDocument(null, doc, late);
   } catch { /* The next command says what is wrong. */ }
   finally { looking = false; }
 }
@@ -277,6 +281,8 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
   const { citations, bibliography } = surveyed;
   const settings = await reviewCitations("google-docs", surveyed, rpc);
   if (late()) return;
+  await listPlain(doc, late).catch(() => { if (!late()) get("plain-area").hidden = true; });
+  if (late()) return;
   get("import-word").disabled = !!snapshot.prefs;
   get("return-word").hidden = !snapshot.source;
   get("style-comments").textContent = citations.length ? words.styleComments : "";
@@ -294,8 +300,6 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
   get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited]
     : listHeld ? [element("small", why(bibliography))] : []));
   get("unlink").hidden = get("download").hidden = !citations.length && !bibliography;
-  await listPlain(doc, late).catch(() => { get("plain-area").hidden = true; });
-  if (late()) return;
   listed = listing(shown);
   pageTyped = false;
   const rows = get("citations");

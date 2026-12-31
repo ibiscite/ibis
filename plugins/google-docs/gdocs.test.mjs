@@ -1354,13 +1354,20 @@ test("a repair is refused when the words moved since the person saw them", async
 test("the list follows what a person changed in the text, but keeps a page being typed", async () => {
   const doc = await Doc.cited("Maps");
   const { elements, document } = await openedSidebar(doc);
-  const page = () => elements.citations.children[0].children[1].children[1].children[0];
-  const said = doc.line.value;
+  const [page, save] = pageRow(elements).children;
   assert.equal(elements.citations.children[0].children[0].textContent, "(Vale, 2024)");
-  page().oninput();
-  doc.edit(1, 1 + said.length, "My own words");
+  doc.offset = doc.line.value.length;
+  await doc.insert("fen2023");
+  // The list starts checking for edits as the pointer enters the sidebar.
+  const checking = document.documentElement.onmouseenter();
+  page.value = "27";
+  page.oninput();
+  await checking;
   await document.documentElement.onmouseenter();
-  assert.equal(elements.citations.children[0].children[0].textContent, "(Vale, 2024)");
+  assert.equal(pageRow(elements).children[0], page);
+  await save.onclick();
+  assert.match(doc.line.value, /\(Vale, 2024, p\. 27\).*\(Fen, 2023\)/);
+  assert.equal(elements.citations.children.length, 2);
   const again = await openedSidebar(await Doc.cited("Maps"));
   const other = again.elements.citations;
   assert.equal(other.children.length, 1);
