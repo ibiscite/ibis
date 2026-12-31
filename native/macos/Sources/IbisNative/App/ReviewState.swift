@@ -704,7 +704,9 @@ enum ReviewState: String, CaseIterable {
         if !additions.isEmpty && self != .citationDetails {
             await waitFor("the chosen citation") {
                 store.settled && store.citation.filter(\.added).count == additions.count
-                    && store.scene?.citation?.writing != true && store.reviewAnchors[.citationQuote] != nil
+                    && store.scene?.citation?.text?.isEmpty == false && !store.isDelivering
+                    && store.reviewAnchors[.citationText] != nil
+                    && (self != .chosenNoMatches || store.reviewAnchors[.delivery] != nil)
             }
         }
         if self == .peek && store.scene?.peek == nil { trace("closed before capture"); exit(1) }
