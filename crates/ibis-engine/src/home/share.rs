@@ -922,6 +922,42 @@ mod card_tests {
     }
 
     #[test]
+    fn a_press_on_the_card_releases_nothing_once_the_document_changed() {
+        for edit in ["Read [@missing].", "Revised [@lantern2026] and [@missing].", ""] {
+            let mut f = Fixture::new();
+            let path = f.path("review.md");
+            std::fs::write(&path, "Read [@lantern2026] and [@missing].").unwrap();
+            let report = f.run(HomeWork::CheckDocumentLocal { path: path.clone() });
+            assert!(report.result.is_some(), "{}", report.status);
+            let review = card(f.run(HomeWork::ShareCard {
+                source: HomePackSource::CheckedDocument { path: path.clone() },
+                style: None,
+                way: Some(HomeShareAs::Pack),
+            }));
+            if edit.is_empty() {
+                std::fs::remove_file(&path).unwrap();
+            } else {
+                std::fs::write(&path, edit).unwrap();
+            }
+            let press = |revision| HomeWork::Card {
+                revision,
+                act: CardAct::Press {
+                    button: CardRole::Main,
+                    file: None,
+                },
+                typed: vec![],
+            };
+            let refused = f.run(press(review.revision));
+            assert!(refused.status.contains("Check it again"), "{}", refused.status);
+            assert!(
+                !matches!(refused.result, Some(HomeResult::Delivery { .. })),
+                "a changed document was handed over"
+            );
+            assert!(f.jobs.state.recover_lock().last.as_ref().unwrap().released.is_empty());
+        }
+    }
+
+    #[test]
     fn share_card_withholds_the_pack_until_this_review_and_this_press() {
         let mut f = Fixture::new();
         let path = f.path("review.md");

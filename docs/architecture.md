@@ -478,8 +478,7 @@ with one status line and at most one fix, a `PickerFix` id with its label.
 against the schema. The engine ranks Settings search across the same rows that appear in each
 form, including help and choice labels.
 
-The engine reads AI connections when `settings/detail` asks for the relevant
-page. `ibis_engine::agent_apps` shares discovery and edits with `ibis agents`.
+The engine reads AI connections when `settings/ai` asks for the page. `ibis_engine::agent_apps` shares discovery and edits with `ibis agents`.
 The page gives each app's status, any proposed replacement and the request for
 its button, pinned to the observed connection by a revision. The shell sends
 that request once through `settings/ai-change` and refreshes the page. Direct file edits recheck the

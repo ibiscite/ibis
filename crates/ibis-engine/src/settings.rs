@@ -106,7 +106,7 @@ pub struct WebLibraries(Vec<WebLibrary>);
 pub use ibis_core::zotero::WebLibrary;
 
 #[derive(schemars::JsonSchema)]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "only its schema is read, for the limits of WebLibraries")]
 struct WebLibraryList(#[schemars(length(min = 1, max = 32))] Vec<WebLibrary>);
 
 impl WebLibraries {

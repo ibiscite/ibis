@@ -24,7 +24,10 @@ enum Retirement {
 
 #[cfg(test)]
 #[path = "../../tests/support/zotero.rs"]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "the command line's tests stand on the same file and use more of it"
+)]
 pub(crate) mod zotero_fixture;
 #[derive(Default)]
 pub(super) struct Owners {
