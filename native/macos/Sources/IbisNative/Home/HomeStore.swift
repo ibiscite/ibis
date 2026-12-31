@@ -1128,6 +1128,8 @@ final class HomeStore: ObservableObject {
         busy = true
         job = nil
         if destination == .library { libraryNotice = nil }
+        // Dismissing a previous refusal must not hide the next one.
+        if case .libraryChange = work { closedProblem = nil }
         messages[destination] = nil
         switch work {
         case .card(.choose, _, _), .card(.set, _, _):
@@ -1195,6 +1197,7 @@ final class HomeStore: ObservableObject {
                 } else { messages[destination] = problem(error) }
                 if destination == .thisDocument, document == nil { messages[self.section] = messages[destination] }
                 end(section: destination)
+                if case .libraryChange = work { readOverview() }
             }
         }
     }
@@ -1216,8 +1219,9 @@ final class HomeStore: ObservableObject {
             messages[destination] = answer.status
             if destination == .thisDocument, document == nil { messages[section] = answer.status }
             end(section: destination)
-            // Refused when the reference changed: show it as it is now.
-            if case .libraryChange = work { readLibrary() }
+            // Browse alone reads the previous snapshot. Another app may have
+            // saved since the last overview, which can itself cause a refusal.
+            if case .libraryChange = work { readOverview() }
             return
         }
         switch result {
