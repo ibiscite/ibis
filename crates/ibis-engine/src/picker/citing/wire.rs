@@ -222,13 +222,26 @@ impl Session {
     }
 
     pub(in crate::picker) fn resolve(&self, number: u64, touch: PickerTouch) -> Press {
-        let Some(s) = self.screens.iter().find(|s| s.number == number) else {
+        // A change to the destination or composition can stop delivery even
+        // after the old screen has expired. It names no action on that screen.
+        if matches!(
+            touch,
+            PickerTouch::Leave {}
+                | PickerTouch::Composing {}
+                | PickerTouch::Front { .. }
+                | PickerTouch::DocumentStyle { .. }
+                | PickerTouch::Cursor { .. }
+                | PickerTouch::CitationHere { .. }
+        ) {
             return Press::Cancel;
+        }
+        let Some(s) = self.screens.iter().find(|s| s.number == number) else {
+            return Press::Rejected;
         };
         let chooses = matches!(&touch, PickerTouch::Button { id, .. } if id != "escape")
             || matches!(touch, PickerTouch::Mark { .. });
         if chooses && s.filter.as_deref() != self.menu.as_ref().map(Menu::filter) {
-            return Press::Cancel;
+            return Press::Rejected;
         }
         match touch {
             PickerTouch::Selected { text }
@@ -252,11 +265,17 @@ impl Session {
             PickerTouch::Page { page } => Press::Fact(known::Fact::Page(page)),
             PickerTouch::Button { id, on } => {
                 let Some(binding) = s.bindings.iter().find(|b| b.0 == id && b.1 == on) else {
-                    return Press::Cancel;
+                    return Press::Rejected;
                 };
                 let current = matches!(
                     binding.2,
-                    Press::File(..) | Press::Part(_) | Press::ScreenFix(_) | Press::One(_)
+                    Press::File(..)
+                        | Press::Part(_)
+                        | Press::ScreenFix(_)
+                        | Press::One(_)
+                        | Press::Confirm(_)
+                        | Press::SaveAndCite(..)
+                        | Press::Recover(Recovery::Addition(_))
                 ) || matches!(self.menu, Some(Menu::Files(..)))
                     || self.reading.is_some()
                     || id.starts_with("undo-remove-")
@@ -267,7 +286,7 @@ impl Session {
                         .back()
                         .is_some_and(|latest| latest.bindings.contains(binding))
                 {
-                    return Press::Cancel;
+                    return Press::Rejected;
                 }
                 binding.2.clone()
             }
@@ -286,11 +305,11 @@ impl Session {
                 .copied()
                 .flatten()
                 .map(|at| Press::Choose(s.picks[at].row.id.clone()))
-                .unwrap_or(Press::Cancel),
+                .unwrap_or(Press::Rejected),
             PickerTouch::Backspace {} if s.panel.is_none() => Press::Backspace,
             PickerTouch::Reorder { reference, steps } => match s.tokens.get(reference) {
                 Some(Token::Added(id)) => Press::Reorder(*id, steps),
-                _ => Press::Cancel,
+                _ => Press::Rejected,
             },
             PickerTouch::Details {
                 reference,
@@ -301,9 +320,9 @@ impl Session {
                 Some(token) if s.panel.as_ref() == Some(token) => {
                     Press::ChangeDetails(token.clone(), control, locator_kind, details)
                 }
-                _ => Press::Cancel,
+                _ => Press::Rejected,
             },
-            _ => Press::Cancel,
+            _ => Press::Rejected,
         }
     }
 

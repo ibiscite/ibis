@@ -259,7 +259,7 @@ impl Runner {
             if !matches!(
                 input,
                 Input::Press {
-                    what: Press::Cancel,
+                    what: Press::Cancel | Press::Rejected,
                     ..
                 }
             ) {
@@ -2177,13 +2177,12 @@ impl Connection<'_> {
                 r.step(self, Input::Front(front));
             }
             let leave = matches!(press.what, PickerTouch::Leave {});
-            let cancel = matches!(
-                press.what,
-                PickerTouch::Leave {}
-                    | PickerTouch::Composing {}
-                    | PickerTouch::Front { .. }
-                    | PickerTouch::DocumentStyle { .. }
-            );
+            let dismiss = leave || matches!(press.what, PickerTouch::Composing {});
+            let cancel = dismiss
+                || matches!(
+                    press.what,
+                    PickerTouch::Front { .. } | PickerTouch::DocumentStyle { .. }
+                );
             let what = if r.session.practice_words.is_some()
                 && matches!(
                     &press.what,
@@ -2214,7 +2213,14 @@ impl Connection<'_> {
             if leave && self.editor.is_some() {
                 self.leave_editor();
             }
-            if !matches!(what, Press::Recover(citing::Recovery::Addition(_))) {
+            // A stale button or an observation about the destination is not a
+            // dismissal of the saved entry. Leaving or composing still cancels.
+            if dismiss
+                || !matches!(
+                    what,
+                    Press::Cancel | Press::Rejected | Press::Recover(citing::Recovery::Addition(_))
+                )
+            {
                 r.session.entry_undo = None;
             }
             let escape = matches!(what, Press::Escape);

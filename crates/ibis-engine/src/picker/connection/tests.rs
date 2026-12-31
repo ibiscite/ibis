@@ -665,7 +665,19 @@ fn a_pasted_entry_needs_its_own_confirmation_and_does_not_cite() {
         json!(saved)
     );
     assert!(saved.buttons.iter().any(|b| b.id == "undo-entry"));
-    p.touch(&saved, button("undo-entry"), 1);
+    // A second press from the old review, a button missing from its scene
+    // and a change in paste capability must leave this receipt actionable.
+    let again = p.touch(&review, button("confirm-save"), 1);
+    assert!(again.buttons.iter().any(|b| b.id == "undo-entry"));
+    let missing = p.touch(&saved, button("dismiss-notice-stale"), 1);
+    assert!(missing.buttons.iter().any(|b| b.id == "undo-entry"));
+    let away = p.touch(
+        &missing,
+        json!({"touch":"front","paste_ready":false,"copy":"target-changed"}),
+        1,
+    );
+    assert!(away.buttons.iter().any(|b| b.id == "undo-entry"));
+    p.touch(&away, button("undo-entry"), 1);
     assert!(!std::fs::read_to_string(&path).unwrap().contains("Northern Caves"));
 }
 
