@@ -169,9 +169,16 @@ func requireOurs() {
     for _ in 0..<25 {
         let front = NSWorkspace.shared.frontmostApplication
         let focus = attribute(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) }
-        if editor.isEmpty && (front?.processIdentifier == ibis || focus == ibis)
-            || named == nil && ["com.apple.TextEdit", "com.apple.Terminal"].contains(front?.bundleIdentifier)
-                && (focus == nil || focus == front?.processIdentifier) { return }
+        if editor.isEmpty && (front?.processIdentifier == ibis || focus == ibis) { return }
+        if named == nil, let front, focus == nil || focus == front.processIdentifier {
+            if front.bundleIdentifier == "com.apple.Terminal" { return }
+            if front.bundleIdentifier == "com.apple.TextEdit",
+               let path = ProcessInfo.processInfo.environment["IBIS_TRY_DOCUMENT"],
+               let focused = attribute(AXUIElementCreateApplication(front.processIdentifier), kAXFocusedWindowAttribute),
+               documentWindows(AXUIElementCreateApplication(front.processIdentifier), path).contains(where: { CFEqual($0, focused) }) {
+                return
+            }
+        }
         if editor.count == 2, let front, String(front.processIdentifier) == editor[0], focus == nil || focus == front.processIdentifier,
            let window = attribute(AXUIElementCreateApplication(front.processIdentifier), kAXFocusedWindowAttribute),
            let file = URL(string: string(window as! AXUIElement, kAXDocumentAttribute)),
@@ -428,6 +435,17 @@ case "close", "close-document":
     for window in windows {
         if let button = attribute(window, kAXCloseButtonAttribute),
            AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString) == .success { closed += 1 }
+    }
+    if command == "close-document", closed == 1, let instance = NSRunningApplication(processIdentifier: target),
+       instance.bundleIdentifier == "com.apple.TextEdit" {
+        // Only the isolated instance opened for this document, and only if empty.
+        for _ in 0..<10 {
+            if let windows = attribute(app, kAXWindowsAttribute) as? [AnyObject], windows.isEmpty {
+                instance.terminate()
+                break
+            }
+            usleep(50_000)
+        }
     }
     out(["closed": closed])
 default:

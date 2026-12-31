@@ -117,8 +117,6 @@ class MacOS:
 
     @staticmethod
     def preflight(shortcut):
-        if running("TextEdit"):
-            raise Unavailable("Quit TextEdit before the journey; it opens its own invented document")
         if running("IbisNative") and shortcut == DEFAULT_SHORTCUT:
             raise Unavailable(ANOTHER_IBIS)
 
@@ -136,7 +134,7 @@ class MacOS:
             raise Unavailable("The macOS journey helper could not be built") from None
         if not self.helper("trusted")["accessibility"]:
             raise Unavailable("Give this terminal Accessibility access in System Settings > Privacy & Security")
-        self.kept_clipboard = kept_clipboard()
+        self.kept_clipboard = kept_clipboard(wait=30)
         try:
             self.kept_clipboard.__enter__()
         except TimeoutError as error:
@@ -226,13 +224,24 @@ class MacOS:
         return self.helper("front")
 
     def open_document(self, document):
-        subprocess.run(["open", "-a", "TextEdit", str(document)], check=True, timeout=30)
+        # A previous run can leave TextEdit running without windows. Open a
+        # separate instance and accept only its exact disposable document.
+        before = subprocess.run(["pgrep", "-x", "TextEdit"], capture_output=True, text=True, timeout=10)
+        if before.returncode not in (0, 1):
+            raise Unavailable("Cannot identify existing TextEdit processes")
+        existing = set(before.stdout.split())
+        subprocess.run(["open", "-n", "-a", "TextEdit", str(document)], check=True, timeout=30)
+
         def textedit():
             front = self.front()
-            return front if front["bundle"] == "com.apple.TextEdit" else None
-        wait_for(textedit, "TextEdit in front with the invented document")
-        self.editor = textedit()["pid"]
+            pid = front["pid"]
+            if (front["bundle"] == "com.apple.TextEdit" and str(pid) not in existing
+                    and self.helper("document", pid, document).get("available")):
+                return pid
+            return None
+        self.editor = wait_for(textedit, "TextEdit in front with the invented document")
         self.document_path = document
+        os.environ["IBIS_TRY_DOCUMENT"] = str(document)
         wait_for(lambda: self.document().get("text") == JOURNEY_DOCUMENT, "TextEdit shows the invented document")
         def writing():
             return (self.helper("focus").get("pid") == self.editor
@@ -246,7 +255,7 @@ class MacOS:
         self.helper("select", self.editor, self.document_path, start, length)
 
     def document_in_front(self):
-        return self.front()["bundle"] == "com.apple.TextEdit"
+        return self.front()["pid"] == self.editor
 
     def open_collector(self, folder, received):
         title = f"{COLLECTOR_TITLE}-{folder.name}"
@@ -297,6 +306,7 @@ class MacOS:
         self.kept_clipboard.__exit__(None, None, None)
         # A person can open another window while the journey is running.
         if self.editor:
+            os.environ.pop("IBIS_TRY_DOCUMENT", None)
             self.helper("close-document", self.editor, self.document_path)
         if self.collector:
             if self.collector_pid and self.collector_pid > 1:
