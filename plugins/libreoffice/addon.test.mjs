@@ -127,18 +127,34 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   let serial = 0;
   const token = () => String(serial).padStart(32, "0");
   const request = () => join(settings, "libreoffice", `${token()}.json`);
-  const insert = () => script("ibis.oxt", `insert(${token()},${Date.now()},1)`);
-  const send = (reference, style = "apa") => {
+  const insert = (citationToken = token()) => {
+    const now = Date.now();
+    script("ibis.oxt", `insert(${citationToken},${now},${now},1)`);
+  };
+  const arrived = async () => {
+    const receipt = await until(async () => {
+      const text = await readFile(request(), "utf8").catch((error) => {
+        if (error.code === "ENOENT") return "";
+        throw error;
+      });
+      return text && !Object.hasOwn(JSON.parse(text), "citation") && text;
+    }, "Writer's receipt");
+    assert.equal(JSON.parse(receipt), "Arrived");
+  };
+  const send = async (reference, style = "apa") => {
     serial += 1;
-    return writeFile(request(), JSON.stringify({
+    const pending = JSON.stringify({
       token: token(),
       until_ms: Date.now() + 4900,
       citation: { style, references: [reference] },
-    }), { mode: 0o600 });
+    });
+    await writeFile(request(), pending, { mode: 0o600, flag: "wx" });
+    return pending;
   };
   const vale = found("Lanterns");
   await send({ ...vale, locator: { term: "page", value: "7" } });
   insert();
+  await arrived();
   const cited = await until(async () => {
     const now = await look();
     return now.marks.length === 1 && now;
@@ -147,11 +163,10 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   assert.equal(cited.marks[0].text, "(Vale, 2024, p. 7)");
   assert.ok(cited.prefs > 0, "the document's style was saved");
   assert.equal(cited.text.trim(), "Lanterns on blue shelves. (Vale, 2024, p. 7)");
-  // The citation is taken once. With none waiting, as after the picker took one
-  // back to paste it, `insert` says nothing: a message would block the next step.
-  assert.equal(existsSync(request()), false);
+  // Replaying a completed insert leaves both its receipt and the document intact.
   insert();
   assert.deepEqual(await look(), cited);
+  assert.equal(JSON.parse(await readFile(request(), "utf8")), "Arrived");
   // Edit › Undo names the step as the Ibis menu does.
   assert.equal(cited.steps[0], "Add Citation");
   script("probe.oxt", "undo");
@@ -175,11 +190,12 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   // A second citation updates the bibliography in the same step.
   script("probe.oxt", "start");
   const late = token();
-  await send(found("Clouds"));
-  script("ibis.oxt", `insert(${late},${Date.now()},1)`);
+  const pending = await send(found("Clouds"));
+  insert(late);
   assert.deepEqual(await look(), listed);
-  assert.ok(existsSync(request()));
+  assert.equal(await readFile(request(), "utf8"), pending);
   insert();
+  await arrived();
   const both = await until(async () => {
     const now = await look();
     return now.marks.length === 2 && /Clouds/.test(now.sections[0]?.text ?? "") && now;
@@ -210,6 +226,7 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   script("probe.oxt", "start");
   await send({ ...vale, item_data: JSON.stringify(data) });
   insert();
+  await arrived();
   const revised = await until(async () => {
     const now = await look();
     return now.marks.find((mark) => mark.text === edited.marks[0].text && mark.name.includes(data.title)) && now;
@@ -227,6 +244,7 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   script("probe.oxt", "end");
   await send({ ...found("Lanterns"), locator: { term: "page", value: "41" } }, "chicago-notes-bibliography");
   insert();
+  await arrived();
   const noted = await look();
   assert.match(noted.marks[0].text, /41/);
   assert.doesNotMatch(noted.text, /Vale/);
