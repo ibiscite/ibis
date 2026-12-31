@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { libreOffice } from "./writer.mjs";
 
 export const office = libreOffice();
-const windows = process.platform === "win32";
+export const windows = process.platform === "win32";
 export const unopkg = office && join(dirname(office.soffice), windows ? "unopkg.com" : "unopkg");
 
 const writer = !office && "LibreOffice with Python UNO is absent";

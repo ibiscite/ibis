@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { missing, office, unopkg } from "./needs.mjs";
+import { missing, office, unopkg, windows } from "./needs.mjs";
 
 const skip = missing.wordFiles;
 // One test for each document, so writer.rs can run them side by side.
