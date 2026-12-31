@@ -761,12 +761,12 @@ const OPENS_WITHIN: Duration = Duration::from_secs(20);
 /// What waits for Writer: the citation the picker chose.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
+pub struct Request {
     token: String,
-    citation: PickerWordCitation,
+    pub citation: PickerWordCitation,
     /// Instead of a new one: the citation this changes, and what it becomes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    corrected: Option<Corrected>,
+    pub corrected: Option<Corrected>,
     /// Until when Writer may take it, in milliseconds since 1970. A stopped Ibis
     /// can't take it back, and the person may be in another document by then.
     until_ms: u64,
@@ -808,20 +808,17 @@ struct Handoff {
     taken: PathBuf,
 }
 
-/// The claim this process has, locked while it works on the citation.
-static HELD: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
-
-fn let_go() {
-    HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+/// The exclusive right to answer this request. Dropping it releases the lock
+/// even if Writer exits the edit without reporting an outcome.
+pub struct Claim {
+    request: PathBuf,
+    _lock: std::fs::File,
 }
 
-/// Who has a citation after one side tried to take it.
-#[derive(Debug, PartialEq, Eq)]
-enum Taking {
-    Mine,
-    Theirs,
-    /// The file system refused. The other side may still take it.
-    Unknown,
+impl Claim {
+    pub fn answer(self, result: Answer) {
+        let _ = leave(&self.request, &result);
+    }
 }
 
 impl Handoff {
@@ -836,17 +833,10 @@ impl Handoff {
     /// The one step both sides compete for: only one can create the file, on
     /// every system and however late. Renaming the request would not do, because
     /// on Windows two renames of a file that is already open can both succeed.
-    fn take(&self) -> Taking {
-        match create_private(&self.taken) {
-            Ok(claim) => {
-                // Held until the answer, or until this process ends: Ibis waits no longer.
-                let _ = claim.try_lock();
-                *HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(claim);
-                Taking::Mine
-            }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Taking::Theirs,
-            Err(_) => Taking::Unknown,
-        }
+    fn take(&self) -> io::Result<std::fs::File> {
+        let claim = create_private(&self.taken)?;
+        let _ = claim.try_lock();
+        Ok(claim)
     }
 
     /// Whether the process that took the citation still works on it.
@@ -889,19 +879,26 @@ fn sweep(folder: &Path) {
 }
 
 /// The citation for Writer, once. What Ibis took back, or left too long ago, stays out.
-fn take_from(folder: &Path, token: &str) -> Option<(PickerWordCitation, Option<Corrected>)> {
+fn take_from(folder: &Path, token: &str) -> Option<(Request, Claim)> {
     let handoff = Handoff::new(folder, token)?;
     // Read first: a citation that isn't used must not count as taken.
     let request: Request = read(&handoff.request).ok()?;
-    if request.token != token || !fresh(&request) || handoff.take() != Taking::Mine {
+    if request.token != token || !fresh(&request) {
         return None;
     }
+    let lock = handoff.take().ok()?;
     let _ = std::fs::remove_file(&handoff.request);
     // Held up since the check, it may be long over, and Ibis may have pasted.
-    fresh(&request).then_some((request.citation, request.corrected))
+    fresh(&request).then_some((
+        request,
+        Claim {
+            request: handoff.request,
+            _lock: lock,
+        },
+    ))
 }
 
-pub fn take(token: &str) -> Option<(PickerWordCitation, Option<Corrected>)> {
+pub fn take(token: &str) -> Option<(Request, Claim)> {
     take_from(&requests()?, token)
 }
 
@@ -917,15 +914,6 @@ pub(crate) static STAND_IN: std::sync::atomic::AtomicBool = std::sync::atomic::A
 /// A Writer that does this with the token of each citation it is offered.
 #[cfg(test)]
 pub(crate) static TAKES: std::sync::Mutex<Option<fn(&str)>> = std::sync::Mutex::new(None);
-
-/// The claim on this citation, as the add-on's process holds it while it works.
-#[cfg(test)]
-#[cfg(target_os = "linux")]
-pub(crate) fn held(token: &str) -> std::fs::File {
-    let handoff = Handoff::new(&requests().unwrap(), token).unwrap();
-    assert_eq!(handoff.take(), Taking::Mine);
-    HELD.lock().unwrap().take().unwrap()
-}
 
 /// Whether this Ibis's own add-on is in LibreOffice, so a citation can go straight in.
 pub(crate) fn ready() -> bool {
@@ -956,16 +944,6 @@ impl Refusal {
 }
 
 pub type Answer = crate::picker::DocumentEnd<Refusal>;
-
-/// Only the process that took the request may leave an answer in its place.
-pub fn answer(token: &str, result: Answer) {
-    if let Some(handoff) = requests().and_then(|folder| Handoff::new(&folder, token))
-        && handoff.is_taken()
-    {
-        let _ = leave(&handoff.request, &result);
-        let_go();
-    }
-}
 
 /// When the picker opened, and how many windows LibreOffice had then (0 for unknown).
 /// By it Writer knows the document that was in front, the only one that may get the citation.
@@ -1076,9 +1054,8 @@ fn send(
     {
         std::thread::sleep(remaining.min(Duration::from_millis(15)));
     }
-    if handoff.take() == Taking::Mine {
+    if handoff.take().is_ok() {
         // Taken back: a paste may follow, and Writer can no longer get it.
-        let_go();
         let _ = std::fs::remove_file(&handoff.request);
         return None;
     }
@@ -1254,18 +1231,20 @@ mod tests {
             within(4_500),
             || true,
             |token| {
-                taken = Some((token.to_owned(), take_from(folder.path(), token)));
-                let handoff = Handoff::new(folder.path(), token).unwrap();
-                leave(&handoff.request, &Answer::Arrived).unwrap();
+                let (request, claim) = take_from(folder.path(), token).unwrap();
+                taken = Some(request);
+                claim.answer(Answer::Arrived);
+                assert!(take_from(folder.path(), token).is_none());
                 true
             },
         );
         assert_eq!(sent, Some(Given::Ended(Answer::Arrived)));
         // Ibis goes on as soon as Writer has it.
         assert!(started.elapsed() < Duration::from_secs(4));
-        let (token, citation) = taken.unwrap();
-        assert_eq!(citation, Some((invented(), None)));
-        assert_eq!(take_from(folder.path(), &token), None);
+        let request = taken.unwrap();
+        assert_eq!(request.citation, invented());
+        assert_eq!(request.corrected, None);
+        assert!(take_from(folder.path(), &request.token).is_none());
     }
 
     #[test]
@@ -1278,8 +1257,8 @@ mod tests {
             within(1000),
             || true,
             |token| {
-                take_from(folder.path(), token).unwrap();
-                leave(&Handoff::new(folder.path(), token).unwrap().request, &refusal).unwrap();
+                let (_, claim) = take_from(folder.path(), token).unwrap();
+                claim.answer(refusal.clone());
                 true
             },
         );
@@ -1297,9 +1276,7 @@ mod tests {
                 within(100),
                 || true,
                 |token| {
-                    let handoff = Handoff::new(folder.path(), token).unwrap();
-                    assert_eq!(handoff.take(), Taking::Mine);
-                    claim = HELD.lock().unwrap().take();
+                    claim = Some(take_from(folder.path(), token).unwrap().1);
                     true
                 },
             );
@@ -1308,7 +1285,7 @@ mod tests {
             };
             assert_eq!(work.ended(), None);
             if answers {
-                leave(&work.handoff.request, &Answer::Arrived).unwrap();
+                claim.take().unwrap().answer(Answer::Arrived);
             }
             drop(claim);
             assert_eq!(work.ended(), Some(end));
@@ -1331,7 +1308,7 @@ mod tests {
         );
         assert_eq!(sent, None);
         // The add-on runs only now, after Ibis pasted the text.
-        assert_eq!(take_from(folder.path(), &asked), None);
+        assert!(take_from(folder.path(), &asked).is_none());
     }
 
     #[test]
@@ -1484,7 +1461,7 @@ mod tests {
             |token| {
                 // Ibis is gone, and Writer runs the command late.
                 std::thread::sleep(Duration::from_millis(200));
-                assert_eq!(take_from(folder.path(), token), None);
+                assert!(take_from(folder.path(), token).is_none());
                 true
             },
         );
@@ -1541,9 +1518,11 @@ mod tests {
                 start.wait();
                 std::thread::sleep(Duration::from_millis(if round % 3 == 1 { ahead } else { 0 }));
                 let back = handoff.take();
-                assert_ne!(back, Taking::Unknown);
-                assert_ne!(back == Taking::Mine, writer.join().unwrap().is_some());
-                won[usize::from(back == Taking::Mine)] += 1;
+                if let Err(error) = &back {
+                    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+                }
+                assert_ne!(back.is_ok(), writer.join().unwrap().is_some());
+                won[usize::from(back.is_ok())] += 1;
             });
         }
         assert!(won.iter().all(|&times| times > 0), "{won:?}");
@@ -1567,7 +1546,7 @@ mod tests {
                 until_ms,
             };
             leave(&handoff.request, &request).unwrap();
-            assert_eq!(take_from(folder.path(), token), None, "{inside}");
+            assert!(take_from(folder.path(), token).is_none(), "{inside}");
             // Refused is not taken: Ibis may still paste.
             assert!(!handoff.is_taken(), "{inside}");
         }
@@ -1593,14 +1572,14 @@ mod tests {
         let mode = std::fs::metadata(&handoff.request).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
         std::fs::set_permissions(&handoff.request, std::fs::Permissions::from_mode(0o644)).unwrap();
-        assert_eq!(take_from(folder.path(), open), None);
+        assert!(take_from(folder.path(), open).is_none());
 
         let planted = "fedcba9876543210fedcba9876543210";
         let handoff = Handoff::new(folder.path(), planted).unwrap();
         let target = folder.path().join("target");
         leave(&target, &request(planted)).unwrap();
         std::os::unix::fs::symlink(&target, &handoff.request).unwrap();
-        assert_eq!(take_from(folder.path(), planted), None);
+        assert!(take_from(folder.path(), planted).is_none());
         assert!(target.is_file());
     }
 
