@@ -833,6 +833,17 @@ fn paint_button(button: &gtk::Button, scene: &PickerScene, data: &PickerButton) 
             .or(data.description.as_deref())
             .or(Some(&data.label)),
     );
+    // A grey command can still be reached to read why, so a screen reader is told that it is off.
+    button.update_state(&[gtk::accessible::State::Disabled(data.off.is_some())]);
+    // The check mark is a picture.
+    match data.checked {
+        Some(on) => button.update_state(&[gtk::accessible::State::Checked(if on {
+            gtk::AccessibleTristate::True
+        } else {
+            gtk::AccessibleTristate::False
+        })]),
+        None => button.reset_state(gtk::AccessibleState::Checked),
+    }
     if data.off.is_some() {
         button.add_css_class("dim-label");
     } else {
