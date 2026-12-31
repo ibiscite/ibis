@@ -7,7 +7,8 @@ struct AppearancePreview: View {
     let row: PickerRow
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var systemScheme
-
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var availableWidth: CGFloat = 0
 
     var body: some View {
@@ -15,13 +16,14 @@ struct AppearancePreview: View {
         let ratio = LayoutTokens.pickerFrame(preferences.pickerSize).width / LayoutTokens.pickerFrame(.large).width
         VStack(spacing: 0) {
             HStack(spacing: scale.spacing) {
+                MacBrandMark(size: scale.iconWidth)
                 Text(SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.library))
-                    .font(scale.font(.callout)).foregroundStyle(supportingInk)
+                    .font(scale.font(.callout).weight(.medium)).foregroundStyle(supportingInk)
                 Spacer(minLength: 0)
                 SettingsDemoButton()
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.bordered)
                     .controlSize(scale.cardControlSize)
-                    .tint(preferences.accent.pickerColor(contrast) ?? MacLayout.selection(true))
+                    .foregroundStyle(.primary)
             }
             .padding(.horizontal, scale.inset)
             .padding(.vertical, scale.spacing)
@@ -33,12 +35,27 @@ struct AppearancePreview: View {
                 .allowsHitTesting(false)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: row.title))
-                .accessibilityValue(Text(verbatim: row.fullByline))
+                .accessibilityValue(Text(verbatim: [row.fullByline, preferences.density == .large ? row.about : nil]
+                    .compactMap { $0 }.joined(separator: " · ")))
         }
         .frame(maxWidth: max(MacLayout.homeListMinimum, availableWidth * ratio))
-        .background(Color(nsColor: .textBackgroundColor), in: scale.cardShape)
-        .overlay { scale.cardShape.strokeBorder(.separator) }
+        .background {
+            if solid || contrast == .increased {
+                scale.cardShape.fill(Color(nsColor: .textBackgroundColor))
+                    .overlay { scale.cardShape.strokeBorder(.primary) }
+            } else {
+                Color.clear.glassEffect(.regular, in: scale.cardShape)
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy, value: preferences.pickerSize)
+        .padding(.vertical, scale.iconGap)
         .frame(maxWidth: .infinity)
+        .background {
+            if !solid && contrast != .increased {
+                LinearGradient(colors: [.ibisInk.opacity(0.15), .clear], startPoint: .top, endPoint: .bottom)
+                    .clipShape(scale.cardShape)
+            }
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
         .font(scale.font(.body))
         .environment(\.pickerScale, scale)
@@ -57,7 +74,7 @@ struct AppearancePreview: View {
 struct SettingsDemoButton: View {
     var body: some View {
         let demo = SettingsDeclaration.onboarding.demo
-        Button(SettingsDeclaration.text(demo.title), action: IbisApplication.showDemo)
+        Button(SettingsDeclaration.text(demo.title), systemImage: "play.fill", action: IbisApplication.showDemo)
             .help(SettingsDeclaration.text(demo.line))
     }
 }
