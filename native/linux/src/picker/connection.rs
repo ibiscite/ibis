@@ -241,6 +241,7 @@ impl Picker {
         self.reader_page.take();
         self.opening.set(None);
         self.scene.take();
+        self.cancel_menu_input();
         self.cancel_speech();
         if let Some(first) = self.first_open.take() {
             first(false);
@@ -343,7 +344,7 @@ impl Picker {
             self.cancel_clue();
             self.opening.set(None);
             self.fields.set_sensitive(true);
-            self.commands_on_open.take();
+            self.cancel_menu_input();
             self.cancel_speech();
             self.typed.set(0);
             self.assigned.borrow_mut().clear();

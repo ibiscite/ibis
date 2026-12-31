@@ -140,24 +140,18 @@ public sealed partial class PickerWindow
             if (!repeat && !PickerKeys.IsModifier(args.Key)) menuReturn = null;
             if (pressed == "Return")
             {
-                if (!repeat && menu.Marked is { } choice && Named(choice) is { Off: null } button &&
-                    MenuList.SelectedItem is ListViewItem { Tag: string selected } && selected == choice)
-                {
-                    if (!filterWaiting) PressButton(choice);
-                    else if (Drawn() is { } drawn) menuReturn = (drawn, button, MenuFilter.Text);
-                }
+                if (!repeat) AcceptMenu(menu);
                 return true;
             }
             if (pressed is "Up" or "Down" or "PageUp" or "PageDown")
             {
-                string[] ids = menu.Groups.SelectMany(group => group.Buttons).Where(id => Named(id) is { Off: null }).ToArray();
-                int at = Array.IndexOf(ids, menu.Marked);
                 int step = pressed is "PageUp" or "PageDown" ? (int)PageRows : 1;
-                if (pressed is "Up" or "PageUp") step = -step;
-                if (ids.Length > 0)
-                    Press(new PickerTouchMark(ids[Math.Clamp(at + step, 0, ids.Length - 1)]));
+                menuReturn = null;
+                menuSteps.Add(pressed is "Up" or "PageUp" ? -step : step);
+                if (!filterWaiting) MoveMenu(menu);
                 return true;
             }
+            if (!PickerKeys.IsModifier(args.Key)) ClearMenuChoice();
         }
         if (shown.Buttons.FirstOrDefault(button => button.Off is null && PickerKeys.Has(button.Keys, pressed)) is { } match)
         {

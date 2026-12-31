@@ -473,6 +473,7 @@ public sealed partial class PickerWindow
         if (!forDelivery)
             CancelDelivery();
         pendingDrop = null;
+        CancelMenuInput();
         CancelResultAnnouncement();
         bool shown = AppWindow.IsVisible;
         openFlyout?.Hide();

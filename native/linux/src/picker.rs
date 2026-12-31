@@ -231,16 +231,24 @@ impl Picker {
         self.process.take();
     }
 
+    fn cancel_menu_input(&self) {
+        self.commands_on_open.take();
+        self.menu_return.take();
+        // Retire the timeout that would otherwise insert this menu's text into a later search.
+        if self.menu_coming.take().is_some() {
+            self.fields.set_visible_child(&self.search);
+        }
+    }
+
     fn hide(&self) {
         self.screen_on_open.set(false);
-        self.commands_on_open.take();
+        self.cancel_menu_input();
         self.close_quick_look();
         self.cancel_drag();
         self.reader_page.take();
         self.cancel_clue();
         self.placement.cancel();
         self.cancel_speech();
-        self.menu_return.take();
         self.held.borrow_mut().clear();
         self.hold_numbers(false);
         self.offering_sources.set(false);
