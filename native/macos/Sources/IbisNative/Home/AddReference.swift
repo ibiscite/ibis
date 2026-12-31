@@ -9,23 +9,31 @@ struct AddReferenceSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(SettingsDeclaration.text("home-add-reference"))
-                    .macTextStyle(.title2).fontWeight(.semibold)
-                    .accessibilityAddTraits(.isHeader)
-                    .layoutPriority(1)
-                Spacer()
-                if let name = store.overview?.name {
-                    Label(name, systemImage: "books.vertical")
-                        .foregroundStyle(supportingInk).lineLimit(1).truncationMode(.middle).help(name)
+            HStack(spacing: DesignTokens.gapGroup) {
+                Image(systemName: "text.badge.plus")
+                    .font(.title).foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                    Text(SettingsDeclaration.text("home-add-reference"))
+                        .macTextStyle(.title2).fontWeight(.semibold)
+                        .accessibilityAddTraits(.isHeader)
+                    if let name = store.overview?.name {
+                        Label(name, systemImage: "books.vertical")
+                            .macTextStyle(.callout).foregroundStyle(supportingInk)
+                            .lineLimit(1).truncationMode(.middle).help(name)
+                    }
                 }
             }
-            Group {
-                TextField(SettingsDeclaration.text("home-reference-input"), text: $store.referenceInput, axis: .vertical)
-                    .lineLimit(4...8).focused($inputFocused)
+            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                let prompt = SettingsDeclaration.text("home-reference-input")
+                TextField(prompt, text: $store.referenceInput, axis: .vertical)
+                    .lineLimit(5...8).focused($inputFocused)
                     .autocorrectionDisabled()
+                    .textFieldStyle(.plain)
+                    .padding(DesignTokens.gapGroup)
                 if store.library != nil {
-                    HStack(spacing: DesignTokens.gapRelated) {
+                    Divider()
+                    HStack(spacing: DesignTokens.gapGroup) {
                         Button(SettingsDeclaration.text("home-local-import"), systemImage: "doc.badge.plus") {
                             store.chooseIntakeFiles(append)
                         }
@@ -33,6 +41,9 @@ struct AddReferenceSheet: View {
                             store.chooseIntakeFiles(folder: true, append)
                         }
                     }
+                    .buttonStyle(.borderless)
+                    .padding(.horizontal, DesignTokens.gapGroup)
+                    .padding(.bottom, DesignTokens.gapRelated)
                 }
                 if !paths.isEmpty {
                     ViewThatFits(in: .vertical) {
@@ -40,12 +51,19 @@ struct AddReferenceSheet: View {
                         ScrollView { selectedFiles }
                     }
                     .frame(maxHeight: MacLayout.codePreviewHeight)
+                    .padding([.horizontal, .bottom], DesignTokens.gapGroup)
                 }
-            }.disabled(store.busy)
+            }
+            .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: DesignTokens.radiusCard))
+            .overlay {
+                RoundedRectangle(cornerRadius: DesignTokens.radiusCard)
+                    .strokeBorder(inputFocused ? Color.accentColor : Color(nsColor: .separatorColor))
+                    .allowsHitTesting(false)
+            }
+            .disabled(store.busy)
             if attempted, let message = store.messages[.library] {
                 Label(message, systemImage: "exclamationmark.triangle").textSelection(.enabled)
             }
-            Divider()
             HStack {
                 if store.busy {
                     ProgressView().controlSize(.small)
@@ -69,7 +87,7 @@ struct AddReferenceSheet: View {
         }
         .defaultFocus($inputFocused, true)
         .padding(DesignTokens.gapSection)
-        .frame(width: min(MacLayout.sheetSize.width, (store.window?.contentLayoutRect.width ?? MacLayout.homeSize.width) - 2 * DesignTokens.gapSection))
+        .frame(width: min(MacLayout.homeMinimumSize.width - 2 * DesignTokens.gapPage, (store.window?.contentLayoutRect.width ?? MacLayout.homeSize.width) - 2 * DesignTokens.gapSection))
         .onChange(of: paths) { attempted = false }
         .onChange(of: store.referenceInput) { attempted = false }
         .onPreferenceChange(AnchorFrames.self) { store.reviewSheet = $0 }
@@ -85,6 +103,8 @@ struct AddReferenceSheet: View {
         SteadyStack(count: paths.count, spacing: DesignTokens.gapRelated) {
             ForEach(paths, id: \.self) { url in
                 HStack(spacing: DesignTokens.gapRelated) {
+                    Image(systemName: url.hasDirectoryPath ? "folder" : "doc")
+                        .foregroundStyle(supportingInk).accessibilityHidden(true)
                     Text(verbatim: url.lastPathComponent).lineLimit(1).truncationMode(.middle)
                         .layoutPriority(1)
                     Text(verbatim: url.deletingLastPathComponent().path)
