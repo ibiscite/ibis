@@ -6,6 +6,7 @@ mod questions;
 
 use super::*;
 use crate::method::Deadline;
+use crate::picker::DocumentEnd;
 use crate::picker::correction::Correction;
 use crate::picker::{
     Entries,
@@ -19,6 +20,8 @@ use ibis_core::contract::picker::PickerDocument;
 use ibis_core::contract::picking::*;
 use std::{collections::VecDeque, sync::mpsc};
 
+/// How often Ibis looks whether a slow Writer is done.
+const ASK_WRITER: std::time::Duration = std::time::Duration::from_millis(100);
 /// How long an app may take to put its window away.
 const AWAY: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -68,6 +71,7 @@ pub(super) struct Runner {
     choosing: Option<(DeliveryId, u64, Option<Fingerprint>)>,
     capture: Option<(DeliveryId, u64, PickerCapture)>,
     sent: Option<Sent>,
+    at_work: Option<AtWork>,
     double_click: bool,
     format: String,
     pub(super) status: Vec<PickerStatus>,
@@ -85,6 +89,18 @@ struct Sent {
     retired: bool,
     delivered: Delivered,
     fence: Option<ibis_os::atomic_file::FileLock>,
+}
+
+/// Writer took this citation and was not done when its request ended.
+struct AtWork {
+    work: crate::libreoffice::AtWork,
+    id: DeliveryId,
+    order: u64,
+    /// A correction starts no history.
+    correcting: bool,
+    stays: bool,
+    retired: bool,
+    delivered: Delivered,
 }
 
 impl Drop for Runner {
@@ -115,6 +131,7 @@ impl Runner {
             .and_then(|sent| sent.until)
             .into_iter()
             .chain(self.away.as_ref().map(|away| away.until))
+            .chain(self.at_work.is_some().then(|| Instant::now() + ASK_WRITER))
             .chain(self.library_until)
             .chain(self.removal_until.map(|(_, until)| until))
             .min()
@@ -879,6 +896,92 @@ impl Runner {
         self.draw();
     }
 
+    /// Remember a citation a bridge put in.
+    fn landed(&mut self, cx: &Connection<'_>, mut delivered: Delivered) {
+        if delivered.rememberable() && cx.history().record(&cx.settings, &mut delivered) {
+            self.session.repeats = cx.repeats(&self.session);
+            self.read_list(cx);
+        }
+    }
+
+    /// Settle a citation Writer still worked on, once it has ended.
+    fn ask_writer(&mut self, cx: &Connection<'_>) {
+        let Some(end) = self.at_work.as_ref().and_then(|at| at.work.ended()) else {
+            return;
+        };
+        let Some(mut at) = self.at_work.take() else { return };
+        let claims = crate::logbook::Logbook::beside(&cx.settings);
+        let owed = at.delivered.owed.take();
+        let sent = match end {
+            DocumentEnd::Refused(reason) => {
+                if let Some(owed) = owed {
+                    owed.failed();
+                }
+                let settled = claims
+                    .not_sent(&at.id)
+                    .and_then(|()| claims.finish(&at.id, DeliveryEffect::Stopped {}));
+                if !at.retired {
+                    let outcome = if settled.is_ok() {
+                        self.not_written(cx, &crate::citations::SessionError::WriterRefused(reason))
+                    } else {
+                        Outcome::Unknown
+                    };
+                    self.receipt(cx, at.order, outcome);
+                    self.back();
+                }
+                return;
+            }
+            DocumentEnd::Arrived => DestinationSend::Confirmed,
+            DocumentEnd::Unknown => DestinationSend::Unconfirmed,
+        };
+        if let Some(owed) = owed {
+            owed.arrived();
+        }
+        let recorded = claims
+            .finish(
+                &at.id,
+                DeliveryEffect::DestinationSent {
+                    send: sent,
+                    copied: false,
+                },
+            )
+            .is_ok();
+        if sent == DestinationSend::Confirmed && recorded && cx.writer_id.is_some() && !at.correcting {
+            self.landed(cx, at.delivered);
+        }
+        if at.retired {
+            return;
+        }
+        let (outcome, close) = bridge_receipt(sent, recorded, at.stays);
+        self.receipt(cx, at.order, outcome);
+        match (close, task_id()) {
+            (Some(close), Ok(id)) => self.task(id, close),
+            _ => self.back(),
+        }
+    }
+
+    /// Show the picker again after it left for Writer.
+    fn back(&mut self) {
+        if let Ok(id) = task_id() {
+            self.task(id, PickerTask::Back {});
+        }
+    }
+
+    fn not_written(&self, cx: &Connection<'_>, error: &crate::citations::SessionError) -> Outcome {
+        let text = if matches!(error, crate::citations::SessionError::Engine(e) if e.reason == Some(ibis_core::contract::ErrorReason::NotTaken))
+            && let Some(app) = self.session.known.front.label.as_deref()
+        {
+            crate::catalogue::say(cx.language, "picker-delivery-not-taken", &[("app", app)])
+        } else {
+            crate::catalogue::message_in(
+                cx.language,
+                &error.problem().info.message,
+                crate::catalogue::Audience::App,
+            )
+        };
+        Outcome::NotWritten(crate::picker::details::not_taken(&text))
+    }
+
     fn stopped(&self, id: &'static str) -> Outcome {
         Outcome::NotWritten(crate::picker::details::not_taken(&crate::catalogue::say(
             self.session.language(),
@@ -1028,7 +1131,7 @@ impl Runner {
         if change.is_some_and(|c| !c.permits(order.action, order.live)) {
             return None;
         }
-        let result = delivery::deliver(
+        let mut result = delivery::deliver(
             &cx.engine,
             &cx.settings,
             request,
@@ -1230,6 +1333,23 @@ impl Runner {
                 owed: result.owed,
             }
         };
+        if let Some(work) = result.as_mut().ok().and_then(|result| result.at_work.take()) {
+            // No later request, window or process waits for a slow Writer.
+            let correcting = change.is_some();
+            let delivered = snapshot(result.ok()?);
+            // Writer does one thing at a time, so an earlier one has ended.
+            self.ask_writer(cx);
+            self.at_work = Some(AtWork {
+                work,
+                id,
+                order: order.id,
+                correcting,
+                stays: self.session.stays && !correcting,
+                retired: false,
+                delivered,
+            });
+            return Some(());
+        }
         if let Some(sent) = direct {
             let (outcome, close) = bridge_receipt(sent, result.is_ok(), self.session.stays && change.is_none());
             if sent == DestinationSend::Confirmed
@@ -1237,11 +1357,8 @@ impl Runner {
                 && change.is_none()
                 && let Ok(result) = result
             {
-                let mut delivered = snapshot(result);
-                if delivered.rememberable() && cx.history().record(&cx.settings, &mut delivered) {
-                    self.session.repeats = cx.repeats(&self.session);
-                    self.read_list(cx);
-                }
+                let delivered = snapshot(result);
+                self.landed(cx, delivered);
             }
             self.receipt(cx, order.id, outcome);
             if let Some(close) = close {
@@ -1252,22 +1369,8 @@ impl Runner {
         let result = match result {
             Ok(result) => result,
             Err(error) => {
-                let text = if matches!(&error, crate::citations::SessionError::Engine(e) if e.reason == Some(ibis_core::contract::ErrorReason::NotTaken))
-                    && let Some(app) = front.label.as_deref()
-                {
-                    crate::catalogue::say(cx.language, "picker-delivery-not-taken", &[("app", app)])
-                } else {
-                    crate::catalogue::message_in(
-                        cx.language,
-                        &error.problem().info.message,
-                        crate::catalogue::Audience::App,
-                    )
-                };
-                self.receipt(
-                    cx,
-                    order.id,
-                    Outcome::NotWritten(crate::picker::details::not_taken(&text)),
-                );
+                let outcome = self.not_written(cx, &error);
+                self.receipt(cx, order.id, outcome);
                 return Some(());
             }
         };
@@ -1501,12 +1604,17 @@ impl Connection<'_> {
         let status = result.status.clone();
         let mut resumed = None;
         let mut sent = None;
+        let mut at_work = None;
         if let Some(earlier) = &mut self.runner {
             sent = earlier.sent.take();
-            if !opening.continuing
-                && let Some(sent) = &mut sent
-            {
-                sent.retired = true;
+            at_work = earlier.at_work.take();
+            if !opening.continuing {
+                if let Some(sent) = &mut sent {
+                    sent.retired = true;
+                }
+                if let Some(at) = &mut at_work {
+                    at.retired = true;
+                }
             }
         }
         if opening.continuing
@@ -1666,6 +1774,7 @@ impl Connection<'_> {
             choosing: None,
             capture: None,
             sent,
+            at_work,
             double_click: result.double_click_sends,
             format: name,
             status,
@@ -1809,12 +1918,12 @@ impl Connection<'_> {
             }
             let closes =
                 |event: &Event| matches!(event, Event::Task { task } if matches!(task.task, PickerTask::Close {}));
-            if !r.news.iter().any(closes)
-                && let Ok(id) = task_id()
-            {
-                r.task(id, PickerTask::Back {});
+            // While Writer still works, its answer brings the picker back.
+            if r.at_work.is_none() && !r.news.iter().any(closes) {
+                r.back();
             }
         }
+        r.ask_writer(self);
         if let Some(sent) = &mut r.sent
             && sent.until.is_some_and(|until| Instant::now() >= until)
         {

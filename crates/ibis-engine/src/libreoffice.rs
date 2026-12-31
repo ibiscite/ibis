@@ -216,7 +216,7 @@ const IDENTIFIER: &str = "org.ibiscite.ibis";
 /// No citation waits for Writer longer than this, whatever its request says.
 const LONGEST: Duration = Duration::from_secs(5);
 /// A citation Writer took is on its way in. A long paper on a busy computer needs
-/// more than [`LONGEST`], so Ibis waits this much longer while the add-on works on it.
+/// more than [`LONGEST`], so Ibis listens this much longer while the add-on works on it.
 const AT_WORK: Duration = Duration::from_secs(30);
 /// Files of older deliveries are removed.
 const OLD: Duration = Duration::from_secs(120);
@@ -798,6 +798,7 @@ fn fresh(request: &Request) -> bool {
 }
 
 /// One citation on its way to Writer. Writer takes it, or Ibis takes it back.
+#[derive(Debug, PartialEq, Eq)]
 struct Handoff {
     request: PathBuf,
     taken: PathBuf,
@@ -848,6 +849,13 @@ impl Handoff {
     fn at_work(&self) -> bool {
         std::fs::File::open(&self.taken)
             .is_ok_and(|claim| matches!(claim.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock)))
+    }
+
+    /// The add-on's final answer, read once.
+    fn answered(&self) -> Option<Answer> {
+        let answer = read(&self.request).ok()?;
+        let _ = std::fs::remove_file(&self.request);
+        Some(answer)
     }
 
     fn is_taken(&self) -> bool {
@@ -901,6 +909,18 @@ pub fn script(function: &str) -> String {
 /// A LibreOffice that has the add-on and never takes a citation.
 #[cfg(test)]
 pub(crate) static STAND_IN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// A Writer that does this with the token of each citation it is offered.
+#[cfg(test)]
+pub(crate) static TAKES: std::sync::Mutex<Option<fn(&str)>> = std::sync::Mutex::new(None);
+
+/// The claim on this citation, as the add-on's process holds it while it works.
+#[cfg(test)]
+pub(crate) fn held(token: &str) -> std::fs::File {
+    let handoff = Handoff::new(&requests().unwrap(), token).unwrap();
+    assert_eq!(handoff.take(), Taking::Mine);
+    HELD.lock().unwrap().take().unwrap()
+}
 
 /// Whether this Ibis's own add-on is in LibreOffice, so a citation can go straight in.
 pub(crate) fn ready() -> bool {
@@ -960,6 +980,31 @@ impl Opened {
     }
 }
 
+/// What became of a citation by the end of its request.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Given {
+    Ended(Answer),
+    /// The add-on took it and still works on it.
+    AtWork(AtWork),
+}
+
+/// A citation the add-on still works on. Ask now and then: nothing else in Ibis
+/// may wait for a slow Writer, neither its windows nor another process.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct AtWork {
+    handoff: Handoff,
+    until: Instant,
+}
+
+impl AtWork {
+    /// The end, once there is one. Without an answer nobody can say whether it went in.
+    pub fn ended(&self) -> Option<Answer> {
+        // Asked first: an answer left just before the claim was let go still counts.
+        let over = Instant::now() >= self.until || !self.handoff.at_work();
+        self.handoff.answered().or_else(|| over.then_some(Answer::Unknown))
+    }
+}
+
 /// Send a citation into Writer and wait until `until` for Writer to take it.
 /// Writer having taken it does not prove the insertion. Only a citation that was
 /// never sent, or that Ibis took back, allows a normal paste.
@@ -972,7 +1017,15 @@ pub(crate) fn cite(
     pressed: Instant,
     until: Instant,
     authorize: impl FnOnce() -> bool,
-) -> Option<Answer> {
+) -> Option<Given> {
+    #[cfg(test)]
+    if let Some(take) = *TAKES.lock().unwrap() {
+        let soon = until.min(Instant::now() + Duration::from_millis(100));
+        return send(&requests()?, (citation, corrected), soon, authorize, |token| {
+            take(token);
+            true
+        });
+    }
     let program = program()?;
     if !ready() {
         return None;
@@ -995,7 +1048,7 @@ fn send(
     until: Instant,
     authorize: impl FnOnce() -> bool,
     ask: impl FnOnce(&str) -> bool,
-) -> Option<Answer> {
+) -> Option<Given> {
     let token = crate::library::identity::random_id().ok()?;
     let handoff = Handoff::new(folder, &token)?;
     sweep(folder);
@@ -1026,20 +1079,17 @@ fn send(
     }
     // The request was removed on claim. Its replacement is a final answer.
     // An interrupted command might already have written, so never retry it.
-    let last = until + AT_WORK;
-    loop {
-        // Asked first: an answer left just before the claim was let go still counts.
-        let now = Instant::now();
-        let over = now >= last || now >= until && !handoff.at_work();
-        if let Ok(result) = read::<Answer>(&handoff.request) {
-            let _ = std::fs::remove_file(&handoff.request);
-            return Some(result);
+    while let Some(left) = until.checked_duration_since(Instant::now()) {
+        if let Some(answer) = handoff.answered() {
+            return Some(Given::Ended(answer));
         }
-        if over {
-            return Some(Answer::Unknown);
-        }
-        std::thread::sleep(Duration::from_millis(15));
+        std::thread::sleep(left.min(Duration::from_millis(15)));
     }
+    let work = AtWork {
+        handoff,
+        until: until + AT_WORK,
+    };
+    Some(work.ended().map_or_else(|| Given::AtWork(work), Given::Ended))
 }
 
 /// Hands `arguments` to LibreOffice's command line, which passes them to the
@@ -1205,7 +1255,7 @@ mod tests {
                 true
             },
         );
-        assert_eq!(sent, Some(Answer::Arrived));
+        assert_eq!(sent, Some(Given::Ended(Answer::Arrived)));
         // Ibis goes on as soon as Writer has it.
         assert!(started.elapsed() < Duration::from_secs(4));
         let (token, citation) = taken.unwrap();
@@ -1228,35 +1278,35 @@ mod tests {
                 true
             },
         );
-        assert_eq!(sent, Some(refusal));
+        assert_eq!(sent, Some(Given::Ended(refusal)));
     }
 
     #[test]
-    fn a_slow_writer_is_waited_for_while_it_works() {
+    fn a_slow_writer_is_listened_to_while_it_works() {
         let folder = tempfile::tempdir().unwrap();
         for (answers, end) in [(true, Answer::Arrived), (false, Answer::Unknown)] {
-            let sent = std::thread::scope(|threads| {
-                send(
-                    folder.path(),
-                    (&invented(), None),
-                    within(100),
-                    || true,
-                    |token| {
-                        let handoff = Handoff::new(folder.path(), token).unwrap();
-                        assert_eq!(handoff.take(), Taking::Mine);
-                        let claim = HELD.lock().unwrap().take();
-                        threads.spawn(move || {
-                            std::thread::sleep(Duration::from_millis(600));
-                            if answers {
-                                leave(&handoff.request, &Answer::Arrived).unwrap();
-                            }
-                            drop(claim);
-                        });
-                        true
-                    },
-                )
-            });
-            assert_eq!(sent, Some(end));
+            let mut claim = None;
+            let sent = send(
+                folder.path(),
+                (&invented(), None),
+                within(100),
+                || true,
+                |token| {
+                    let handoff = Handoff::new(folder.path(), token).unwrap();
+                    assert_eq!(handoff.take(), Taking::Mine);
+                    claim = HELD.lock().unwrap().take();
+                    true
+                },
+            );
+            let Some(Given::AtWork(work)) = sent else {
+                panic!("{sent:?}")
+            };
+            assert_eq!(work.ended(), None);
+            if answers {
+                leave(&work.handoff.request, &Answer::Arrived).unwrap();
+            }
+            drop(claim);
+            assert_eq!(work.ended(), Some(end));
         }
     }
 

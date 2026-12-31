@@ -10,6 +10,7 @@ pub(super) enum Dispatch {
 
 use crate::citations::{SessionError, SessionId};
 use crate::grants::Grants;
+use crate::libreoffice::Given;
 use crate::{Engine, settings};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DestinationSend, PasteUncertainty,
@@ -308,6 +309,8 @@ pub(super) struct Delivered {
     pub items: Vec<ItemRef>,
     /// Still open: the receipt decides whether the references are added.
     pub owed: Option<crate::logbook::citations::Owed>,
+    /// Writer took it and still works on it. Its answer settles the rest.
+    pub at_work: Option<crate::libreoffice::AtWork>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -775,6 +778,7 @@ pub(super) fn deliver(
         } else {
             None
         };
+        let mut at_work = None;
         let sent = send_until.and_then(|until| match route {
             Write::Lyx(_) => lyx.map(Ok),
             Write::Writer => citation?.word_citation().and_then(|citation| {
@@ -793,10 +797,14 @@ pub(super) fn deliver(
                     until,
                     &mut authorize,
                 )
-                .map(|end| match end {
-                    DocumentEnd::Arrived => Ok(DestinationSend::Confirmed),
-                    DocumentEnd::Refused(reason) => Err(reason),
-                    DocumentEnd::Unknown => Ok(DestinationSend::Unconfirmed),
+                .map(|given| match given {
+                    Given::Ended(DocumentEnd::Arrived) => Ok(DestinationSend::Confirmed),
+                    Given::Ended(DocumentEnd::Refused(reason)) => Err(reason),
+                    Given::Ended(DocumentEnd::Unknown) => Ok(DestinationSend::Unconfirmed),
+                    Given::AtWork(work) => {
+                        at_work = Some(work);
+                        Ok(DestinationSend::Unconfirmed)
+                    }
                 })
             }),
             Write::Word | Write::Pane { .. } | Write::Clipboard | Write::Editor => None,
@@ -821,6 +829,7 @@ pub(super) fn deliver(
                 ack: answer,
                 items,
                 owed: None,
+                at_work: None,
             });
         }
         // The add-on refused or never claimed its request. No fallback
@@ -898,6 +907,7 @@ pub(super) fn deliver(
         // Held waits for the receipt. Without an answer, the person decides.
         let owed = match (&result, destination_send) {
             (Ok(Dispatch::Held), None) => owed,
+            _ if at_work.is_some() => owed,
             (Ok(Dispatch::Declined | Dispatch::Stopped), None) => {
                 if let Some(owed) = owed {
                     owed.failed();
@@ -924,6 +934,7 @@ pub(super) fn deliver(
         // An editor accepts the text but does not acknowledge insertion.
         // For a direct send, the native write is only the optional copy.
         let immediate = match (&result, destination_send) {
+            _ if at_work.is_some() => None,
             (ack, Some(send)) => Some(DeliveryEffect::DestinationSent {
                 send,
                 copied: matches!(ack, Ok(Dispatch::Written)),
@@ -959,6 +970,7 @@ pub(super) fn deliver(
             ack: completed,
             items,
             owed,
+            at_work,
         })
     })
     .map_err(|_| SessionError::from(ErrorCode::SourceUnavailable))?
