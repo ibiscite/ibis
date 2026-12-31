@@ -261,13 +261,20 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
 
             def checked(home, page=14):
                 result = read(home, action="HomeReport")
-                actions = result.get("actions", [])
                 citations = result.get("citations", [])
                 return (result.get("document") == document.name and result.get("finding")
-                        and [a["id"] for a in actions] == ["home-check-document", "home-open-document",
-                                                          "home-reveal-file", "reply-title", "repair-key-fix-rename"]
-                        and all(a["enabled"] and a["name"] and a["help"] for a in actions)
                         and [row.splitlines()[0] for row in citations] == ["atlas2026, 12", "clouds2025, 12", f"clouds2052, {page}"])
+
+            def report_control(action, focus=False):
+                return read(home, action="HomeReviewControl", reviewQuery={"id": action, "focus": focus})
+
+            def described(action):
+                item = report_control(action)
+                return item.get("name") and item.get("help")
+
+            def more():
+                wait(process, lambda: report_control("MoreButton", True).get("focused"), "More document actions")
+                press(home, check.ENTER)
 
             def refused(home):
                 result = read(home, action="HomeReport")
@@ -291,6 +298,15 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
                 if pictures is not None:
                     capture_window(home, process.pid, pictures / "home-document-missing.png")
                 raise
+            wait(process, lambda: described("repair-key-fix-rename"), "the suggested correction and its help")
+            # WinUI can move a group of actions into the command bar overflow.
+            toolbar = ("home-check-document", "home-open-document", "home-reveal-file", "reply-title")
+            hidden = [action for action in toolbar if not described(action)]
+            if hidden:
+                more()
+                for action in hidden:
+                    wait(process, lambda: described(action), f"{action} and its help in More")
+                press(home, check.ESCAPE)
             if pictures is not None:
                 capture_window(home, process.pid, pictures / "home-document.png")
             wait(process, lambda: read(home, action="HomeReviewControl",
@@ -322,7 +338,9 @@ def exercise(app, environment, document, unreadable, module, driver, pictures):
             document.write_bytes(original.replace(b"Its final map", prose + b"Its final map", 1)
                                  .replace(b"[@clouds2052, p. 14]", b"[@clouds2052, p. 17]", 1))
             assert document.read_bytes() != original
-            wait(process, lambda: read(home, action="HomeReport", reviewQuery={"focus": "home-check-document"}).get("focused"),
+            if not described("home-check-document"):
+                more()
+            wait(process, lambda: report_control("home-check-document", True).get("focused"),
                  "the check action after an external prose edit")
             press(home, check.ENTER)
             wait(process, lambda: checked(home, page=17), "the report after the prose edit")

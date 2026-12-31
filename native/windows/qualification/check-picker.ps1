@@ -101,7 +101,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 $value.Current.Value
             }
             # Fluent puts marks around a name in a sentence.
-            return @{ name = $element.Current.Name -creplace '[\u2066-\u2069]', ''; focused = $element.Current.HasKeyboardFocus; checked = $checked; text = $text }
+            return @{ name = $element.Current.Name -creplace '[\u2066-\u2069]', ''; help = $element.Current.HelpText
+                      focused = $element.Current.HasKeyboardFocus; checked = $checked; text = $text }
         }
 
         if ($Action -ceq 'WelcomeReferences' -and $root.Current.Name -ceq 'Welcome to Ibis') {
@@ -215,15 +216,10 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 return @{ focused = $false }
             }
             $document = Find-Id 'HomeDocumentName'
-            $actions = @()
             $citations = @()
             $finding = $false
             foreach ($item in $root.FindAll($descendants, $any)) {
                 $id = $item.Current.AutomationId
-                if ($id -clike 'home-*' -and -not $item.Current.IsOffscreen) {
-                    $actions += @{ id = $id; name = $item.Current.Name; enabled = $item.Current.IsEnabled
-                                   focus = $item.Current.HasKeyboardFocus; help = $item.Current.HelpText }
-                }
                 if ($id -ceq 'HomeCitation') { $citations += $item.Current.Name }
                 if (-not $item.Current.IsOffscreen -and $item.Current.Name -cmatch '\bclouds2052\b') {
                     $finding = $true
@@ -231,7 +227,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             }
             $problem = Find-Id 'Problem'
             $name = if ($document -and -not $document.Current.IsOffscreen) { $document.Current.Name }
-            return @{ document = $name; finding = $finding; actions = $actions; citations = $citations
+            return @{ document = $name; finding = $finding; citations = $citations
                       problem = [bool]($problem -and -not $problem.Current.IsOffscreen) }
         }
 

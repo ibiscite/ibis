@@ -677,7 +677,10 @@ public sealed partial class IbisWindow : Window
                 HomeTargetOpenDocument => new SymbolIcon(Symbol.OpenFile),
                 HomeTargetReveal => new SymbolIcon(Symbol.Folder),
                 _ => null,
-            }, DynamicOverflowOrder = 1 };
+            },
+                // Keep Check available when the other file actions move into More.
+                DynamicOverflowOrder = action.Target is HomeTargetCheckDocument ? 2 : 1
+            };
             BindAction(button, action);
             DocumentActions.PrimaryCommands.Add(button);
         }
