@@ -2213,7 +2213,9 @@ mod tests {
 
     #[test]
     fn a_saved_copy_takes_a_plain_name_and_replaces_only_what_the_person_chose() {
-        let directory = tempfile::tempdir().unwrap();
+        // The replacement watcher uses the real destination, even when the
+        // temporary directory is reached through /var on macOS.
+        let directory = crate::test_support::scratch().unwrap();
         std::fs::write(directory.path().join("x1.pdf"), "%PDF-1.7\ninvented\n").unwrap();
         let path = directory.path().join("invented.bib");
         std::fs::write(
