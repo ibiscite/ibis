@@ -1028,8 +1028,7 @@ class Writer:
         except Exception:  # They are not in one text.
             return False
 
-    def insertion(self, bibliography=False):
-        fields = self.check()
+    def insertion(self, fields, bibliography=False):
         cursor = self.cursor() if self.live else self.paragraph_cursor()
         if not bibliography:
             self.step_out(cursor, fields)
@@ -1039,10 +1038,10 @@ class Writer:
         return cursor
 
     def preceding(self):
-        return self.character(self.insertion(), "goLeft")
+        return self.character(self.insertion(self.check()), "goLeft")
 
     def beside(self):
-        cursor = self.insertion()
+        cursor = self.insertion(self.check())
         return [self.character(cursor, step) for step in ("goLeft", "goRight")]
 
     @staticmethod
@@ -1055,7 +1054,7 @@ class Writer:
 
     def project(self, name, bibliography, footnote, heading=None, space="", space_after=""):
         fields = self.check()
-        cursor = self.insertion(bibliography)
+        cursor = self.insertion(fields, bibliography)
         way, fixed = self.way(cursor)
         anchor = way[0][1].getEnd() if bibliography and len(way) == 2 and not fixed else cursor
         point = self.way(anchor)[0]
@@ -1360,23 +1359,26 @@ class Writer:
         placed = None
         links = self.links_now(edits)
         edits = [edit for edit in edits if not edit["id"].startswith("typed-")]
+        leaving = [edit for edit in edits if edit["code"].strip().startswith(WORD)]
+        # Refuse the whole change before placing a mark or trimming an earlier one.
+        for edit in edits:
+            if edit["id"] == "pending" and self.pending and edit["expect"] == self.pending[0]:
+                continue
+            if edit["id"] not in fields or fields[edit["id"]][0]["code"] != edit["expect"]:
+                raise WriterError("field-changed")
+            if not leaving and fields[edit["id"]][0].get("move_only") and not edit.get("code_only"):
+                raise WriterError("kept-held")
         with self.changing():
-            for edit in edits:
-                if edit["id"] == "pending" and self.pending and edit["expect"] == self.pending[0]:
-                    continue
-                if edit["id"] not in fields or fields[edit["id"]][0]["code"] != edit["expect"]:
-                    raise WriterError("field-changed")
             if self.pending:
                 pending, self.pending = self.pending, None
                 if not any(edit["id"] == "pending" for edit in edits):
                     raise WriterError("field-changed")
-                fields["pending"] = self.place(self.insertion(pending[1]), *pending)
+                fields["pending"] = self.place(self.insertion(fields.values(), pending[1]), *pending)
             # Work backwards so the next range cannot grow over the previous one.
             for place, edit in reversed(links):
                 if not edit.get("code_only"):
                     self.write_text(place, edit["paragraphs"])
                 self.attach(place, edit["code"], False)
-            leaving = [edit for edit in edits if edit["code"].strip().startswith(WORD)]
             if leaving:
                 # A Word field made here would lose the note or picture in it.
                 whole = [edit for edit in leaving if edit["expect"] not in self.survey.more]
@@ -1385,8 +1387,6 @@ class Writer:
             else:
                 for edit in edits:
                     field, obj = fields[edit["id"]]
-                    if field.get("move_only") and not edit.get("code_only"):
-                        raise WriterError("kept-held")
                     fields[edit["id"]] = field, self.trim(field, obj)
                 self.keep_codes(self.survey.word)
                 commented = any(edit["expect"] in self.survey.commented for edit in edits)
