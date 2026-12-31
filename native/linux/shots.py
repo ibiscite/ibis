@@ -750,8 +750,11 @@ def capture(binary, scenario, appearance, out):
                             check.wait(lambda: check.query(frame) == text, "Search lost the query")
                             settle()
                     if scenario.get("openCitation"):
-                        check.command(frame, check.say("picker-citation-details"))
+                        check.click(frame, check.say("picker-chosen-count", count=len(scenario["add"])))
+                        check.click(frame, "Shorelines in motion: sediment, memory and the invented coast")
                         check.wait(lambda: check.focused_field(frame, "locator-page"), "Citation Details did not open")
+                        search = check.named(frame, check.say("picker-try-search"), pyatspi.ROLE_ENTRY)
+                        assert search is None or not search.getState().contains(pyatspi.STATE_SHOWING), "Search remained visible while editing"
                     if "formatQuery" in scenario:
                         check.choose_format(frame, scenario["formatQuery"], check.say("output-name-chicago-author-date"))
                     if "actionQuery" in scenario:
