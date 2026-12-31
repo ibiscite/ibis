@@ -334,6 +334,7 @@ class LibraryPage:
 
     def command(self, words):
         self.native.helper("key", "k", "cmd")
+        wait_for(lambda: self.native.ibis_focused(field=say("palette-actions-title")), "Commands takes the keyboard")
         self.native.helper("type", words)
         # The search field echoes the query before the command has arrived.
         wait_for(lambda: self.native.helper("picker-press", self.native.app.pid, words)["done"],
@@ -350,6 +351,9 @@ class LibraryPage:
     def press(self, name):
         if name == say("home-attach-pdf"):  # What can be done with the chosen reference is in the menu.
             return self.act(name)
+        if name == say("picker-undo"):
+            # A refusal replaces the receipt. Commands still offers Undo for the same file.
+            return self.act(say("home-local-undo-file", file=self.library_file))
         wait_for(lambda: self.control("AXButton", name, 0, "press").get("done"), f"{name} is available")
 
     def menu(self, button, *entries):
@@ -384,6 +388,7 @@ class LibraryPage:
 
     def choose_library(self, file):
         self.go_to(file)
+        self.library_file = file.name
 
     def go_to(self, file):
         dialog = lambda *press: self.native.helper("file-dialog", self.native.app.pid, *press)
@@ -463,10 +468,15 @@ class LibraryPage:
         self.open()
 
     def library_again(self):
-        if self.native.picker_onscreen():
+        # Closing the file panel and returning the keyboard are separate AppKit events.
+        wait_for(lambda: self.native.ibis_focused() or not self.native.last_picker["onscreen"],
+                 "the picker takes the keyboard after the file panel")
+        if self.native.last_picker["onscreen"]:
             self.native.key("Escape")
             wait_for(lambda: not self.native.picker_onscreen(), "Escape hides the picker")
         wait_for(lambda: self.native.helper("raise", self.native.app.pid)["done"], "the Library comes forward")
+        wait_for(lambda: self.control(self.fields, say("picker-search-label")).get("value") == "",
+                 "the new library clears the previous search")
 
     def leave_library(self):
         pass  # The steps after it read the clipboard.
@@ -532,7 +542,8 @@ class LibraryPage:
 
     def typed(self, text):
         # With the list of commands open, the same field searches that.
-        assert self.native.ibis_focused() or self.native.ibis_focused(field="Search commands"), "the picker lost the keyboard"
+        wait_for(lambda: self.native.ibis_focused() or self.native.ibis_focused(field=say("palette-actions-title")),
+                 "the picker has the keyboard before typing")
         self.native.helper("type", text)
 
     def rub_out(self):

@@ -98,14 +98,18 @@ func names(_ element: AXUIElement) -> [String] {
     return names.map { $0.filter { !("\u{2066}"..."\u{2069}").contains($0) } }
 }
 
-/// Everything under these elements that has one of the roles and the name, in reading order.
-func controls(_ roots: [AXUIElement], _ roles: Set<String>, _ name: String = "") -> [AXUIElement] {
+/// In reading order. Stop at the requested match instead of asking AppKit for
+/// every control in a long import after the button has already been found.
+func controls(_ roots: [AXUIElement], _ roles: Set<String>, _ name: String = "", through index: Int? = nil) -> [AXUIElement] {
     var stack = Array(roots.reversed())
     var found: [AXUIElement] = []
     var seen = 0
     while let item = stack.popLast(), seen < 4000 {
         seen += 1
-        if roles.contains(string(item, kAXRoleAttribute)), name.isEmpty || names(item).contains(name) { found.append(item) }
+        if roles.contains(string(item, kAXRoleAttribute)), name.isEmpty || names(item).contains(name) {
+            found.append(item)
+            if found.count - 1 == index { break }
+        }
         stack.append(contentsOf: elements(item, kAXChildrenAttribute).reversed())
     }
     return found
@@ -234,7 +238,7 @@ case "control":
     guard arguments.count == 5 || arguments.count == 6, let target = pid_t(arguments[1]), let nth = Int(arguments[4])
     else { fail("usage") }
     let roles = Set(arguments[2].split(separator: ",").map(String.init))
-    let found = controls(pages(AXUIElementCreateApplication(target)), roles, arguments[3])
+    let found = controls(pages(AXUIElementCreateApplication(target)), roles, arguments[3], through: nth)
     guard found.indices.contains(nth) else { out(["found": false]); break }
     var done = true
     switch arguments.dropFirst(5).first {
@@ -261,7 +265,7 @@ case "picker-press":
     let picker = elements(AXUIElementCreateApplication(target), kAXWindowsAttribute).filter {
         string($0, kAXTitleAttribute) == pickerTitle
     }
-    out(["done": controls(picker, [kAXButtonRole], arguments[2]).first.map(press) ?? false])
+    out(["done": controls(picker, [kAXButtonRole], arguments[2], through: 0).first.map(press) ?? false])
 case "raise":
     // raise PID: bring Ibis's own window forward, not the picker.
     guard arguments.count == 2, let target = pid_t(arguments[1]), let app = NSRunningApplication(processIdentifier: target),
@@ -272,7 +276,7 @@ case "menu":
     // menu PID BUTTON ENTRY...: an entry with a menu of its own opens it for the next one.
     guard arguments.count >= 4, let target = pid_t(arguments[1]) else { fail("usage") }
     let app = AXUIElementCreateApplication(target)
-    guard let button = controls(pages(app), menuButtons, arguments[2]).first, press(button) else {
+    guard let button = controls(pages(app), menuButtons, arguments[2], through: 0).first, press(button) else {
         out(["done": false])
         break
     }
@@ -281,7 +285,7 @@ case "menu":
         var item: AXUIElement?
         for _ in 0..<40 where item == nil {
             usleep(100_000)
-            item = controls(opened.map { [$0] } ?? [button] + pages(app), [kAXMenuItemRole], entry).first
+            item = controls(opened.map { [$0] } ?? [button] + pages(app), [kAXMenuItemRole], entry, through: 0).first
         }
         guard let item, press(item) else {
             let offered = controls(opened.map { [$0] } ?? [button], [kAXMenuItemRole]).map(label).filter { !$0.isEmpty }
