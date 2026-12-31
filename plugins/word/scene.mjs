@@ -361,6 +361,7 @@ export function sceneControls(page, words, servedTerms, fluent = false) {
 
   function button(appearance, text, action) {
     const node = element("fluent-button", null, text);
+    node.setAttribute("type", "button");
     if (appearance) node.setAttribute("appearance", appearance);
     node.addEventListener("click", action);
     return node;
@@ -560,7 +561,6 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
         event.stopPropagation();
         void click(id, on, drawn);
       });
-      node.type = "button";
       node.dataset.action = id;
       if (glyph) {
         node.setAttribute("icon-only", "");
@@ -599,7 +599,9 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
       context.replaceChildren();
       const line = text => { if (text) context.append(element("div", "row-meta", text)); };
       const actions = ids => context.append(...ids.flatMap(id => control(next,id)));
-      source.textContent = scene.library ?? "";
+      const namesLibrary = !scene.panel && scene.sections.some(section =>
+        section.kind === "recently-added" && section.heading && section.title);
+      source.textContent = namesLibrary ? "" : scene.library ?? "";
       list.closest("#cite, .swap-picker, .ibis-scene").dataset.textSize = scene.text_size;
       const active = notice.contains(page.activeElement) && page.activeElement.dataset.action;
       for (const id of paused) if (!scene.says.some(s => s.id === id)) paused.delete(id);
@@ -918,16 +920,16 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
         }
         edited = ref?.id;
         notes.hidden = !notes.childElementCount;
-        function footerButton(node, id, hidden) {
+        function footerButton(node, id, hidden, label) {
           const spec = scene.buttons.find(b => b.id === id);
           node.disabled = !spec || !!spec.off || !!panel;
           node.hidden = !!panel || hidden;
           node.querySelector("svg")?.remove();
           if (spec?.symbol) node.prepend(icon(spec.symbol, "start"));
-          if (spec) node.querySelector("span").textContent = spec.short ?? spec.label;
+          node.querySelector("span").textContent = spec?.short ?? spec?.label ?? label;
         }
-        footerButton(insert, scene.main, false);
-        footerButton(addButton, "add", !scene.footer.includes("add"));
+        footerButton(insert, scene.main, false, words.insert);
+        footerButton(addButton, "add", !scene.footer.includes("add"), words.add);
       }
       get("insert-form").addEventListener("keydown", event => {
         if (scene?.panel?.panel !== "details" || event.target === form || event.isComposing || event.keyCode === 229) return;
