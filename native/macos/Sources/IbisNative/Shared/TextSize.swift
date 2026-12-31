@@ -47,12 +47,14 @@ struct PickerScale {
     var iconGap: CGFloat { points(DesignTokens.gapGroup) }
     /// The icon column's leading edge, and the action column's trailing edge.
     var inset: CGFloat { points(DesignTokens.gapSection) }
+    // The panel has already inset the rows from the edge of the glass.
+    var rowPadding: CGFloat { inset - DesignTokens.gapRelated }
     /// The leading icon column and the trailing action column are this wide.
     var iconWidth: CGFloat { points(MacLayout.iconWidth) }
     /// The one card and row shape: rows' fills, cards, the citation shelf, Peek and the sample page.
     var cardShape: RoundedRectangle { RoundedRectangle(cornerRadius: DesignTokens.radiusCard, style: .continuous) }
     /// The text column: the search text, row titles, card words and the citation start here.
-    var titleInset: CGFloat { inset + iconWidth + iconGap }
+    var titleInset: CGFloat { rowPadding + iconWidth + iconGap }
     var popoverWidth: CGFloat { points(MacLayout.popoverWidth) }
     /// The smallest a key cap is, so single keys read as one size.
     var keyMinWidth: CGFloat { iconWidth - spacing }

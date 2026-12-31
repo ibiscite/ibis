@@ -76,7 +76,7 @@ struct PickerSamplePage: View {
         let serif = base.fontDescriptor.withDesign(.serif).flatMap { NSFont(descriptor: $0, size: size) } ?? base
         let paragraph = NSMutableParagraphStyle()
         // The indent is one icon column, the step the picker's rows take.
-        if hanging { paragraph.headIndent = scale.titleInset - scale.inset }
+        if hanging { paragraph.headIndent = scale.titleInset - scale.rowPadding }
         let parts = runs.isEmpty ? [DisplayRun(bold: nil, italic: nil, script: superscript ? .superscript : nil,
                                               smallCaps: nil, text: fallback, underline: nil)] : runs
         let text = NSMutableAttributedString()
