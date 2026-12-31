@@ -215,7 +215,9 @@ fn the_online_tools_follow_an_ai_apps_path_no_further() {
         ("real/draft.md", true),
         ("via/draft.md", true),
         ("via/l-refs.bib", true),
-        ("apart/notes.bib", true),
+        // Neither is in the folder of a chosen file, so nothing they name is sent.
+        ("apart/notes.md", false),
+        ("apart/notes.bib", false),
         ("aside/notes.md", false),
         ("aside/notes.bib", false),
         ("via/../aside/notes.bib", false),

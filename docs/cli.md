@@ -2816,7 +2816,9 @@ client fetches them from the network.
 
 MCP excludes notes, source paths, local links and credentialed addresses, and
 gives highlights and comments only through the `highlights` tool. A dead link check
-of a manuscript or library leaves out addresses that aren't public and says how many. Bibliographic field overrides in Extra still count as fields.
+of a manuscript or library leaves out addresses that aren't public and says how many.
+The online tools check a file only when the person chose it as a library or
+project file, or when it is in or below the folder of one they chose. Bibliographic field overrides in Extra still count as fields.
 Search/show remove markup and unsafe invisible characters; cite returns the
 printed citation. Values and answers are bounded (256 KiB per answer). Raw
 CLI search/show JSON uses a different projection. With Online actions enabled, identifier lookup can contact the catalogue. An AI client can send received data to its own service.

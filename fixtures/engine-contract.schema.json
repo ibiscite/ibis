@@ -1400,6 +1400,11 @@
           "const": "online-unknown-prefix"
         },
         {
+          "description": "An AI app named a file that isn't in the folder of one the person chose.",
+          "type": "string",
+          "const": "file-not-chosen"
+        },
+        {
           "description": "The reference was deleted while a window still showed it.",
           "type": "string",
           "const": "reference-gone"

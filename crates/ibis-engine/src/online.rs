@@ -230,6 +230,7 @@ pub enum CheckScope {
 
 /// A `.bib` file's records, read once without opening it.
 fn bib_snapshot(engine: &Engine, path: &std::path::Path, cancel: &Cancellation) -> Result<Snapshot, EngineError> {
+    engine.may_send_from(path)?;
     let (path, bytes) = engine.asked_bib(path, cancel)?;
     let text =
         String::from_utf8(bytes).map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::OnlineBib))?;

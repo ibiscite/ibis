@@ -481,6 +481,16 @@ impl Engine {
         })
     }
 
+    /// Refuse to send what a file names online for an AI app, unless the file
+    /// is one the person chose or is in its folder.
+    pub(crate) fn may_send_from(&self, path: &Path) -> Result<(), EngineError> {
+        let near = |named: NamedByApp| named.beside(&self.chosen_files()).is_some();
+        if self.for_ai_app && !NamedByApp::new(path).is_some_and(near) {
+            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::FileNotChosen));
+        }
+        Ok(())
+    }
+
     pub(crate) fn proposal_path(&self, library: &LibraryId) -> Option<PathBuf> {
         self.shared.sources.recover_lock().proposal_path(library)
     }

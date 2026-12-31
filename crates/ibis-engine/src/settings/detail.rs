@@ -1579,6 +1579,7 @@ fn assistant(mut result: SettingsAiResult, id: &str, online: bool) -> Result<Pag
         );
         rows.push(
             Row::new("online", &result.online)
+                .help(crate::catalogue::say(None, "ai-apps-online-line", &[]))
                 .key("online_actions")
                 .value(crate::catalogue::say(
                     None,

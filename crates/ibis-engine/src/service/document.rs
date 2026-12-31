@@ -1047,6 +1047,7 @@ fn names_library(file: &Path, path: &Path, id: &ibis_core::contract::LibraryId) 
 impl Engine {
     pub(crate) fn online_manuscript(&self, path: &Path, cancel: &Cancellation) -> Result<OnlineDocument, EngineError> {
         let unreadable = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
+        self.may_send_from(path)?;
         let scanned = self
             .scan_manuscript_with_links(path, true, cancel)?
             .map_err(|_| unreadable())?;

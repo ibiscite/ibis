@@ -277,6 +277,7 @@ impl EngineError {
                 | ErrorReason::OnlinePath
                 | ErrorReason::OnlineUnknownPrefix
                 | ErrorReason::OnlineBib
+                | ErrorReason::FileNotChosen
                 | ErrorReason::OnlinePdf
                 | ErrorReason::ImportFormat => R::EditInput,
                 ErrorReason::OnlineZotero => R::OpenZotero,

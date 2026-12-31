@@ -912,7 +912,8 @@ fn an_ai_app_never_hears_an_address_that_is_not_public() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
-    let document = ibis_sources::real_path(folder.path()).unwrap().join("invented.md");
+    let chosen = ibis_sources::real_path(folder.path()).unwrap();
+    let document = chosen.join("invented.md");
     let own = "http://localhost:8080/wiki?q=secret http://reader:password@example.org/paper";
     std::fs::write(&document, format!("[Lamp]({}) {own}", server.url("alive"))).unwrap();
     let request = json!({"target":{"scope":"manuscript","document":document}});
@@ -936,6 +937,23 @@ fn an_ai_app_never_hears_an_address_that_is_not_public() {
         links == 2 && said.contains("secret") && !said.contains("password"),
         "{links} {said}"
     );
+    // Nobody chose a file in this folder yet, so nothing leaves for the app.
+    let asked = server.requests.lock().unwrap().len();
+    let action = Method::DeadLinkCheck.action().unwrap();
+    let refused = engine
+        .for_ai_app()
+        .run_action(
+            ibis_core::contract::actions::Surface::Public,
+            action,
+            &request,
+            &Cancellation::default(),
+        )
+        .unwrap_err();
+    assert_eq!(refused.reason, Some(ErrorReason::FileNotChosen));
+    assert_eq!(server.requests.lock().unwrap().len(), asked);
+    let library = chosen.join("refs.bib");
+    std::fs::write(&library, "@book{lamp, title={Invented Lamp}}\n").unwrap();
+    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
     let (links, said) = check(&engine.for_ai_app());
     assert!(
         links == 1 && !said.contains("secret") && !said.contains("localhost") && said.contains("public: 1"),
@@ -1010,6 +1028,9 @@ fn a_running_check_for_an_ai_app_ends_with_its_permission() {
         engine.online_test_http = Some(Arc::new(Http::fixture(server.url.clone(), connector)));
         let document = ibis_sources::real_path(folder.path()).unwrap().join("invented.md");
         std::fs::write(&document, "10.5555/lanterns 10.5555/notice 10.5555/third").unwrap();
+        let library = document.with_file_name("refs.bib");
+        std::fs::write(&library, "@book{lamp, title={Invented Lamp}}\n").unwrap();
+        dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
         let engine = match app {
             Some(_) => engine.for_ai_app().named(app),
             None => engine,

@@ -232,6 +232,8 @@ pub enum ErrorReason {
     OnlinePdf,
     OnlineZotero,
     OnlineBib,
+    /// An AI app named a file that isn't in the folder of one the person chose.
+    FileNotChosen,
     AiAddingDisabled,
     AdditionDuplicate,
     AdditionChanged,
