@@ -54,18 +54,14 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 
 ## Add or change a feature
 
-1. Declare it once in the engine. [Where a change goes](docs/architecture.md#where-a-change-goes)
-   names the place for each kind. Something new a person can ask for is
-   [an ability](docs/patterns.md#adding-an-ability), one folder with its own words.
-2. `bash scripts/serial.sh node scripts/gen.mjs` regenerates the schemas, the CLI reference
-   and the small bindings kept in Git. If you push stale ones, Quick check fails and
-   attaches the right ones as `generated-files`, even on drafts. The large Swift and C#
-   bindings are made by each app's build and ignored by Git.
-3. Build each app: the compiler names every place that must handle the new case.
-   Keep platform code to what only that system can do ([patterns](docs/patterns.md)).
-4. `scripts/dev.sh verify` checks what the change touches and lists what still
-   needs a real machine. Put that list in the pull request: those checks wait for
-   [one round of tries](docs/decisions.md#the-first-release).
+[Where a change goes](docs/architecture.md#where-a-change-goes) maps each kind of
+change to its owner. A new [ability](docs/patterns.md#adding-an-ability) lives in
+one folder with its own words. Follow [Building a feature](docs/patterns.md#building-a-feature)
+for shared behavior and native controls.
+
+To refresh just the schemas, CLI reference and tracked bindings, run
+`bash scripts/serial.sh node scripts/gen.mjs`. [Verify](#test) does this for you.
+Quick check attaches stale files’ replacements as `generated-files`.
 
 ## Switch machines or agents
 
@@ -79,10 +75,8 @@ what passed on which system, and the next step or failure. Keep private data,
 `.local/` and build output on the machine that made them.
 
 Resume in an isolated checkout of that branch. Match the commit before editing.
-Run `scripts/dev.sh verify --dry-run` to see the plan against `origin/main`.
-While editing, use `scripts/dev.sh verify --quick` for nearby tests without
-building the apps. Finish with [the full check](#test) once. A change of editor
-alone needs no new build.
+Use `scripts/dev.sh verify --dry-run` for the plan against `origin/main` or
+`scripts/dev.sh verify --quick` for nearby tests without building the apps.
 
 ## Test
 
