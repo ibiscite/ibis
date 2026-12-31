@@ -18,7 +18,8 @@ struct SceneBody: View {
                     if let hint = scene.hint { Text(verbatim: hint).pickerHeading(scale).lineLimit(3) }
                     ForEach(scene.says.prefix(1), id: \.id) { notice in
                         HStack(spacing: scale.tightSpacing) {
-                            Text(verbatim: notice.text).font(scale.labelFont).foregroundStyle(.secondary)
+                            Text(verbatim: notice.text).font(scale.font(.subheadline)).foregroundStyle(supportingInk)
+                                .fixedSize(horizontal: false, vertical: true)
                             ForEach(notice.buttons, id: \.self) { id in
                                 button(id, in: scene).focused($focusedNotice, equals: id)
                             }
@@ -28,7 +29,7 @@ struct SceneBody: View {
                                 }
                                 .disabled(spec.off != nil)
                                 .focused($focusedNotice, equals: close)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(supportingInk)
                             }
                         }
                         .padding(.leading, scale.titleInset)
@@ -47,8 +48,12 @@ struct SceneBody: View {
                             results(scene)
                             if let peek = scene.peek { peekView(peek, in: scene) }
                         }
-                        if let line = scene.citation { shelf(line, in: scene).padding(.horizontal, scale.inset) }
-                        Divider()
+                        if let line = scene.citation {
+                            shelf(line, in: scene)
+                                .padding(.horizontal, scale.inset)
+                                .padding(.vertical, scale.tightSpacing)
+                                .background(Color.primary.opacity(MacLayout.hoverOpacity), in: scale.cardShape)
+                        } else { Divider() }
                         HStack(spacing: DesignTokens.gapTight) {
                             if let id = scene.formatButton { button(id, in: scene, title: scene.format) }
                             else { Text(verbatim: scene.format) }
@@ -65,7 +70,7 @@ struct SceneBody: View {
                         }
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
-                        .controlSize(.large)
+                        .controlSize(scale.footerControlSize)
                         .lineLimit(1)
                         .padding(.horizontal, scale.spacing)
                         .onChange(of: driver.focusFooter) {
@@ -168,7 +173,9 @@ struct SceneBody: View {
                     }
                     if scene.library != nil || scene.count != nil {
                         HStack(spacing: DesignTokens.gapRelated) {
-                            if let name = scene.library { Text(verbatim: name).lineLimit(1) }
+                            if let name = scene.library {
+                                Text(verbatim: name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle).help(name)
+                            }
                             Spacer()
                             if let count = scene.count { Text(verbatim: count).fixedSize() }
                         }.pickerHeading(scale)
@@ -186,14 +193,14 @@ struct SceneBody: View {
                     if let clue = scene.clue {
                         Group {
                             Text(verbatim: clue.title).font(.headline)
-                            Text(verbatim: clue.detail).foregroundStyle(.secondary)
+                            Text(verbatim: clue.detail).foregroundStyle(supportingInk)
                             buttons(clue.buttons, in: scene)
                         }.padding(.horizontal, scale.inset)
                     }
                     if let empty = scene.empty {
                         Group {
                             Text(verbatim: empty.title).font(.headline)
-                            if let detail = empty.detail { Text(verbatim: detail).foregroundStyle(.secondary) }
+                            if let detail = empty.detail { Text(verbatim: detail).foregroundStyle(supportingInk) }
                             buttons(empty.buttons, in: scene)
                         }.padding(.horizontal, scale.inset)
                     }
@@ -275,8 +282,11 @@ struct SceneBody: View {
 
     private func shelf(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
-            if let count = line.count { Text(verbatim: count).foregroundStyle(.secondary) }
-            if let replaces = line.replaces { Text(verbatim: replaces).foregroundStyle(.secondary) }
+            if let count = line.count {
+                Text(verbatim: count).font(scale.labelFont).fontWeight(.semibold).foregroundStyle(supportingInk)
+                    .padding(.leading, scale.iconWidth + scale.iconGap)
+            }
+            if let replaces = line.replaces { Text(verbatim: replaces).foregroundStyle(supportingInk) }
             if line.writing { ProgressView().controlSize(.small) }
             if let page = line.addPage {
                 HStack(spacing: 0) {
@@ -287,13 +297,20 @@ struct SceneBody: View {
             } else if let tree = line.display {
                 Text(CitationText.styled(tree, fallback: line.text ?? "", scale: scale)).onDrag { driver.citationDrag(scene) }
             } else if let text = line.text { Text(verbatim: text).textSelection(.enabled).onDrag { driver.citationDrag(scene) } }
-            if let loss = line.leftOut { Text(verbatim: loss).foregroundStyle(.secondary) }
+            if let loss = line.leftOut { Text(verbatim: loss).foregroundStyle(supportingInk) }
             ScrollView {
                 ForEach(line.references.indices, id: \.self) { index in
                     let ref = line.references[index]
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(verbatim: [ref.label, ref.note].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
+                    let label = [ref.label, ref.note].compactMap { $0 }.joined(separator: " · ")
+                    HStack(spacing: scale.iconGap) {
+                        Image(systemName: ref.added ? "checkmark.circle.fill" : "quote.opening")
+                            .foregroundStyle(ref.added ? Color.accentColor : supportingInk)
+                            .frame(width: scale.iconWidth)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: scale.tightSpacing) {
+                            Text(verbatim: label).font(scale.font(.callout))
+                                .lineLimit(2).help(label)
+                                .accessibilityValue(ref.added ? PickerWords.text(.cited) : "")
                             if let problem = ref.problem { Text(verbatim: problem).foregroundStyle(.red) }
                         }
                         .focusable()
@@ -314,10 +331,11 @@ struct SceneBody: View {
                                 driver.press(.button(id: "focus-reference", on: .reference(reference: UInt64(index))), on: scene)
                             }
                         }
-                        Spacer()
-                        let choices = ref.menu.first?.buttons ?? []
-                        buttons(choices.filter { $0 != "repeat" }, in: scene, on: .reference(reference: UInt64(index)))
-                    }.contextMenu {
+                        Spacer(minLength: 0)
+                        shelfActions(ref, index: index, in: scene)
+                    }
+                    .frame(minHeight: scale.bodyPoints * 2 + scale.spacing)
+                    .contextMenu {
                         ForEach(ref.menu.indices, id: \.self) { at in
                             let group = ref.menu[at]
                             Section {
@@ -328,9 +346,28 @@ struct SceneBody: View {
                         }
                     }
                 }
-            }.frame(maxHeight: min(130, CGFloat(line.references.count) * 50))
+            }.frame(maxHeight: min(130, CGFloat(line.references.count) * scale.bodyPoints * 3))
                 .onChange(of: driver.moveToken) { focusedReference = line.references.last(where: { $0.added })?.id }
         }
+    }
+
+    private func shelfActions(_ ref: PickerReference, index: Int, in scene: PickerScene) -> some View {
+        let on = PickerSpot.reference(reference: UInt64(index))
+        let choices = ref.menu.first?.buttons ?? []
+        return HStack(spacing: scale.spacing) {
+            ForEach(choices.filter { $0 != "repeat" }, id: \.self) { id in
+                if id.hasPrefix("remove:"), let spec = scene.buttons.first(where: { $0.id == id }) {
+                    RowButton(symbol: "xmark.circle", title: spec.label, key: spec.keys.first) {
+                        driver.click(id, in: scene, on: on)
+                    }
+                    .foregroundStyle(supportingInk)
+                    .disabled(spec.off != nil)
+                } else {
+                    button(id, in: scene, on: on)
+                }
+            }
+        }
+        .controlSize(scale.cardControlSize)
     }
 
     @ViewBuilder private func panelView(_ panel: PickerPanel, in scene: PickerScene) -> some View {
@@ -400,7 +437,7 @@ struct SceneBody: View {
                 VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
                     Text(verbatim: paper.heading).font(.headline)
                     if let match = paper.sentence {
-                        Text(verbatim: match.place).foregroundStyle(.secondary)
+                        Text(verbatim: match.place).foregroundStyle(supportingInk)
                         Text(match.styled(selected: false))
                     }
                     Text(verbatim: paper.publication.joined(separator: "\n"))
@@ -519,7 +556,7 @@ struct PickerHelp: View {
 
 private extension View {
     func pickerHeading(_ scale: PickerScale) -> some View {
-        font(scale.labelFont).foregroundStyle(.secondary)
+        font(scale.labelFont).foregroundStyle(supportingInk)
             .padding(.leading, scale.titleInset).padding(.trailing, scale.inset)
     }
 }
