@@ -501,16 +501,28 @@ impl Picker {
             return;
         };
         let preset = self.picker_size.get();
+        for (size, class) in icons::PICKER_TYPE_CLASSES {
+            if preset == size {
+                window.add_css_class(class);
+            } else {
+                window.remove_css_class(class);
+            }
+        }
         let frame =
             ibis_engine::picker::layout::picker_frame(ibis_engine::settings::declaration::Platform::Linux, preset);
-        // The same em as the row heights, including Ibis and desktop text
-        // preferences. Never shrink the preset for smaller type.
+        // The frame already scales with the preset. Grow it only for the
+        // desktop or explicit reading size reflected in the window font.
+        let type_scale = if window.has_css_class("ibis-text-smaller") || window.has_css_class("ibis-text-larger") {
+            1.
+        } else {
+            icons::picker_type_scale(preset)
+        };
         let scale = window
             .pango_context()
             .font_description()
             .filter(|font| font.is_size_absolute())
             .map_or(1., |font| {
-                f64::from(font.size()) / f64::from(pango::SCALE * design::ROW_TITLE_TEXT)
+                f64::from(font.size()) / (f64::from(pango::SCALE * design::ROW_TITLE_TEXT) * type_scale)
             });
         let height = (f64::from(frame.height) * scale.max(1.)).round() as i32;
         let size = (frame.width as i32, height);

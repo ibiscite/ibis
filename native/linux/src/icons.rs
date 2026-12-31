@@ -3,8 +3,9 @@ use crate::layout_tokens::{self as layout, design};
 use gtk::{gdk, gdk_pixbuf::Pixbuf, gio, glib};
 use ibis_core::contract::{
     picker::PickerRowKind,
-    settings::{Accent, Appearance},
+    settings::{Accent, Appearance, PickerSize},
 };
+use ibis_engine::{picker::layout::picker_frame, settings::declaration::Platform};
 use std::{cell::Cell, fs, path::PathBuf};
 
 const THEME: &str = "/org/ibiscite/Ibis/icons";
@@ -75,9 +76,25 @@ const SCALED: &[(&str, &str, u32)] = &[
     (".ibis-row-byline", "font-size", design::BYLINE_TEXT as u32),
 ];
 
+pub(crate) const PICKER_TYPE_CLASSES: [(PickerSize, &str); 2] = [
+    (PickerSize::Compact, "ibis-picker-compact"),
+    (PickerSize::Large, "ibis-picker-large"),
+];
+
+pub(crate) fn picker_type_scale(size: PickerSize) -> f64 {
+    f64::from(picker_frame(Platform::Linux, size).width)
+        / f64::from(picker_frame(Platform::Linux, PickerSize::Standard).width)
+}
+
 /// Scale the picker roles with the text size set on the window.
 fn scaled_css() -> String {
     let mut css = String::new();
+    for (size, class) in PICKER_TYPE_CLASSES {
+        let percent = 100. * picker_type_scale(size);
+        css.push_str(&format!(
+            ".{class}:not(.ibis-text-smaller):not(.ibis-text-larger) {{ font-size: {percent:.4}%; }}\n"
+        ));
+    }
     // Native body text, including the desktop font setting, is the unit.
     // The window's font-size already accounts for the app preference.
     for (selector, property, pixels) in SCALED {
