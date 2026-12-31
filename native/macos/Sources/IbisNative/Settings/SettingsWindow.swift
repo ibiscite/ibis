@@ -69,6 +69,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         model.readZoteroAnswer()
     }
     func windowDidResignKey(_ notification: Notification) {
+        model.acceptWhenReady = false
         shortcuts.cancelRecording()
         model.cancelKeyRecording()
     }
@@ -188,8 +189,10 @@ final class SettingsModel: ObservableObject {
     private var tail: Task<Void, Never>?
     private var queued = 0
     private var askedZotero = false
-    // Only plain fields without an explicit submit button can have a pending blur.
-    var draft: (id: String, text: String)?
+    // Only plain fields that save on blur. A rejected edit outlives the pane that showed it.
+    private(set) var drafts: [String: String] = [:]
+    private var editing: String?
+    private var sending: [String: (text: String, request: UUID)] = [:]
     var shortcutRegistered = { false }
     var reloadLibrary: () -> Void = {}
     @Published var notice: String?
@@ -212,7 +215,9 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var pasteGranted = false
     @Published private(set) var pasteLimited = false
     @Published var query = "" { didSet { if query != oldValue { search() } } }
-    @Published var matches: [SettingsMatch] = []
+    @Published var matchGroups: [(root: SettingsPane, matches: [SettingsMatch])] = []
+    var matches: [SettingsMatch] { matchGroups.flatMap(\.matches) }
+    var acceptWhenReady = false
     @Published var searching = false
     @Published var searchProblem: String?
     var searchTask: Task<Void, Never>?
@@ -296,12 +301,29 @@ final class SettingsModel: ObservableObject {
         return result
     }
 
+    func editField(_ id: String, text: String, saved: String) {
+        // Typing the old value while a write is pending is another edit.
+        drafts[id] = text == saved && sending[id] == nil ? nil : text
+        editing = drafts[id] == nil ? nil : id
+    }
+
+    func submitDraft(_ id: String, saved: (() -> Void)? = nil) {
+        if editing == id { editing = nil }
+        guard let text = drafts[id], sending[id]?.text != text else { return }
+        let request = UUID()
+        sending[id] = (text, request)
+        turn(.enter(id: id, text: text), completed: { [self] success in
+            guard sending[id]?.request == request else { return }
+            sending[id] = nil
+            guard success, drafts[id] == text else { return }
+            drafts[id] = nil
+            saved?()
+        })
+    }
+
     func turn(_ input: SettingsAct, reveal: SettingsRowId? = nil,
               secret: (() -> String?)? = nil, completed: ((Bool) -> Void)? = nil) {
-        if case .show = input, let draft {
-            self.draft = nil
-            turn(.enter(id: draft.id, text: draft.text))
-        }
+        if case .show = input, let editing { submitDraft(editing) }
         enqueue { [self] in
             var success = false
             defer { completed?(success) }
@@ -434,7 +456,7 @@ final class SettingsModel: ObservableObject {
             open.canCreateDirectories = true
         }
         if let name = picker.name { panel.offer(name, ext: picker.extensions.first) }
-        else { panel.allowedContentTypes = picker.extensions.compactMap { UTType(filenameExtension: $0) } }
+        else { panel.allowedContentTypes = UTType.fileTypes(for: picker.extensions) }
         let confirmation = SaveConfirmation()
         if picker.kind == .save { panel.delegate = confirmation }
         panel.title = picker.title

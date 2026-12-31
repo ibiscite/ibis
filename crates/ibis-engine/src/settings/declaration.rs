@@ -1019,7 +1019,13 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             Detail::AssistantGrants {},
                         )
                     },
-                    ai_row(),
+                    detail(
+                        R::AiApps,
+                        "ai-apps-group",
+                        "ai-apps-description",
+                        None,
+                        Detail::Assistants {},
+                    ),
                 ],
             )],
         ),
@@ -1205,6 +1211,14 @@ fn detail(id: RowId, label: &'static str, line: &'static str, button: Option<&'s
     let direct = matches!(target, Detail::Import {} | Detail::Export {});
     // The labels on the page it opens, so a search for one finds the way there.
     let search_words: &[&str] = match &target {
+        Detail::Assistants {} => &[
+            "ai-apps-words",
+            "ai-add-manual",
+            "ai-apps-highlights-manual",
+            "ai-apps-refresh-label",
+            "ai-apps-manual-setup",
+            "ai-apps-attachment-defaults",
+        ],
         Detail::Library {} => &[
             "settings-library-include",
             "settings-zotero-adding",
@@ -1464,19 +1478,6 @@ fn unpaywall_email_row() -> Row {
                 entry: SettingsEntry::UnpaywallEmail {},
             },
             Binding::Control,
-        )
-    }
-}
-
-fn ai_row() -> Row {
-    Row {
-        search_words: &["ai-apps-words"],
-        ..detail(
-            RowId::AiApps,
-            "ai-apps-group",
-            "ai-apps-description",
-            None,
-            Detail::Assistants {},
         )
     }
 }
@@ -2697,6 +2698,8 @@ mod tests {
             ("better bibtex", RowId::LibraryDetails),
             ("api key", RowId::ZoteroWeb),
             ("shared bibliography", RowId::SharedBib),
+            ("manually configured apps read your highlights", RowId::AiApps),
+            ("add references from manually configured apps", RowId::AiApps),
         ] {
             let hits = declaration.search(words);
             assert!(hits.iter().any(|hit| hit.row == row), "{words}: {hits:?}");

@@ -92,6 +92,7 @@ struct SettingsRoot: View {
         .onGeometryChange(for: Bool.self) { $0.size.width < breakpoint } action: { narrow = $0 }
         .searchable(text: $model.query, placement: .sidebar, prompt: Text(PickerWords.text(.settingsSearch)))
         .searchFocused($searchFocus)
+        .onChange(of: searchFocus) { if !searchFocus { model.acceptWhenReady = false } }
         .onPreferenceChange(AnchorFrames.self) { model.reviewSidebar = $0 }
         .onChange(of: model.revealed) { _, reveal in
             guard reveal?.fromSearch == true else { return }
@@ -125,12 +126,8 @@ struct SettingsRoot: View {
                     sidebarLabel(tab)
                 }
             } else {
-                Text(SettingsDeclaration.text("settings-matching", model.query))
-                    .macTextStyle(.headline)
-                    .lineLimit(2)
-                    .selectionDisabled()
                 if model.searching {
-                    ProgressView().controlSize(.small)
+                    ProgressView().controlSize(.small).selectionDisabled()
                 } else if let problem = model.searchProblem {
                     Text(problem).foregroundStyle(.secondary)
                 } else if model.matches.isEmpty {
@@ -139,12 +136,15 @@ struct SettingsRoot: View {
                 }
                 // Results group under their pane, as the sidebar groups panes,
                 // so a pane's name and icon are said once, not on every row.
-                ForEach(matchGroups, id: \.root) { group in
+                ForEach(model.matchGroups, id: \.root) { group in
                     Section {
                         ForEach(group.matches) { match in matchRow(match) }
                     } header: {
                         if let tab = tab(group.root) {
-                            Label(tab.title, systemImage: tab.symbol).foregroundStyle(supportingInk)
+                            Text(tab.title)
+                                .macTextStyle(.subheadline).fontWeight(.semibold)
+                                .foregroundStyle(supportingInk)
+                                .accessibilityAddTraits(.isHeader)
                         }
                     }
                 }
@@ -155,24 +155,14 @@ struct SettingsRoot: View {
             else if narrow { columns = .detailOnly }
         }
         .accessibilityLabel(Text(PickerWords.text(searchingSettings ? .settingsSearchResults : .settings)))
-    }
-
-    private var matchGroups: [(root: SettingsPane, matches: [SettingsMatch])] {
-        var groups: [(root: SettingsPane, matches: [SettingsMatch])] = []
-        for match in model.matches {
-            if let index = groups.firstIndex(where: { $0.root == match.pane }) {
-                groups[index].matches.append(match)
-            } else {
-                groups.append((match.pane, [match]))
-            }
-        }
-        return groups
+        .accessibilityValue(Text(searchingSettings ? SettingsDeclaration.text("settings-matching", model.query) : ""))
     }
 
     private func matchRow(_ match: SettingsMatch) -> some View {
         Button { model.reveal(match) } label: {
             Text(match.title)
                 .macTextStyle(.body)
+                .lineLimit(3)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: DesignTokens.control, alignment: .leading)
@@ -180,6 +170,7 @@ struct SettingsRoot: View {
                 .anchor(.systemSelection, if: ReviewState.requested != nil && model.highlighted == match.id)
         }
         .buttonStyle(.plain)
+        .help(match.title)
         .id(SidebarRow.match(match.id))
         .tag(SidebarRow.match(match.id))
         .accessibilityLabel(Text(match.title))
@@ -302,6 +293,14 @@ private struct SettingsBody: View {
             guard let origin = line.origin, let row = SettingsDeclaration.rows[origin] else { return true }
             return model.capabilities.supports(row)
         }
+        let split = section.collapsed ? 0 : rows.firstIndex(where: { $0.isSettingsHeading }) ?? 0
+        if split > 0 {
+            Section {
+                lines(Array(rows[..<split]))
+            } header: {
+                sectionHeader(section, rows: rows)
+            }
+        }
         if !rows.isEmpty {
             Section {
                 if section.collapsed {
@@ -310,18 +309,22 @@ private struct SettingsBody: View {
                     })) { lines(rows) } label: {
                         Text(section.title ?? SettingsDeclaration.text("settings-more")).macTextStyle(.headline)
                     }
-                } else { lines(rows) }
+                } else { lines(split == 0 ? rows : Array(rows[split...])) }
             } header: {
-                if !section.collapsed, let title = section.title, rows.count > 1 || rows.first?.label != title {
-                    HStack {
-                        if let symbol = section.symbol { Image(systemName: symbol).accessibilityHidden(true) }
-                        Text(title)
-                    }.macTextStyle(.headline)
-                    if let caption = section.caption { Text(caption).macTextStyle(.subheadline) }
-                }
+                if !section.collapsed && split == 0 { sectionHeader(section, rows: rows) }
             } footer: {
                 if let footer = section.footer { Text(footer).macTextStyle(.caption).foregroundStyle(supportingInk) }
             }
+        }
+    }
+
+    @ViewBuilder private func sectionHeader(_ section: SettingsSection, rows: [SettingsLine]) -> some View {
+        if let title = section.title, rows.count > 1 || rows.first?.label != title {
+            HStack {
+                if let symbol = section.symbol { Image(systemName: symbol).accessibilityHidden(true) }
+                Text(title)
+            }.macTextStyle(.headline)
+            if let caption = section.caption { Text(caption).macTextStyle(.subheadline) }
         }
     }
 
@@ -410,6 +413,10 @@ private extension SettingsPart {
     }
 }
 
+private extension SettingsLine {
+    var isSettingsHeading: Bool { parts.isEmpty && (origin == .aiApps || origin == .onlineServices) }
+}
+
 private struct SettingsControls: View {
     let line: SettingsLine
     let number: UInt64
@@ -417,6 +424,12 @@ private struct SettingsControls: View {
     let focus: FocusState<String?>.Binding
 
     private func press(_ id: String) { model.turn(.press(id: id, screen: number)) }
+
+    // The overview lists connection states beside app names. Keep longer explanations below.
+    private var appStatus: Bool {
+        model.pane == .ai && model.screen?.detail == nil && line.link && line.origin == nil
+            && line.trailing.isEmpty && !line.description.isEmpty && !line.description.contains("\n")
+    }
 
     private func revealFocus(_ id: String, activate: (() -> Void)? = nil) -> SettingsControlFocus<String> {
         SettingsControlFocus(focus: focus, id: id, revealing: line.origin != nil && line.origin == model.revealed?.row,
@@ -433,7 +446,12 @@ private struct SettingsControls: View {
                     }
                     label
                     Spacer()
-                    if !line.trailing.isEmpty { Text(line.trailing).foregroundStyle(supportingInk) }
+                    if appStatus || !line.trailing.isEmpty {
+                        Text(appStatus ? line.description : line.trailing)
+                            .macTextStyle(.subheadline).foregroundStyle(supportingInk)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if line.selected == nil {
                         Image(systemName: "chevron.forward").foregroundStyle(.secondary).accessibilityHidden(true)
                     }
@@ -441,7 +459,7 @@ private struct SettingsControls: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(line.selected == nil ? line.label : "\(title) · \(line.label)")
-            .accessibilityValue(line.selected == nil ? line.trailing : line.description)
+            .accessibilityValue(line.selected == nil && !line.trailing.isEmpty ? line.trailing : line.description)
             .accessibilityAddTraits(line.selected == true ? .isSelected : [])
             .modifier(revealFocus(id) { press(id) })
             .disabled(model.busy)
@@ -450,6 +468,8 @@ private struct SettingsControls: View {
                 LabeledContent { controls(Array(line.parts.dropFirst())) } label: { link }
                     .accessibilityAction(named: Text(line.label)) { press(id) }
             }
+        } else if line.isSettingsHeading {
+            label.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
         } else if line.parts.isEmpty { label }
         else {
             LabeledContent { controls(line.parts) } label: { label }
@@ -458,8 +478,8 @@ private struct SettingsControls: View {
 
     private var label: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-            Text(line.label).macTextStyle(.body)
-            if !line.description.isEmpty {
+            Text(line.label).macTextStyle(line.isSettingsHeading ? .headline : .body)
+            if !line.description.isEmpty && !appStatus {
                 Text(verbatim: line.description).macTextStyle(.subheadline).foregroundStyle(supportingInk)
                     .textSelection(.enabled)
             }
@@ -537,15 +557,22 @@ private struct SettingsField: View {
             } else {
                 TextField("", text: Binding(get: { text }, set: { next in
                     edit.text = next
-                    edit.dirty = next != value
-                    if submit == nil { model.draft = next == value ? nil : (id, next) }
+                    if submit == nil {
+                        model.editField(id, text: next, saved: value)
+                        edit.dirty = model.drafts[id] != nil
+                    } else { edit.dirty = next != value }
                 }), prompt: Text(verbatim: placeholder)).labelsHidden()
             }
         }
         .accessibilityLabel(label).textFieldStyle(.roundedBorder)
         .frame(idealWidth: MacLayout.settingsFieldWidth, maxWidth: MacLayout.settingsFieldWidth)
         .focused(focus, equals: id)
-        .onAppear { if !secure { edit.refresh(value, focused: false) } }
+        .onAppear {
+            guard !secure else { return }
+            if submit == nil, let draft = model.drafts[id] {
+                edit = SettingsFieldEdit(text: draft, dirty: true)
+            } else { edit.refresh(value, focused: false) }
+        }
         .onChange(of: value) { _, new in
             if !secure { edit.refresh(new, focused: focus.wrappedValue == id) }
         }
@@ -555,31 +582,25 @@ private struct SettingsField: View {
             if !secure && !edit.dirty { edit.refresh(value, focused: false) }
             else if submit == nil { save() }
         }
-        .onDisappear {
-            if secure { password = "" }
-            else if model.draft?.id == id { model.draft = nil }
-        }
+        .onDisappear { if secure { password = "" } }
         .disabled(submitting && submit != nil)
         if let submit {
             Button(submit, action: save).disabled(submitting || !changed)
+        } else if !secure && !model.busy && changed && focus.wrappedValue != id {
+            Button(PickerWords.text(.tryAgain), action: save)
         }
     }
 
     private var changed: Bool {
         if !secure && !edit.dirty { return false }
-        if submit == nil { return text != value }
+        if submit == nil { return secure ? text != value : model.drafts[id] != nil }
         return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && text != value
     }
 
     private func save() {
         guard changed, !submitting else { return }
         if !secure, submit == nil {
-            guard model.draft?.id == id else { return }
-            model.draft = nil
-            let sent = text
-            model.turn(.enter(id: id, text: sent), completed: { success in
-                if success, edit.text == sent { edit.dirty = false }
-            })
+            model.submitDraft(id) { edit.dirty = false }
             return
         }
         submitting = true

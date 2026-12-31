@@ -9,6 +9,7 @@ pub(super) struct Sidebar {
     pages: RefCell<Vec<PageId>>,
     hits: gtk::ListBox,
     empty: gtk::Label,
+    open_first: Cell<bool>,
 }
 
 impl Sidebar {
@@ -91,6 +92,7 @@ impl Sidebar {
             tabs,
             hits,
             empty,
+            open_first: Cell::default(),
             pages: Default::default(),
         }
     }
@@ -127,6 +129,13 @@ impl Sidebar {
     fn clear_hits(&self) {
         while let Some(row) = self.hits.row_at_index(0) {
             self.hits.remove(&row);
+        }
+    }
+
+    fn activate_first(&self) {
+        if let Some(first) = self.hits.row_at_index(0).and_downcast::<adw::ActionRow>() {
+            self.open_first.set(false);
+            adw::prelude::ActionRowExt::activate(&first);
         }
     }
 }
@@ -211,12 +220,12 @@ impl Settings {
         ));
         entry.add_controller(down);
         entry.connect_activate(glib::clone!(
-            #[weak]
-            hits,
-            move |_| {
-                if let Some(first) = hits.row_at_index(0).and_downcast::<adw::ActionRow>() {
-                    adw::prelude::ActionRowExt::activate(&first);
-                }
+            #[weak(rename_to = s)]
+            self,
+            move |entry| {
+                // Return can precede GTK's search delay or the engine's answer.
+                s.sidebar.open_first.set(!entry.text().trim().is_empty());
+                s.sidebar.activate_first();
             }
         ));
         entry.connect_changed(glib::clone!(
@@ -224,6 +233,7 @@ impl Settings {
             self,
             move |entry| {
                 let searching = !entry.text().trim().is_empty();
+                s.sidebar.open_first.set(false);
                 s.sidebar.clear_hits();
                 s.sidebar.hits.set_visible(searching);
                 s.sidebar.tabs.set_visible(!searching);
@@ -251,9 +261,19 @@ impl Settings {
                     if s.sidebar.entry.text().trim() != query {
                         return;
                     }
+                    let open = s.sidebar.open_first.take();
                     match found {
                         Ok(found) => s.show_hits(&query, found.hits),
-                        Err(error) => s.toast.add_toast(adw::Toast::new(&error)),
+                        Err(error) => return s.toast.add_toast(adw::Toast::new(&error)),
+                    }
+                    if open
+                        && s.window.is_active()
+                        && s.window
+                            .root()
+                            .and_then(|root| root.focus())
+                            .is_some_and(|f| f.is_ancestor(&s.sidebar.entry))
+                    {
+                        s.sidebar.activate_first();
                     }
                 });
             }

@@ -475,7 +475,9 @@ public sealed partial class SettingsWindow : Window
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
         long revision = ++searchRevision;
         string query = sender.Text.Trim();
-        if (query.Length == 0) { sender.Header = sender.ItemsSource = null; return; }
+        // Don't let Down and Return choose a result from the previous query.
+        sender.Header = sender.ItemsSource = null;
+        if (query.Length == 0) return;
         var hits = await search(query) ?? [];
         if (Rows.IsClosed || revision != searchRevision) return;
         sender.Header = SettingsDeclaration.Text("settings-matching", query);
