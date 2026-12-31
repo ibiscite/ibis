@@ -597,12 +597,13 @@ private struct SettingsField: View {
     @State private var edit = SettingsFieldEdit()
     @State private var password = ""
     private var text: String { secure ? password : edit.text }
+    private var prompt: Text { Text(verbatim: placeholder).foregroundStyle(supportingInk) }
     @State private var submitting = false
 
     var body: some View {
         Group {
             if secure {
-                SecureField("", text: $password, prompt: Text(verbatim: placeholder)).labelsHidden()
+                SecureField("", text: $password, prompt: prompt).labelsHidden()
                     .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification,
                                                                      object: model.hostWindow)) { _ in password = "" }
             } else {
@@ -612,7 +613,7 @@ private struct SettingsField: View {
                         model.editField(id, text: next, saved: value)
                         edit.dirty = model.drafts[id] != nil
                     } else { edit.dirty = next != value }
-                }), prompt: Text(verbatim: placeholder)).labelsHidden()
+                }), prompt: prompt).labelsHidden()
             }
         }
         .accessibilityLabel(label).textFieldStyle(.roundedBorder)
