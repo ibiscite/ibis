@@ -608,12 +608,14 @@ enum ReviewState: String, CaseIterable {
             store.type(query)
             await settle(store)
             await press("add", in: store)
-            await waitFor("the added reference") {
-                store.citation.filter(\.added).count == index + 1
+            // An unmatched query suspends formatting. Let Add finish first.
+            await waitFor("the chosen citation") {
+                store.settled && store.citation.filter(\.added).count == index + 1
+                    && store.scene?.citation?.text?.isEmpty == false && !store.isDelivering
             }
         }
         let queries = scenario?.queries ?? [scenario?.query ?? reviewSearch].compactMap { $0 }
-        for query in self == .chosenNoMatches ? ["zzqxv"] : queries {
+        for query in self == .chosenNoMatches ? ["zzqxv"] : queries where query != panel.field.stringValue {
             store.type(query)
             await settle(store)
         }
@@ -703,9 +705,7 @@ enum ReviewState: String, CaseIterable {
         await readyKeyWindow(panel)
         if !additions.isEmpty && self != .citationDetails {
             await waitFor("the chosen citation") {
-                store.settled && store.citation.filter(\.added).count == additions.count
-                    && store.scene?.citation?.text?.isEmpty == false && !store.isDelivering
-                    && store.reviewAnchors[.citationText] != nil
+                store.reviewAnchors[.citationText] != nil
                     && (self != .chosenNoMatches || store.reviewAnchors[.delivery] != nil)
             }
         }
