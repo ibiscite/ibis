@@ -50,7 +50,10 @@ struct SceneBody: View {
                     else {
                         HStack(alignment: .top, spacing: scale.spacing) {
                             results(scene)
-                            if let peek = scene.peek { peekView(peek, in: scene) }
+                            if let peek = scene.peek {
+                                Divider()
+                                peekView(peek, in: scene).id(peek.item)
+                            }
                         }
                         if let line = scene.citation {
                             shelf(line, in: scene)
@@ -188,20 +191,24 @@ struct SceneBody: View {
         ForEach(ids, id: \.self) { id in button(id, in: scene, on: on) }
     }
 
+    @ViewBuilder private func cardActions(_ actions: [String], in scene: PickerScene) -> some View {
+        if !actions.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                HStack { buttons(actions, in: scene) }.fixedSize()
+                VStack(alignment: .leading) { buttons(actions, in: scene) }
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+        }
+    }
+
     private func searchMessage(_ title: String, detail: String?, actions: [String], in scene: PickerScene) -> some View {
         VStack(alignment: .leading, spacing: scale.spacing) {
             Text(verbatim: title).font(scale.font(.headline)).accessibilityAddTraits(.isHeader)
             if let detail, !detail.isEmpty {
                 Text(verbatim: detail).font(scale.font(.subheadline)).foregroundStyle(supportingInk)
             }
-            if !actions.isEmpty {
-                ViewThatFits(in: .horizontal) {
-                    HStack { buttons(actions, in: scene) }.fixedSize()
-                    VStack(alignment: .leading) { buttons(actions, in: scene) }
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-            }
+            cardActions(actions, in: scene)
         }
         .padding(.leading, scale.titleInset)
         .padding(.trailing, scale.rowPadding)
@@ -558,21 +565,37 @@ struct SceneBody: View {
             .buttonBorderShape(.capsule)
             .padding(.horizontal, scale.spacing)
         case let .ask(ids, changes, sends, text, title):
-            Text(verbatim: title)
-            ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
-                    Text(verbatim: text.joined(separator: "\n"))
-                    if let sends { Text(verbatim: sends) }
-                    if let changes {
-                        Text(verbatim: changes.summary)
-                        Text(verbatim: changes.diff).monospaced()
-                    }
-                }.textSelection(.enabled)
-            }.id(text)
-            HStack {
-                if let first = ids.first { button(first, in: scene).buttonStyle(.borderedProminent) }
-                buttons(Array(ids.dropFirst()), in: scene)
-                if !ids.contains("escape") { button("escape", in: scene) }
+            if let changes {
+                AdditionReview(title: title, changes: changes, text: text, sends: sends)
+                    .id(changes.confirm)
+                    .padding(scale.rowPadding)
+                    .background { shelfMaterial }
+                let actions = Group {
+                    buttons(Array(ids.dropFirst()), in: scene)
+                    if !ids.contains("escape") { button("escape", in: scene) }
+                    if let first = ids.first { button(first, in: scene).primaryActionStyle() }
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: scale.spacing) { actions }.fixedSize()
+                    VStack(alignment: .trailing, spacing: scale.tightSpacing) { actions }
+                }
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .controlSize(scale.cardControlSize)
+                .buttonBorderShape(.capsule)
+                .padding(.horizontal, scale.spacing)
+            } else {
+                Text(verbatim: title)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                        Text(verbatim: text.joined(separator: "\n"))
+                        if let sends { Text(verbatim: sends) }
+                    }.textSelection(.enabled)
+                }.id(text)
+                HStack {
+                    if let first = ids.first { button(first, in: scene).buttonStyle(.borderedProminent) }
+                    buttons(Array(ids.dropFirst()), in: scene)
+                    if !ids.contains("escape") { button("escape", in: scene) }
+                }
             }
         }
     }
@@ -580,33 +603,125 @@ struct SceneBody: View {
     /// The marked paper beside the results. The search keeps the keyboard.
     private func peekView(_ peek: PickerPeekPanel, in scene: PickerScene) -> some View {
         let paper = peek.paper
+        // A standalone Peek already has Close as the picker's main action.
+        let actions = peek.buttons + (scene.main == peek.close ? [] : [peek.close])
         return VStack(alignment: .leading, spacing: scale.spacing) {
             ScrollView {
-                VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-                    Text(verbatim: paper.heading).font(.headline)
+                VStack(alignment: .leading, spacing: scale.spacing) {
+                    VStack(alignment: .leading, spacing: scale.tightSpacing) {
+                        Text(verbatim: paper.heading).font(scale.font(.headline)).accessibilityAddTraits(.isHeader)
+                        if !paper.publication.isEmpty {
+                            Text(verbatim: paper.publication.joined(separator: "\n"))
+                                .font(scale.font(.callout)).foregroundStyle(supportingInk)
+                        }
+                    }.textSelection(.enabled)
                     if let match = paper.sentence {
-                        Text(verbatim: match.place).foregroundStyle(supportingInk)
-                        Text(match.styled(selected: false))
+                        VStack(alignment: .leading, spacing: scale.tightSpacing) {
+                            Text(verbatim: match.place).font(scale.labelFont).foregroundStyle(supportingInk)
+                            Text(match.styled(selected: false))
+                        }.textSelection(.enabled)
                     }
-                    Text(verbatim: paper.publication.joined(separator: "\n"))
-                    if let note = paper.note { Text(verbatim: note) }
-                    if paper.pending { ProgressView() }
-                    if let citation = paper.citation {
-                        Text(verbatim: citation.label).font(.headline)
-                        Text(CitationText.styled(citation.display, fallback: citation.text, scale: scale))
+                    Divider()
+                    if let note = paper.note {
+                        Text(verbatim: note).font(scale.labelFont).foregroundStyle(supportingInk).textSelection(.enabled)
                     }
-                    if let entry = paper.entry {
-                        Text(verbatim: entry.label).font(.headline)
-                        Text(CitationText.styled(entry.display, fallback: entry.text, scale: scale))
+                    if paper.pending { ProgressView().controlSize(scale.chipControlSize) }
+                    if let citation = paper.citation { PeekSample(sample: citation) }
+                    if let entry = paper.entry { PeekSample(sample: entry) }
+                    if let history = paper.history, !history.isEmpty {
+                        DisclosureGroup(PickerWords.text(.settingsRecentCitations)) {
+                            Text(verbatim: history.joined(separator: "\n")).font(scale.font(.callout))
+                                .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                        }
+                        .font(scale.labelFont.weight(.semibold))
                     }
-                    if let history = paper.history { Text(verbatim: history.joined(separator: "\n")) }
-                }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.trailing, scale.rowPadding)
             }
-            buttons(peek.buttons, in: scene)
-            button(peek.close, in: scene)
+            .scrollBounceBehavior(.basedOnSize)
+            cardActions(actions, in: scene).controlSize(scale.cardControlSize)
         }
-        .padding(.trailing, scale.rowPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+}
+
+private struct PeekSample: View {
+    let sample: PickerPeekText
+    @Environment(\.pickerLayout) private var scale
+    @State private var expanded = true
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            Text(CitationText.styled(sample.display, fallback: sample.text, scale: scale, style: .callout, singleLine: false))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+        } label: {
+            Text(verbatim: sample.label).font(scale.labelFont.weight(.semibold))
+        }
+    }
+}
+
+private struct AdditionReview: View {
+    let title: String
+    let changes: ChangeSet
+    let text: [String]
+    let sends: String?
+    @Environment(\.pickerLayout) private var scale
+    @State private var showsDiff = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: scale.spacing) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(verbatim: title).font(scale.font(.title3).weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: scale.spacing)
+                Text(verbatim: changes.summary).font(scale.font(.callout)).foregroundStyle(supportingInk)
+            }
+            if !changes.file.isEmpty {
+                Text(verbatim: changes.file).font(scale.font(.callout)).foregroundStyle(supportingInk)
+                    .lineLimit(1).truncationMode(.middle).help(changes.file).textSelection(.enabled)
+            }
+            Divider()
+            if showsDiff || changes.presentation == .diff {
+                UnifiedDiffView(diff: changes.diff)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: scale.spacing) {
+                        ForEach(changes.entries.indices, id: \.self) { index in
+                            EntryChangeRow(entry: changes.entries[index])
+                        }
+                        if let contents = text.first {
+                            let preview = Text(verbatim: contents.trimmingCharacters(in: .newlines))
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                            if changes.entries.isEmpty {
+                                preview
+                            } else {
+                                DisclosureGroup(SettingsDeclaration.text("home-local-details")) {
+                                    preview.font(scale.font(.callout).monospaced())
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+            if text.count > 1 {
+                Text(verbatim: text.dropFirst().joined(separator: "\n"))
+                    .font(scale.font(.callout)).textSelection(.enabled)
+            }
+            if let sends { Text(verbatim: sends).textSelection(.enabled) }
+            if changes.presentation == .diff, let contents = text.first {
+                DisclosureGroup(SettingsDeclaration.text("home-local-details")) {
+                    ScrollView { Text(verbatim: contents).font(scale.font(.callout).monospaced()).textSelection(.enabled) }
+                }
+            } else if !changes.diff.isEmpty {
+                Toggle(SettingsDeclaration.text("home-show-diff"), isOn: $showsDiff).toggleStyle(.checkbox)
+            }
+        }
     }
 }
 
