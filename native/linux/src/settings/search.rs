@@ -35,6 +35,8 @@ impl Sidebar {
         let tabs = gtk::ListBox::builder()
             .selection_mode(gtk::SelectionMode::Browse)
             .css_classes(["navigation-sidebar"])
+            // Tab goes on to the page. Through the rows it would open the last one.
+            .tab_behavior(gtk::ListTabBehavior::Item)
             .build();
         tabs.update_property(&[gtk::accessible::Property::Label(&title)]);
         let hits = gtk::ListBox::builder()

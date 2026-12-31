@@ -841,6 +841,8 @@ impl Home {
                         .lines(count)
                         .ellipsize(gtk::pango::EllipsizeMode::End)
                         .css_classes(classes)
+                        // The row says all of it, and a reader would say the title twice.
+                        .accessible_role(gtk::AccessibleRole::Presentation)
                         .build(),
                 );
             }
@@ -2020,6 +2022,7 @@ pub(crate) fn reference_rows(wrap: bool) -> gtk::SignalListItemFactory {
                         gtk::pango::EllipsizeMode::End
                     })
                     .css_classes(classes)
+                    .accessible_role(gtk::AccessibleRole::Presentation)
                     .build(),
             );
         }

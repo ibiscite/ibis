@@ -301,8 +301,12 @@ impl Page {
             .max_content_height(180)
             .propagate_natural_height(true)
             .build();
-        let reveal = gtk::Expander::builder().label(label).child(&transcript).build();
-        reveal.connect_expanded_notify(move |reveal| expanded(reveal.is_expanded()));
+        let reveal = gtk::Expander::builder().label(label).build();
+        reveal.connect_expanded_notify(move |reveal| {
+            // Collapsed, GTK keeps Tab in a child that is no longer in the window.
+            reveal.set_child(reveal.is_expanded().then_some(&transcript));
+            expanded(reveal.is_expanded());
+        });
         self.widget.append(&reveal);
 
         // GtkTextView exposes GtkAccessibleText. Its native keyboard selection
