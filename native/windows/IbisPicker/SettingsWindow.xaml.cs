@@ -203,7 +203,7 @@ public sealed partial class SettingsWindow : Window
                     : Render(panel, row, next.Number, restore);
                 if (control != null && (reveal != null && row.Origin == reveal || restore != null && Equals(control.Tag, restore))) target = control;
             }
-            if (group.Footer != null) panel.Children.Add(new TextBlock { Text = group.Footer, TextWrapping = TextWrapping.Wrap });
+            if (group.Footer is { } note) panel.Children.Add(Themed.Note(note));
         }
         drawing = false;
         if (before != null && before.Open != next.Open) Rows.LeavePage();
@@ -286,10 +286,7 @@ public sealed partial class SettingsWindow : Window
         if (line.Origin == SettingsRowId.AiApps && line.Parts.Length == 0)
         {
             parent.Children.Add(Themed.Heading(label));
-            var about = Themed.SecondaryText();
-            about.Text = description;
-            about.TextWrapping = TextWrapping.Wrap;
-            parent.Children.Add(about);
+            parent.Children.Add(Themed.Note(description));
             return null;
         }
         if (line.Timestamp is { } time) description += "\n" + DateTimeOffset.FromUnixTimeSeconds((long)time).ToLocalTime().ToString("g", SettingsDeclaration.Culture);

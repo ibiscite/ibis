@@ -42,6 +42,7 @@ public sealed partial class PickerWindow
             presenter.SetBorderAndTitleBar(false, false);
         }
 
+        WindowChrome.ApplyBackdrop(this, transient: true);
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
             uint preference = RoundedCorners;

@@ -25,7 +25,7 @@
             <AutoSuggestBox x:Name="SearchBox" QueryIcon="Find" TextChanged="SearchChanged"
                             SuggestionChosen="SearchChosen" QuerySubmitted="SearchSubmitted" />
         </NavigationView.AutoSuggestBox>
-        <Grid>
+        <Grid Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />

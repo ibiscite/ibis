@@ -9,11 +9,28 @@ using Microsoft.UI.Xaml.Media;
 namespace IbisPicker;
 
 /// <summary>
-/// The three long-lived windows share a backdrop and a WinUI title bar.
-/// WinUI manages the drag region, caption insets and inactive appearance.
+/// WinUI owns the backdrop, drag region, caption insets and inactive appearance.
 /// </summary>
 internal static class WindowChrome
 {
+    // The system backdrops switch to solid colours in high contrast or with effects off.
+    // Leave the themed XAML base in place on systems without the requested material.
+    internal static void ApplyBackdrop(Window window, bool transient)
+    {
+        if (window.Content is not Panel root) return;
+        if (transient)
+        {
+            if (!DesktopAcrylicController.IsSupported()) return;
+            window.SystemBackdrop = new DesktopAcrylicBackdrop();
+        }
+        else
+        {
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) || !MicaController.IsSupported()) return;
+            window.SystemBackdrop = new MicaBackdrop();
+        }
+        root.ClearValue(Panel.BackgroundProperty);
+    }
+
     internal static void Extend(Window window, TitleBar bar, string title, bool tall = false)
     {
         window.Title = title;
@@ -22,14 +39,7 @@ internal static class WindowChrome
         bar.IsTabStop = false;
         window.AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Window.ico"));
 
-        // Keep the themed solid base on Windows 10. Only uncover the backdrop once it's in place.
-        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) && MicaController.IsSupported()
-            && window.Content is Panel root)
-        {
-            window.SystemBackdrop = new MicaBackdrop();
-            root.ClearValue(Panel.BackgroundProperty);
-        }
-
+        ApplyBackdrop(window, transient: false);
         window.ExtendsContentIntoTitleBar = true;
         window.SetTitleBar(bar);
         if (AppWindowTitleBar.IsCustomizationSupported())

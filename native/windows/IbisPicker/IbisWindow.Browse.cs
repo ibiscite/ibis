@@ -11,7 +11,10 @@ namespace IbisPicker;
 public sealed record LibraryEntry(HomeLibraryRow Row)
 {
     public int MetadataLines => Row.ShowKey ? 0 : 1;
-    public string Metadata => Row.HasPdf ? string.Join(" · ", new[] { Row.Metadata, SettingsDeclaration.Text("home-local-pdf") }.Where(s => s.Length > 0)) : Row.Metadata;
+    public Visibility MetadataVisibility => Row.Metadata.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility PdfVisibility => Row.HasPdf ? Visibility.Visible : Visibility.Collapsed;
+    public string PdfLabel => SettingsDeclaration.Text("home-local-pdf");
+    public string Metadata => Row.HasPdf ? string.Join(" · ", new[] { Row.Metadata, PdfLabel }.Where(s => s.Length > 0)) : Row.Metadata;
     public Visibility ReviewVisibility => Row.ToReview is null ? Visibility.Collapsed : Visibility.Visible;
     public string ReviewDetail => Row.ToReview?.Detail ?? "";
     public string KeepLabel => SettingsDeclaration.Text("aiKeep");
@@ -233,7 +236,8 @@ public sealed partial class IbisWindow
             args.Handled = true;
             LibraryRows.SelectedItems.Clear();
         }
-        else if (args.Key == VirtualKey.Enter && LibraryRows.SelectedItems.Count == 1)
+        else if (args.Key == VirtualKey.Enter && LibraryRows.SelectedItems.Count == 1 &&
+            LibraryHit(args.OriginalSource as DependencyObject) is { } hit && hit.Container.IsSelected)
         {
             args.Handled = true;
             OpenLibraryDetails();
@@ -242,7 +246,9 @@ public sealed partial class IbisWindow
 
     private void LibraryRowTapped(object sender, DoubleTappedRoutedEventArgs args)
     {
-        if (LibraryRows.SelectedItems.Count == 1) OpenLibraryDetails();
+        if (LibraryRows.SelectedItems.Count == 1 &&
+            LibraryHit(args.OriginalSource as DependencyObject) is { } hit && hit.Container.IsSelected)
+            OpenLibraryDetails();
     }
 
     private void LibraryDetailsClicked(object sender, RoutedEventArgs args)
@@ -282,6 +288,9 @@ public sealed partial class IbisWindow
         bool open = libraryPane != LibraryPaneKind.None;
         bool alone = open && NarrowLibrary;
         double width = LibraryBrowser.ActualWidth;
+        // Give the command bar a finite width so its overflow menu can protect the search field.
+        LibraryCommands.MaxWidth = Math.Max(48, width - LibraryHeader.ColumnDefinitions[0].MaxWidth
+            - LibrarySearch.MinWidth - 2 * LibraryHeader.ColumnSpacing);
         bool empty = libraryView is { Total: 0 };
         LibraryPane.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         LibraryRows.Visibility = alone || empty ? Visibility.Collapsed : Visibility.Visible;
@@ -457,7 +466,7 @@ public sealed partial class IbisWindow
         }
         foreach (var ability in view.Abilities)
             Command("LibraryAbility-" + ability.Id, ability.Title, Symbol.List, () => ShowAbilityAsync(ability.Id));
-        Command("LibraryRefresh", SettingsDeclaration.Text("home-refresh"), Symbol.Refresh, () => RunAsync(ReadLibraryAsync), "F5");
+        Command("LibraryRefresh", SettingsDeclaration.Text("home-refresh"), Symbol.Refresh, () => RunAsync(ReadLibraryAsync), Keys(HomeCommand.RefreshLibrary));
 
         string Keys(HomeCommand command) => string.Join(", ",
             Shortcuts.Where(row => row.Command == command).SelectMany(row => row.Keys).Select(PickerKeys.Shown));
@@ -514,7 +523,12 @@ public sealed partial class IbisWindow
 
     private (ListViewItem Container, LibraryEntry Entry)? LibraryHit(DependencyObject? at)
     {
-        while (at is not null and not ListViewItem) at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at);
+        while (at is not null and not ListViewItem)
+        {
+            // Keep and Remove own their keys and taps, even when a different row is selected.
+            if (at is Button) return null;
+            at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at);
+        }
         if (at is not ListViewItem container || LibraryRows.ItemFromContainer(container) is not LibraryEntry entry) return null;
         return (container, entry);
     }
@@ -529,17 +543,20 @@ public sealed partial class IbisWindow
         if (!LibraryRows.SelectedItems.Contains(entry)) LibraryRows.SelectedItem = entry;
         var rows = SelectedRows;
         var ids = rows.Select(row => row.Item).ToArray();
+        var query = libraryQuery;
         var menu = new MenuFlyout();
-        menu.Items.Add(MenuItem(SettingsDeclaration.Text("home-local-cite"), CopySelectedAsync));
+        // A refresh can replace both the selection and the library while the flyout is open.
+        void Add(string label, Func<Task> action) => menu.Items.Add(MenuItem(label, () => WhenFreeAsync(action, query)));
+        Add(SettingsDeclaration.Text("home-local-cite"), CopySelectedAsync);
         if (rows is [{ } single])
         {
-            if (single.CanOpen) menu.Items.Add(MenuItem(SettingsDeclaration.Text("home-open-reference"), () => OpenReferenceAsync(single.Item)));
-            menu.Items.Add(MenuItem(SettingsDeclaration.Text("home-local-details"), () => { OpenLibraryDetails(); return Task.CompletedTask; }));
-            if (single.CanAttach) menu.Items.Add(MenuItem(view.AttachPdf, () => AttachPdfAsync(single, view.AttachPdf)));
+            if (single.CanOpen) Add(SettingsDeclaration.Text("home-open-reference"), () => OpenReferenceAsync(single.Item));
+            Add(SettingsDeclaration.Text("home-local-details"), () => { OpenLibraryDetails(); return Task.CompletedTask; });
+            if (single.CanAttach) Add(view.AttachPdf, () => AttachPdfAsync(single, view.AttachPdf));
         }
-        foreach (var ability in view.OnReferences) menu.Items.Add(MenuItem(ability.Title, () => ShowAbilityAsync(ability.Id, ids)));
+        foreach (var ability in view.OnReferences) Add(ability.Title, () => ShowAbilityAsync(ability.Id, ids));
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(MenuItem(SettingsDeclaration.Text("home-share-action"), () => ShareLibrary(ids)));
+        Add(SettingsDeclaration.Text("home-share-action"), () => ShareLibrary(ids));
         var exports = new MenuFlyoutSubItem { Text = SettingsDeclaration.Text("home-export-references") };
         AddExports(exports.Items, loaded.Exports, ids);
         menu.Items.Add(exports);
