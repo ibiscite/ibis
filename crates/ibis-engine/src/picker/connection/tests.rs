@@ -3014,8 +3014,10 @@ fn pinning_a_browsed_format_keeps_its_filter_selection_and_sample() {
     let atlas = p.start("atlas, p. 7");
     let menu = p.touch(&atlas, button("cmd-WhyFormat"), 0);
     assert_eq!(menu.footer, ["references"]);
-    assert!(matches!(&menu.panel, Some(PickerPanel::Menu { groups, .. })
-        if groups.iter().all(|group| group.buttons.iter().all(|id| id != "references"))));
+    assert!(
+        matches!(&menu.panel, Some(ibis_core::contract::picking::PickerPanel::Menu { groups, .. })
+        if groups.iter().all(|group| group.buttons.iter().all(|id| id != "references")))
+    );
     let pins = |scene: &PickerScene| {
         let panel = json!(scene.panel);
         let groups = panel["groups"].as_array().unwrap();
