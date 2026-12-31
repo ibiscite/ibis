@@ -343,6 +343,7 @@ impl Picker {
             self.cancel_clue();
             self.opening.set(None);
             self.fields.set_sensitive(true);
+            self.commands_on_open.take();
             self.cancel_speech();
             self.typed.set(0);
             self.assigned.borrow_mut().clear();
