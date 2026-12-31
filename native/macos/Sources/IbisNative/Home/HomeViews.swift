@@ -9,6 +9,7 @@ struct HomeSidebar: View {
         case document(URL)
         case section(HomeSection)
         case list(HomeLibraryListId)
+        case checkLibrary
     }
 
     // Per-document lists can run to hundreds. Keep those in Filter and Sort.
@@ -27,14 +28,21 @@ struct HomeSidebar: View {
             if store.section == .thisDocument {
                 return store.document.map { .document(URL(fileURLWithPath: $0.path)) }
             }
+            if store.showingLibraryCheck { return .checkLibrary }
             if let id = store.libraryFilters.list, sidebarLists.contains(where: { $0.id == id }) { return .list(id) }
             return .section(store.section)
         } set: { item in
             switch item {
             case let .document(url):
                 if store.document?.path == url.path { store.select(.thisDocument) } else { store.open(url) }
-            case .section(.library): store.visitLibrary(nil)
+            case .section(.library):
+                if store.showingLibraryCheck { store.leaveLibraryCheck(restoreFocus: true) }
+                else { store.visitLibrary(nil) }
             case let .list(id): store.visitLibrary(id)
+            case .checkLibrary:
+                if !store.showingLibraryCheck, let action = store.overview?.actions.first(where: { $0.isLibraryReport }) {
+                    store.perform(action)
+                }
             case let .section(section): store.select(section)
             case nil: break
             }
@@ -56,9 +64,9 @@ struct HomeSidebar: View {
                             .tag(Item.list(list.id))
                     }
                     if let check = store.overview?.actions.first(where: { $0.isLibraryReport }) {
-                        Button(check.label, systemImage: "checklist", action: store.checkLibraryFromPicker)
-                            .buttonStyle(.plain)
-                            .selectionDisabled()
+                        row(check.label, symbol: "checklist", selected: store.showingLibraryCheck,
+                            anchor: check.labelId)
+                            .tag(Item.checkLibrary)
                             .help(check.help)
                             .accessibilityIdentifier(check.labelId)
                             .disabled(store.busy || store.libraryLoading || store.libraryReadError != nil)
@@ -118,10 +126,20 @@ struct HomeContent: View {
     var body: some View {
         Group {
             if store.model != nil {
-                switch store.section {
-                case .library:
+                let browsing = store.section == .library && !store.showingLibraryCheck
+                ZStack {
                     HomeLibraryBrowser(store: store)
-                case .thisDocument: HomeDocumentView(store: store)
+                        .opacity(browsing ? 1 : 0)
+                        .disabled(!browsing)
+                        .allowsHitTesting(browsing)
+                        .accessibilityHidden(!browsing)
+                    if store.section == .thisDocument {
+                        HomeDocumentView(store: store)
+                    } else if store.showingLibraryCheck {
+                        HomeCheckResults(store: store)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(.background)
+                    }
                 }
             } else if let message = store.messages[store.section] {
                 ContentUnavailableView {
@@ -137,7 +155,7 @@ struct HomeContent: View {
         .dropDestination(for: URL.self, isEnabled: true) { urls, _ in
             store.drop(urls)
         }
-        .dropDestination(for: String.self, isEnabled: store.section == .library && !store.busy) { strings, _ in
+        .dropDestination(for: String.self, isEnabled: store.section == .library && !store.showingLibraryCheck && !store.busy) { strings, _ in
             store.queueFiles(.readIntake(paths: [], text: strings.joined(separator: "\n")))
         }
         .sheet(isPresented: $store.showingSheet, onDismiss: store.resumeFiles) {
@@ -213,8 +231,7 @@ private struct HomeStatusRows: View {
     }
 }
 
-/// This Document: Needs Attention when something does, each citation in
-/// document order, then the bibliography.
+/// This Document: actionable findings, the citation inventory, and the bibliography.
 private struct HomeDocumentView: View {
     @ObservedObject var store: HomeStore
 
@@ -317,11 +334,16 @@ private struct HomeDocumentView: View {
                         }
                     }
                     if let citations = report.citations, !citations.isEmpty {
+                        let title = SettingsDeclaration.text("home-citations")
+                        let disclose = report.findings.contains { $0.kind == .citation }
+                        let rows = ForEach(citations.indices, id: \.self) { HomeCitationRow(store: store, citation: citations[$0]) }
                         Section {
-                            ForEach(citations.indices, id: \.self) { HomeCitationRow(store: store, citation: citations[$0]) }
+                            if disclose { DisclosureGroup(title) { rows } }
+                            else { rows }
                         } header: {
-                            Text(SettingsDeclaration.text("home-citations"))
-                                .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                            if !disclose {
+                                Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                            }
                         } footer: {
                             if let note = report.note {
                                 Text(note).macTextStyle(.callout).foregroundStyle(supportingInk)

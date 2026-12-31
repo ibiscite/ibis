@@ -24,9 +24,11 @@ final class HomeStore: ObservableObject {
     @Published private(set) var librarySearchRequest = 0
     var librarySelection: ItemRef? { chosen.count == 1 ? chosen.first : nil }
     @Published private(set) var libraryLoading = false
-    /// Beside the list, or over it in a narrow window: one reference, or what Check Library found.
-    enum LibraryPane { case reference, check, card }
+    /// Beside the list, or over it in a narrow window.
+    enum LibraryPane { case reference, card }
     @Published var libraryPane: LibraryPane?
+    @Published private(set) var showingLibraryCheck = false
+    @Published private(set) var libraryFocusRequest = 0
     @Published private(set) var libraryCard: HomeCard?
     private var libraryTask: Task<Void, Never>?
     private var selectingAll = false
@@ -136,6 +138,7 @@ final class HomeStore: ObservableObject {
     var startReferences: ((NSWindow?) -> Void)?
     private var pendingShare: (references: [ItemRef], draft: Bool)?
     private var pendingLibraryCheck = false
+    private var checkReturnsToSearch = false
 
     /// A preview belongs to the tool section or the exact finding that requested it.
     struct ChangeReview: Identifiable {
@@ -143,6 +146,7 @@ final class HomeStore: ObservableObject {
         let changes: ChangeSet
         let section: HomeSection
         let finding: Int?
+        let fromLibraryCheck: Bool
         /// The request that makes exactly this change.
         let apply: HomeChange
         /// The document to check again once the change is made or undone.
@@ -286,14 +290,15 @@ final class HomeStore: ObservableObject {
 
     func select(_ section: HomeSection) {
         guard self.section != section, section != .thisDocument || document != nil else { return }
-        if section != .library { pendingLibraryCheck = false }
+        if section != .library { leaveLibraryCheck() }
         if !busy { reviewing = nil }
         self.section = section
-        if !busy { refresh() }
+        if !busy, section == .library { readOverview(preservingRows: true) }
     }
 
     /// Returning from Documents restores a search. Switching lists starts with the whole new list.
     func visitLibrary(_ list: HomeLibraryListId?) {
+        leaveLibraryCheck()
         // A document-specific filter belongs to Library, with no separate sidebar row.
         if section == .thisDocument, list == nil, case .citedIn = libraryFilters.list {
             select(.library)
@@ -309,6 +314,7 @@ final class HomeStore: ObservableObject {
 
     /// Show the Library with one of its lists alone.
     func show(_ list: HomeLibraryListId) {
+        leaveLibraryCheck()
         resetSelection()
         libraryFilters = LibraryFilters()
         libraryFilters.list = list
@@ -335,9 +341,10 @@ final class HomeStore: ObservableObject {
     /// `index` says which page a page key shows.
     @discardableResult
     func run(_ command: HomeCommand, at index: Int = 0, typing: Bool = false) -> Bool {
-        let library = section == .library && !busy
+        let library = section == .library && !showingLibraryCheck && !busy
         switch command {
         case .findReferences:
+            leaveLibraryCheck()
             if section == .library, let librarySearch {
                 librarySearch.focus()
                 if librarySearch.hasFocus { return true }
@@ -372,6 +379,7 @@ final class HomeStore: ObservableObject {
     func select(index: Int) -> Bool {
         guard let sections = model?.sections, sections.indices.contains(index) else { return false }
         if sections[index].section == .thisDocument && document == nil { chooseDocument(); return true }
+        if sections[index].section == .library { leaveLibraryCheck(restoreFocus: true) }
         select(sections[index].section)
         return true
     }
@@ -515,6 +523,7 @@ final class HomeStore: ObservableObject {
     @discardableResult
     func open(_ url: URL, checkOnline: Bool = false) -> Bool {
         guard url.isFileURL else { return false }
+        leaveLibraryCheck()
         if busy {
             pendingDocument = (url, checkOnline)
         } else {
@@ -681,7 +690,7 @@ final class HomeStore: ObservableObject {
         }
         guard selection != chosen else { return }
         chosen = selection
-        if libraryPane == .check || librarySelection == nil { libraryPane = nil }
+        if librarySelection == nil { libraryPane = nil }
         if librarySelection != nil { readLibrary(.details) }
     }
 
@@ -737,7 +746,7 @@ final class HomeStore: ObservableObject {
 
     private enum LibraryRead { case refresh, more, all, details }
 
-    private func readLibrary(_ read: LibraryRead = .refresh) {
+    private func readLibrary(_ read: LibraryRead = .refresh, preservingRows: Bool = false) {
         guard model != nil, !retired else { return }
         libraryTask?.cancel()
         let filters = libraryFilters
@@ -790,6 +799,10 @@ final class HomeStore: ObservableObject {
                     return
                 }
                 var rows = result.rows
+                if preservingRows, let self, result.query.revision == current?.query.revision,
+                   result.total == current?.total {
+                    rows.append(contentsOf: libraryRows.dropFirst(rows.count))
+                }
                 let end = result.positions.last.map { Int($0) + 1 } ?? 0
                 while rows.count < min(Int(result.total), end) {
                     let next = filters.request(selected: selected, offset: UInt64(rows.count))
@@ -900,14 +913,31 @@ final class HomeStore: ObservableObject {
 
     /// A new window has no model yet. Use the action offered by its first fresh overview.
     func checkLibraryFromPicker() {
+        showLibraryCheck()
         pendingLibraryCheck = true
         if section != .library { select(.library) }
-        else if !busy { refresh() }
+        else if !busy { readOverview(preservingRows: true) }
+    }
+
+    func showLibraryCheck() {
+        if !showingLibraryCheck { checkReturnsToSearch = librarySearch?.hasFocus == true }
+        showingLibraryCheck = true
+    }
+
+    func leaveLibraryCheck(restoreFocus: Bool = false) {
+        pendingLibraryCheck = false
+        guard showingLibraryCheck else { return }
+        showingLibraryCheck = false
+        if !saving, reviewing?.fromLibraryCheck == true { reviewing = nil }
+        if restoreFocus {
+            if checkReturnsToSearch { librarySearchRequest += 1 }
+            else { libraryFocusRequest += 1 }
+        }
     }
 
     /// Reads the Library page beside any job, so it never holds up what the person does next.
     /// While Zotero is still being read, the page shows what was last known and asks again.
-    func readOverview() {
+    func readOverview(preservingRows: Bool = false) {
         guard model != nil, !retired else { return }
         overviewTask?.cancel()
         let source = libraryFile
@@ -919,7 +949,10 @@ final class HomeStore: ObservableObject {
                         again: again, language: PickerWords.language, libraryFile: source?.path))
                     guard !Task.isCancelled, let self, libraryFile == source else { return }
                     if overview?.path != result.path || overview?.name != result.name || result.problem != nil {
+                        let hadReport = reports[.library] != nil
                         reports[.library] = nil
+                        if reviewing?.fromLibraryCheck == true { reviewing = nil }
+                        if hadReport, !busy, !pendingLibraryCheck { leaveLibraryCheck(restoreFocus: true) }
                     }
                     overview = result
                     libraryBasis = result.basis
@@ -931,10 +964,14 @@ final class HomeStore: ObservableObject {
                         pendingLibraryCheck = false
                         if let check = result.actions.first(where: { $0.isLibraryReport }) {
                             perform(check)
+                        } else {
+                            messages[.library] = PickerWords.text(.requestFailed)
                         }
                     }
                     // The rows come from what this just read, so they are asked for after it.
-                    if section == .library, !again || result.rowsChanged { readLibrary() }
+                    if section == .library, !again || result.rowsChanged {
+                        readLibrary(preservingRows: preservingRows)
+                    }
                     guard let wait = result.readAgainMs else { return }
                     again = true
                     try await Task.sleep(for: .milliseconds(wait))
@@ -945,6 +982,7 @@ final class HomeStore: ObservableObject {
                 pendingLibraryCheck = false
                 pendingShare = nil
                 reports[.library] = nil
+                if reviewing?.fromLibraryCheck == true { reviewing = nil }
                 messages[.library] = problem(error)
             }
         }
@@ -954,6 +992,7 @@ final class HomeStore: ObservableObject {
     func preview(in destination: HomeSection? = nil, finding: Int? = nil, recheck: String? = nil, _ offer: HomeOffer) {
         guard !busy else { return }
         let destination = destination ?? section
+        let fromLibraryCheck = destination == .library && showingLibraryCheck
         reviewing = nil
         busy = true
         messages[destination] = nil
@@ -963,13 +1002,15 @@ final class HomeStore: ObservableObject {
             do {
                 switch try await engine.requestBibRun(.offered(apply: nil, offer: offer)) {
                 case let .preview(apply, changes):
-                    guard section == destination else { return }
+                    guard section == destination,
+                          !fromLibraryCheck || (showingLibraryCheck && reports[.library] != nil) else { return }
                     switch changes.presentation {
                     case .unchanged:
                         if destination == .library { libraryNotice = LibraryNotice(text: changes.summary) }
                         else { messages[destination] = changes.summary }
                     case .inline, .diff, .batch:
                         reviewing = ChangeReview(changes: changes, section: destination, finding: finding,
+                                                 fromLibraryCheck: fromLibraryCheck,
                                                  apply: apply, recheck: recheck)
                     }
                 case let .refused(message): messages[destination] = message
@@ -1029,6 +1070,11 @@ final class HomeStore: ObservableObject {
             chooseFile(extensions: extensions) { [weak self] in self?.changeLibrary(.readMerge(path: $0)) }
         case let .openReference(item): openReference(item)
         case let .libraryReport(offer):
+            if section != .library { select(.library) }
+            showLibraryCheck()
+            pendingLibraryCheck = false
+            reports[.library] = nil
+            reviewing = nil
             run(.offered(offer: offer), in: .library)
         }
     }
@@ -1040,7 +1086,8 @@ final class HomeStore: ObservableObject {
     }
 
     func applyReview(_ review: ChangeReview) {
-        guard !busy, reviewing?.id == review.id, review.section == section else { return }
+        guard !busy, !retired, reviewing?.id == review.id, review.section == section,
+              !review.fromLibraryCheck || (showingLibraryCheck && reports[.library] != nil) else { return }
         busy = true
         startSaving()
         Task {
@@ -1050,6 +1097,10 @@ final class HomeStore: ObservableObject {
                 case let .applied(changes, undo):
                     unsaved = false
                     reviewing = nil
+                    if review.fromLibraryCheck {
+                        reports[.library] = nil
+                        leaveLibraryCheck(restoreFocus: true)
+                    }
                     if let path = review.recheck {
                         receipt = undo.map { ChangeReceipt(text: "\(URL(fileURLWithPath: changes.file).lastPathComponent) · \(changes.summary)",
                                                            document: path, undo: .bibliography($0)) }
@@ -1356,7 +1407,7 @@ final class HomeStore: ObservableObject {
             card = nil
             messages[.library] = nil
             reports[.library] = nil
-            if libraryPane == .check { libraryPane = nil }
+            leaveLibraryCheck()
             addingReference = false
             recordReply?(nil)
             if !items.isEmpty {
@@ -1367,10 +1418,9 @@ final class HomeStore: ObservableObject {
             readOverview()
         }
         if destination == .library, case .offered = work, case let .report(report) = result {
-            readOverview()
+            readOverview(preservingRows: true)
             messages[destination] = nil
-            libraryPane = .check
-            end(section: destination, reviewing: report)
+            end(section: destination, reviewing: showingLibraryCheck ? report : nil)
             return
         }
         let refreshed = refreshing

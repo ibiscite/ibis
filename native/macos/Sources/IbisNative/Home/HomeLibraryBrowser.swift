@@ -9,8 +9,7 @@ extension HomeStore {
     }
 }
 
-/// The Library: one list that fills the window. A reference's details, or what
-/// Check Library found, stand beside it while they are wanted.
+/// The Library: one list that fills the window, with details beside it.
 struct HomeLibraryBrowser: View {
     @ObservedObject var store: HomeStore
     @State private var removal: HomeLibraryRow?
@@ -47,8 +46,6 @@ struct HomeLibraryBrowser: View {
                                 } else if let failure = store.messages[.library] {
                                     Text(failure)
                                 } else { ProgressView() }
-                            } else if store.libraryPane == .check {
-                                HomeCheckResults(store: store)
                             } else if let row = library.selected, row.item == store.librarySelection {
                                 details(row, library).id(row.item)
                             } else if let problem = store.libraryReadError, !store.libraryLoading {
@@ -75,7 +72,12 @@ struct HomeLibraryBrowser: View {
             }
             .onChange(of: store.libraryPane) { old, pane in
                 if old == .card, pane == nil, store.libraryCard == nil, store.busy { store.cancel() }
-                if pane == nil, store.librarySearch?.hasFocus != true { listFocused = true }
+                if pane == nil, store.section == .library, !store.showingLibraryCheck, store.librarySearch?.hasFocus != true {
+                    listFocused = true
+                }
+            }
+            .onChange(of: store.libraryFocusRequest) {
+                if store.section == .library, !store.showingLibraryCheck { listFocused = true }
             }
             .confirmationDialog(PickerWords.text(.aiRemove), isPresented: Binding(
                 get: { removal != nil }, set: { if !$0 { removal = nil } }
@@ -106,7 +108,7 @@ struct HomeLibraryBrowser: View {
                     .id(action.id)
                     .buttonStyle(.glass)
             }
-            if store.libraryPane != .check, let review = store.inlineReview() {
+            if let review = store.inlineReview() {
                 ReviewChangesView(store: store, review: review)
                     .id(review.id)
                     .padding(DesignTokens.gapSection)
@@ -407,7 +409,7 @@ struct HomeLibraryActions: View {
             Divider()
             HomeActionList(store: store, actions: overview.actions)
             if store.reports[.library] != nil {
-                Button(SettingsDeclaration.text("home-check-results")) { store.libraryPane = .check }
+                Button(SettingsDeclaration.text("home-check-results"), action: store.showLibraryCheck)
             }
             if !overview.actions.isEmpty { Text(overview.checked) }
         }
@@ -419,41 +421,49 @@ struct HomeLibraryActions: View {
 extension AbilityOffer: Identifiable {}
 
 /// What Check Library found, each with the one action that helps.
-private struct HomeCheckResults: View {
+struct HomeCheckResults: View {
     @ObservedObject var store: HomeStore
 
     var body: some View {
-        Form {
-            if let report = store.reports[.library] {
-                Section {
-                    VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
-                        Text(report.message).macTextStyle(.headline).textSelection(.enabled)
-                        if let note = report.note {
-                            Text(note).macTextStyle(.callout).foregroundStyle(supportingInk)
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, DesignTokens.gapTight)
-                } header: {
-                    Label(SettingsDeclaration.text("home-check-library"), systemImage: "checklist")
-                        .macTextStyle(.title2).fontWeight(.semibold).foregroundStyle(.primary)
-                        .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 0) {
+            Button(SettingsDeclaration.text("home-local-back"), systemImage: "chevron.backward") {
+                store.leaveLibraryCheck(restoreFocus: true)
+            }
+            .keyboardShortcut(.cancelAction)
+            .padding()
+            Form {
+                if let message = store.messages[.library] {
+                    Text(message).textSelection(.enabled)
                 }
-                if let review = store.inlineReview() {
+                if let report = store.reports[.library] {
                     Section {
-                        ReviewChangesView(store: store, review: review).id(review.id)
+                        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                            Text(report.message).macTextStyle(.headline).textSelection(.enabled)
+                            if let note = report.note {
+                                Text(note).macTextStyle(.callout).foregroundStyle(supportingInk)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, DesignTokens.gapTight)
                     }
-                }
-                if !report.findings.isEmpty {
-                    Section(SettingsDeclaration.text("home-needs-attention")) {
-                        ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in
-                            HomeFindingRow(store: store, index: index, finding: finding)
+                    if let review = store.inlineReview() {
+                        Section {
+                            ReviewChangesView(store: store, review: review).id(review.id)
                         }
                     }
+                    if !report.findings.isEmpty {
+                        Section(SettingsDeclaration.text("home-needs-attention")) {
+                            ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in
+                                HomeFindingRow(store: store, index: index, finding: finding)
+                            }
+                        }
+                    }
+                } else if store.messages[.library] == nil {
+                    ProgressView()
                 }
             }
+            .formStyle(.grouped)
         }
-        .formStyle(.grouped)
     }
 }
 

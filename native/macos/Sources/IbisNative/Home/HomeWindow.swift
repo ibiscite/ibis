@@ -135,7 +135,7 @@ private struct HomeRoot: View {
                 .navigationTitle(title)
         }
         .foldsSidebar($columns, below: MacLayout.homeSidebarWidth.lowerBound + MacLayout.homeListMinimum
-            + (store.section == .library && store.libraryPane != nil ? MacLayout.homeDetailsMinimum : 0))
+            + (browsingLibrary && store.libraryPane != nil ? MacLayout.homeDetailsMinimum : 0))
         .dynamicTypeSize(store.readingSize.dynamicTypeSize)
         .toolbar { toolbar }
         .onChange(of: store.librarySummary) { _, summary in
@@ -161,11 +161,13 @@ private struct HomeRoot: View {
         if store.section == .thisDocument {
             return store.document?.name ?? PickerWords.text(.app)
         }
+        if store.showingLibraryCheck { return SettingsDeclaration.text("home-check-library") }
         if let name = store.overview?.name, store.overview?.kind.isEmpty == false { return name }
         return store.model?.sections.first { $0.section == store.section }?.title ?? PickerWords.text(.app)
     }
 
     private var document: HomeDocument? { store.section == .thisDocument ? store.document : nil }
+    private var browsingLibrary: Bool { store.section == .library && !store.showingLibraryCheck }
 
     /// The same items on every page from the first moment, and only their state changes. Items that come and go
     /// while the window is on screen can send AppKit's layout round in circles until it stops Ibis.
@@ -179,14 +181,14 @@ private struct HomeRoot: View {
                 else { store.setLibraryFilter(\.query, to: "") }
                 return true
             }, change: { query in
-                if store.section == .library, query != store.libraryFilters.query {
+                if browsingLibrary, query != store.libraryFilters.query {
                     store.setLibraryFilter(\.query, to: query)
                 }
             })
             .frame(minWidth: 110, idealWidth: 190, maxWidth: 300)
-            .disabled(store.section != .library)
-            .opacity(document == nil ? 1 : 0)
-            .accessibilityHidden(document != nil)
+            .disabled(!browsingLibrary)
+            .opacity(browsingLibrary ? 1 : 0)
+            .accessibilityHidden(!browsingLibrary)
             .overlay {
                 if document != nil {
                     let label = SettingsDeclaration.text("home-citation-style")
@@ -229,7 +231,7 @@ private struct HomeRoot: View {
             .menuIndicator(.hidden)
             .accessibilityLabel(Text(label))
             .accessibilityValue(Text(filtering ? store.filterValue : ""))
-            .disabled(filtering ? store.library == nil : store.busy || tools?.exports.isEmpty != false)
+            .disabled(filtering ? !browsingLibrary || store.library == nil : store.busy || tools?.exports.isEmpty != false)
         }
         .visibilityPriority(.high)
         ToolbarItem(id: "ibis.add", placement: .primaryAction) {
@@ -249,7 +251,7 @@ private struct HomeRoot: View {
         ToolbarItem(placement: .primaryAction) {
             Button(SettingsDeclaration.text("home-share-action"), systemImage: "square.and.arrow.up", action: store.shareShown)
                 .help(SettingsDeclaration.text("home-share-action"))
-                .disabled(!store.canShareShown)
+                .disabled(store.showingLibraryCheck || !store.canShareShown)
         }
         ToolbarItem(placement: .primaryAction) {
             let library = store.section == .library
@@ -259,7 +261,8 @@ private struct HomeRoot: View {
                 else { store.copyBibliography() }
             }
             .help(label)
-            .disabled(store.busy || (library ? store.chosen.isEmpty || store.libraryLoading || store.libraryReadError != nil : store.bibliography == nil))
+            .disabled(store.showingLibraryCheck || store.busy || (library ? store.chosen.isEmpty || store.libraryLoading
+                || store.libraryReadError != nil : store.bibliography == nil))
         }
         ToolbarItem(id: "ibis.inspect", placement: .primaryAction) {
             ZStack {
@@ -269,7 +272,7 @@ private struct HomeRoot: View {
                     Button(SettingsDeclaration.text("home-local-details"), systemImage: "sidebar.right", action: store.toggleReferencePane)
                         .symbolVariant(store.libraryPane == nil ? .none : .fill)
                         .help(SettingsDeclaration.text("home-local-details"))
-                        .disabled(store.section != .library || (store.librarySelection == nil && store.libraryPane == nil))
+                        .disabled(!browsingLibrary || (store.librarySelection == nil && store.libraryPane == nil))
                 }
             }
             .labelStyle(.iconOnly)
@@ -288,7 +291,7 @@ private struct HomeRoot: View {
             .menuIndicator(.hidden)
             .accessibilityLabel(Text(PickerWords.text(.actionsTitle)))
             .help(PickerWords.text(.actionsTitle))
-            .disabled(store.busy || (document == nil && (store.section != .library || store.library == nil)))
+            .disabled(store.busy || (document == nil && (!browsingLibrary || store.library == nil)))
         }
         .visibilityPriority(.high)
     }
@@ -306,7 +309,7 @@ private struct HomeRoot: View {
             Label(PickerWords.text(.verifyAdd), systemImage: "plus")
         }
         .help(PickerWords.text(.verifyAdd))
-        .disabled(store.library == nil || store.busy
+        .disabled(!browsingLibrary || store.library == nil || store.busy
                   || store.libraryLoading || store.libraryReadError != nil)
     }
 }

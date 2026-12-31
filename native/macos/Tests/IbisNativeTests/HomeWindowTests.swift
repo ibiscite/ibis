@@ -880,6 +880,10 @@ final class HomeWindowTests: XCTestCase {
         try await eventually(details: "The Library's menu should offer Check Library.") {
             checkLibrary() != nil && !store.busy
         }
+        store.setLibraryFilter(\.query, to: "fen")
+        try await eventually { !store.libraryLoading && store.libraryRows.count == 1 }
+        let selected = try XCTUnwrap(store.libraryRows.first?.item)
+        store.selectLibraryItems([selected])
         store.perform(try XCTUnwrap(checkLibrary()))
         try await eventually(details: "The library check should preview one DOI correction inline.",
                              observed: store.messages[.library]) {
@@ -888,11 +892,17 @@ final class HomeWindowTests: XCTestCase {
 
         let fixes = try XCTUnwrap(store.reports[.library]?.fixes)
         XCTAssertNil(controller.window?.attachedSheet)
-        XCTAssertEqual(store.libraryPane, .check)
+        XCTAssertTrue(store.showingLibraryCheck)
         let cancelled = try XCTUnwrap(store.inlineReview())
         XCTAssertEqual(cancelled.changes.presentation, .inline)
-        store.cancelReview(cancelled)
+        store.leaveLibraryCheck(restoreFocus: true)
+        XCTAssertFalse(store.showingLibraryCheck)
         XCTAssertNil(store.reviewing)
+        XCTAssertEqual(store.libraryFilters.query, "fen")
+        XCTAssertEqual(store.librarySelection, selected)
+        store.applyReview(cancelled)
+        XCTAssertFalse(store.busy)
+        store.setLibraryFilter(\.query, to: "")
         store.perform(try XCTUnwrap(checkLibrary()))
         try await eventually { !store.busy && store.inlineReview() != nil }
         let review = try XCTUnwrap(store.inlineReview())
