@@ -315,7 +315,7 @@ impl Home {
                         .menu_model(&menu)
                         .valign(gtk::Align::Center)
                         .build();
-                    row.add_suffix(&open);
+                    row.add_suffix(&super::library::spoken(open));
                 }
                 group.add(&row);
             }

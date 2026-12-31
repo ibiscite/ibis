@@ -2066,11 +2066,13 @@ impl Home {
             let (export, choice) = (export.clone(), choice.clone());
             self.action(actions, name, move |home| export(home, &choice));
         });
-        gtk::MenuButton::builder()
-            .label(word("home-export-references"))
-            .menu_model(&menu)
-            .valign(gtk::Align::Center)
-            .build()
+        library::spoken(
+            gtk::MenuButton::builder()
+                .label(word("home-export-references"))
+                .menu_model(&menu)
+                .valign(gtk::Align::Center)
+                .build(),
+        )
     }
 
     fn document_list(self: &Rc<Self>, model: &HomeModel) {

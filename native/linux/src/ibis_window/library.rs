@@ -1993,7 +1993,7 @@ fn name_button(button: &gtk::MenuButton, name: &str) {
 }
 
 /// Names the menu's items for screen readers each time it opens.
-fn spoken(button: gtk::MenuButton) -> gtk::MenuButton {
+pub(super) fn spoken(button: gtk::MenuButton) -> gtk::MenuButton {
     if let Some(menu) = button.popover() {
         menu.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
     }
