@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, survey, unlink, documentOptions, documentStyle, engineCall, isBibliography, leftToSettle, WordActionError, located, run, TimedOut } from "../word/client.mjs";
-import { citationValues, reviewCitations } from "../word/session.mjs";
+import { referenceDetails, bibliographyEditor, survey, unlink, documentOptions, documentStyle, engineCall, isBibliography, leftToSettle, WordActionError, located, run, TimedOut } from "../word/client.mjs";
+import { paneCommands, citationValues, reviewCitations } from "../word/session.mjs";
 import { citationsSeen, googleDocument, plainCitations, script, titles } from "./gdocs.mjs";
 
 // `ibis gdocs files` supplies catalogue. All document and library text stays text.
@@ -32,7 +32,7 @@ const element = (tag, text) => {
   el.textContent = text;
   return el;
 };
-let key, token, picked, stopPicking, busy = false, currentStyle, shownTab, commandNumber = 0;
+let key, token, picked, stopPicking, currentStyle, shownTab;
 
 // Ibis keeps this connection until someone disconnects it. The key never leaves
 // this browser: Apps Script properties would send it to Google, and another
@@ -137,15 +137,8 @@ function failed(error) {
   const { citation } = error.values ?? {};
   tell((refusal && citation ? words.refusalNamed.replace("{message}", () => refusal).replace("{citation}", () => citation) : refusal) || (Object.hasOwn(words, key) && words[key]) || (error.word && error.message) || words.unavailable);
 }
-async function perform(work) {
-  if (busy) return;
-  commandNumber++;
-  busy = true;
-  document.body.setAttribute("aria-busy", "true");
-  tell("");
-  try { await work(); } catch (error) { failed(error); }
-  finally { busy = false; document.body.removeAttribute("aria-busy"); }
-}
+const commands = paneCommands(tell, failed);
+const perform = work => commands.run(document.body, work);
 
 const hash = async text => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))]
   .map(byte => byte.toString(16).padStart(2, "0")).join("");
@@ -255,8 +248,8 @@ let citationCards = new Map();
 const listing = ({ id, tab, prefs, fields }) => JSON.stringify([id, tab, prefs, fields.map(f => [f.id, f.code, f.text, f.held])]);
 async function lookAgain() {
   // A page, a pending style or a command can arrive while Docs is answering.
-  const started = commandNumber;
-  const late = () => busy || started !== commandNumber || main.hidden || !get("use-style").hidden;
+  const started = commands.revision;
+  const late = () => commands.busy || started !== commands.revision || main.hidden || !get("use-style").hidden;
   if (looking || late()) return;
   looking = true;
   try {
@@ -374,13 +367,20 @@ function citationCard({ original, review: { issues, actions }, reason, key }, ch
   if (original.damaged) body.append(element("small", words.broken));
   if (!original.damaged && !original.held) original.items.forEach((item, index) => {
     const pageInput = element("input", "");
-    pageInput.placeholder = terms[item.label] || terms.page;
+    const { locator } = referenceDetails(item, terms);
+    const term = locator?.term ?? "page";
+    pageInput.placeholder = terms[term];
     pageInput.setAttribute("aria-label", words.locatorFor.replace("{title}", () => item.title || words.untitled));
-    pageInput.value = String(item.locator);
-    inputs.push(pageInput);
+    const saved = pageInput.value = locator?.value ?? "";
+    const changed = () => pageInput.value.trim() !== saved;
+    inputs.push(changed);
     const save = element("button", words.save);
-    save.onclick = () => perform(() => change("revise", { original, field: original.id, references: located(original, index,
-      pageInput.value.trim() ? { term: item.label, value: pageInput.value.trim() } : null) }));
+    save.onclick = () => {
+      if (!changed()) return;
+      const value = pageInput.value.trim();
+      return perform(() => change("revise", { original, field: original.id,
+        references: located(original, index, value ? { term, value } : null) }));
+    };
     const line = element("div", "");
     line.className = "page";
     const choose = element("button", words.chooseAgain);
@@ -390,7 +390,7 @@ function citationCard({ original, review: { issues, actions }, reason, key }, ch
   });
   return {
     node, key, code: original.code,
-    hasDraft: () => inputs.some((input, at) => input.value.trim() !== String(original.items[at].locator).trim()),
+    hasDraft: () => inputs.some(changed => changed()),
   };
 }
 
@@ -479,9 +479,10 @@ async function chooseAgain(original, index, shown) {
   const citation = await pick();
   tell("");
   if (!citation) return;
-  const { uri, locator, label, prefix, suffix, suppressAuthor } = original.items[index];
+  const { uri, prefix, suffix, suppressAuthor } = original.items[index];
+  const { locator } = referenceDetails(original.items[index], terms);
   const chosen = citation.references.map(reference => ({ new: reference.identity !== uri ? reference : { ...reference,
-    locator: reference.locator ?? (locator ? { term: label, value: String(locator) } : null),
+    locator: reference.locator ?? locator,
     prefix: reference.prefix || prefix, suffix: reference.suffix || suffix,
     suppress_author: reference.suppress_author || suppressAuthor } }));
   await command("revise", { original, field: original.id, references: original.items.flatMap((_, at) =>

@@ -280,11 +280,21 @@ export function workKey({ reference, uri, csl }) {
   return csl ? JSON.stringify(csl) : null;
 }
 
+/** Keep the original wording around a citation. A numeric page, even zero, is a locator. */
+export function referenceDetails(item, terms) {
+  const value = String(item?.locator ?? "").trim();
+  const term = item?.label && (!terms || Object.hasOwn(terms, item.label)) ? item.label : "page";
+  return {
+    locator: value ? { term, value } : null,
+    prefix: item?.prefix || null, suffix: item?.suffix || null, form: item?.suppressAuthor ? "year-only" : null,
+  };
+}
+
 /** A citation's references as they are, with this place in the source for one of them. */
 export function located({ items }, index, locator) {
-  const { locator: value, label: term } = items[index];
+  const was = referenceDetails(items[index]);
   return items.map((_, at) => ({ kept: at === index
-    ? { index: at, was: value ? { locator: { term, value } } : {}, now: locator ? { locator } : {} }
+    ? { index: at, was, now: { ...was, locator } }
     : { index: at, was: {}, now: {} } }));
 }
 

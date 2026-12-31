@@ -74,6 +74,25 @@ export function paneRequest(server, method, params, signal) {
   });
 }
 
+// Ignore a second command while the editor is answering. A passive read
+// that started before a command must not redraw the pane after it.
+export function paneCommands(tell, failed) {
+  let busy = false, revision = 0;
+  return {
+    get busy() { return busy; },
+    get revision() { return revision; },
+    async run(target, work) {
+      if (busy) return;
+      busy = true;
+      revision++;
+      target.setAttribute("aria-busy", "true");
+      try { tell(""); await work(); }
+      catch (error) { failed(error); }
+      finally { target.removeAttribute("aria-busy"); busy = false; }
+    },
+  };
+}
+
 export async function reviewCitations(app, { prefs, citations, list }, rpc) {
   if (!citations.length && !list) return { prefs, fields: [] };
   const sent = [...citations, ...(list ? [list] : [])].map(({ id, code, text, held }) => ({ id, code, text, ...(held ? { held } : {}) }));

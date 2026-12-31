@@ -1,9 +1,32 @@
 // The Word pane's picker session against invented replies only.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { leftToSettle } from "./client.mjs";
+import { leftToSettle, located, referenceDetails } from "./client.mjs";
 import { numberedRows, sceneKey, watchQuery, pickerSession } from "./scene.mjs";
-import { paneRequest } from "./session.mjs";
+import { paneCommands, paneRequest } from "./session.mjs";
+
+test("Word and Docs keep the original citation details when changing a numeric page", () => {
+  const item = { locator: 0, label: "page", prefix: "see ", suffix: " n.", suppressAuthor: true };
+  const was = referenceDetails(item);
+  assert.deepEqual(was.locator, { term: "page", value: "0" });
+  assert.deepEqual(located({ items: [item] }, 0, null), [
+    { kept: { index: 0, was, now: { locator: null, prefix: "see ", suffix: " n.", form: "year-only" } } },
+  ]);
+});
+
+test("a pending editor command blocks double submission and releases the pane on failure", async () => {
+  const failed = [], target = new Map();
+  const node = { setAttribute: target.set.bind(target), removeAttribute: target.delete.bind(target) };
+  const commands = paneCommands(() => {}, error => failed.push(error));
+  const first = commands.run(node, async () => { throw Error("unconfirmed"); });
+  assert.equal(target.get("aria-busy"), "true");
+  await commands.run(node, () => assert.fail("duplicate submission"));
+  await first;
+  assert.equal(commands.revision, 1);
+  assert.equal(commands.busy, false);
+  assert.equal(target.size, 0);
+  assert.deepEqual(failed.map(error => error.message), ["unconfirmed"]);
+});
 
 test("a finished write says everything it left, in one order", () => {
   const say = { edited: count => `edited ${count}`, held: count => `held ${count}`, list: () => "list", library: () => "library" };
