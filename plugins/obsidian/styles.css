@@ -93,11 +93,38 @@
 
 .ibis-reference {
   margin-bottom: var(--size-4-3);
+  overflow-wrap: anywhere;
 }
 
 /* The references panel: its reference list in the chosen style. */
 .ibis-panel-head {
   margin-bottom: var(--size-4-2);
+}
+
+.ibis-panel-head .nav-buttons-container {
+  flex-wrap: wrap;
+  height: auto;
+}
+
+/* Long reference keys and paths must still fit a narrow split pane. */
+.ibis-reference button,
+.ibis-cited-in .ibis-cited-in-note {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--input-height);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.ibis-reference.is-missing > small {
+  display: block;
+  margin-top: var(--size-2-2);
+}
+
+:is(.ibis-reference, .ibis-panel-head, .ibis-cited-in) :is(button, a):focus-visible {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 1px;
 }
 
 .ibis-panel-summary {
