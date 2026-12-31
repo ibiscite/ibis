@@ -79,12 +79,12 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private var moving = false
     private let announcer = PickerAnnouncer()
     private var opening = false
-    private var openedAt = ContinuousClock.now
+    private var focus = TargetFocus()
     private var activation: AnyCancellable?
     private var outsidePress: Any?
     private var wordFocus = WordFocus()
-    private(set) var changedTarget = false
-    private(set) var suspended = false
+    var changedTarget: Bool { focus.changed }
+    var suspended: Bool { focus.suspended }
     private var lastSize: PickerSize?
     private var showingDetails = false
     private var closing: AnyCancellable?
@@ -170,8 +170,9 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         center()
         closing = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)
             .sink { [weak self] _ in
+                let received = ContinuousClock.now
                 Task { @MainActor [weak self] in
-                    guard let self, suspended, isVisible, !changedTarget, !store.isDelivering,
+                    guard let self, received >= focus.openedAt, suspended, isVisible, !changedTarget, !store.isDelivering,
                           !NSApp.windows.contains(where: { $0 !== self && $0.isVisible && $0.canBecomeMain }) else { return }
                     target?.activate()
                 }
@@ -182,7 +183,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             .sink { [weak self] note in
                 guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
                 let pid = app.processIdentifier
-                Task { @MainActor [weak self] in self?.activated(pid) }
+                let received = ContinuousClock.now
+                Task { @MainActor [weak self] in self?.activated(pid, at: received) }
             }
     }
 
@@ -193,9 +195,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         announcer.cancel()
         companion = nil
         opening = true
-        openedAt = .now
-        changedTarget = false
-        suspended = false
+        focus = TargetFocus()
         lastSize = nil
         target = NSWorkspace.shared.frontmostApplication.flatMap { app in
             guard editor == nil, practice == nil, pinned == nil, choose == nil,
@@ -220,12 +220,27 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
                    practice: practice, writer: writerToken, editor: editor)
     }
 
-    private func activated(_ pid: pid_t) {
-        guard pickerIsOpen, let target, !changedTarget else { return }
-        let own = pid == ProcessInfo.processInfo.processIdentifier
-        changedTarget = !own && pid != target.processIdentifier
-        guard changedTarget || suspended != own else { return }
-        suspended = own
+    // A notification can wait on the main actor while a new shortcut opens the
+    // picker. A genuine switch after that shortcut still rules out insertion.
+    struct TargetFocus {
+        let openedAt = ContinuousClock.now
+        var changed = false
+        private(set) var suspended = false
+
+        mutating func activated(_ pid: pid_t, at received: ContinuousClock.Instant, target: pid_t, ibis: pid_t) -> Bool {
+            guard received >= openedAt, !changed else { return false }
+            let own = pid == ibis
+            changed = !own && pid != target
+            guard changed || suspended != own else { return false }
+            suspended = own
+            return true
+        }
+    }
+
+    private func activated(_ pid: pid_t, at received: ContinuousClock.Instant) {
+        guard pickerIsOpen, let target,
+              focus.activated(pid, at: received, target: target.processIdentifier,
+                              ibis: ProcessInfo.processInfo.processIdentifier) else { return }
         if let scene = store.scene { updateTarget(scene) }
     }
 
@@ -315,7 +330,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     }
 
     private var stillOpening: Bool {
-        Self.stillOpening(opening, for: openedAt.duration(to: .now),
+        Self.stillOpening(opening, for: focus.openedAt.duration(to: .now),
                           sameApp: target != nil && target == NSWorkspace.shared.frontmostApplication)
     }
 
@@ -402,7 +417,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         guard !opening, !snipping, quickLookPanel == nil else { return }
         if isVisible, !store.handingOver, !checkingLibrary, !choosingLibrary,
            attachedSheet == nil, store.scene?.stays == true, target != nil, word == nil {
-            changedTarget = true
+            focus.changed = true
             if let scene = store.scene { updateTarget(scene) }
         }
         if isVisible, !store.isDelivering, !checkingLibrary, !choosingLibrary,
