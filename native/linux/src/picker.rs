@@ -174,7 +174,7 @@ struct Picker {
     search_icon: Cell<SearchIcon>,
     picker_size: Cell<PickerSize>,
     placement: placement::Placement,
-    show_item_type: Cell<bool>,
+    row_style: Cell<(bool, Density)>,
     outside: Cell<u32>,
     delivery: delivery::Delivery,
     clipboard_changes: Rc<Cell<u64>>,

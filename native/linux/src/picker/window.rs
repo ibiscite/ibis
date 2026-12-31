@@ -152,7 +152,7 @@ impl Picker {
             search_icon: Cell::new(SearchIcon::Bird),
             picker_size: Cell::default(),
             placement: placement::Placement::default(),
-            show_item_type: Cell::new(true),
+            row_style: Cell::new((true, Density::Medium)),
             outside: Cell::default(),
             delivery: delivery::Delivery::default(),
             clipboard_changes: Rc::default(),

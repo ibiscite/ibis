@@ -80,7 +80,12 @@ fn row_keeps_the_literal_date_in_its_byline_and_tooltip() {
     let date = "The first week of spring in the year the imaginary city opened its lantern gardens";
     let mut reference = invented_row(date);
     reference.title = "A very long title about the lantern gardens ".repeat(5);
-    let (row, trailing) = reference_row(&reference, None, None, false);
+    let about = "Paper lanterns attract moths.";
+    reference.about = Some(about.into());
+    let (large, _) = reference_row(&reference, None, None, false, Density::Large);
+    assert!(large.tooltip_text().unwrap().contains(about));
+    let (row, trailing) = reference_row(&reference, None, None, false, Density::Medium);
+    assert!(!row.tooltip_text().unwrap().contains(about));
     assert!(trailing.first_child().is_none());
     let content = row.child().unwrap();
     let byline = content

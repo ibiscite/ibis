@@ -176,7 +176,7 @@ impl Picker {
         self.placement.preference.set(Some(saved.picker_placement));
         self.apply_picker_preferences(saved.picker_size, saved.search_icon);
         self.apply_look(saved.appearance, saved.accent, saved.density, saved.text_size);
-        self.item_icons(saved.show_item_type);
+        self.row_style(saved.show_item_type, saved.density);
         self.can_suggest_manuscript.set(state.can_suggest_manuscript);
         if let Some(view) = self.settings.get() {
             view.saved(state);

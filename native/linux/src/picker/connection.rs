@@ -477,7 +477,7 @@ impl Picker {
         self.placement.preference.set(Some(opened.picker_placement));
         self.apply_picker_preferences(opened.picker_size, opened.search_icon);
         self.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
-        self.item_icons(opened.show_item_type);
+        self.row_style(opened.show_item_type, opened.density);
         if !opened
             .libraries
             .first()

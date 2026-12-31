@@ -402,8 +402,9 @@ impl Picker {
         });
     }
 
-    pub(super) fn item_icons(self: &Rc<Self>, show: bool) {
-        if self.show_item_type.replace(show) != show
+    pub(super) fn row_style(self: &Rc<Self>, show_type: bool, density: Density) {
+        let style = (show_type, density);
+        if self.row_style.replace(style) != style
             && let Some(scene) = self.scene.borrow().as_deref()
         {
             self.draw_rows(scene, None);
@@ -449,11 +450,9 @@ impl Picker {
         let mark = cited(scene, row);
         let menu = row_menu(scene, place);
         let on = PickerSpot::Row { row: place };
-        let icon = self
-            .show_item_type
-            .get()
-            .then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
-        let (view, trailing) = reference_row(row, mark, icon, mark.is_some());
+        let (show_type, density) = self.row_style.get();
+        let icon = show_type.then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
+        let (view, trailing) = reference_row(row, mark, icon, mark.is_some(), density);
         if menu.is_some() {
             add_keycap(&view);
         }
