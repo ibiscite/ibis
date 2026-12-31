@@ -119,11 +119,9 @@ struct PickerPageText: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> Field {
-        let field = Field(labelWithAttributedString: text)
+        let field = Field(wrappingLabelWithString: "")
+        field.attributedStringValue = text
         field.isSelectable = true
-        field.lineBreakMode = .byWordWrapping
-        field.maximumNumberOfLines = 0
-        field.cell?.wraps = true
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return field
     }
@@ -134,9 +132,10 @@ struct PickerPageText: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView field: Field, context: Context) -> CGSize? {
         let width = proposal.width ?? CGFloat(LayoutTokens.pickerFormatPopover)
-        field.preferredMaxLayoutWidth = width
-        let bounds = text.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
-                                       options: [.usesLineFragmentOrigin, .usesFontLeading])
-        return CGSize(width: width, height: ceil(bounds.height))
+        // Measure the same cell that draws the paragraph. The attributed
+        // string alone misses the field's insets and can clip its final line.
+        let bounds = CGRect(x: 0, y: 0, width: width, height: .greatestFiniteMagnitude)
+        guard let cell = field.cell else { return nil }
+        return CGSize(width: width, height: ceil(cell.cellSize(forBounds: bounds).height))
     }
 }
