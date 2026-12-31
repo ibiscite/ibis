@@ -1396,17 +1396,15 @@ export function document(context, placement, engine) {
 const LEDGER = "ibis-fields";
 
 /**
- * The document side for `client.mjs` in PowerPoint or Excel; `rows` puts a
- * reference list in one cell per entry. `around` gives the text before the
- * cursor, the text a citation goes after in the same place (a cell's own),
- * and, where the text before the cursor is not known, `settle`, which spaces
- * a citation once it is in.
+ * The document side for `client.mjs` in PowerPoint or Excel. The worksheet
+ * cell handles one entry per row. On slides, `around` can return `settle`
+ * to space the citation once it is in.
  */
-export function textDocument(office, { rows = false, nowhere, unsaved, around = async () => ({ before: "", keep: "" }) }) {
+export function textDocument(office, { cell, nowhere, unsaved, around = async () => ({ before: "", keep: "" }) }) {
   const settings = office.context.document.settings;
   const stored = () => structuredClone(settings.get(LEDGER) ?? { prefs: null, fields: [] });
   const pending = [];
-  let before = "", savedList;
+  let before = "", savedList, target;
   const read = async () => {
     const { prefs, fields, list } = stored();
     // The list belongs to this export only. It must not become a source
@@ -1419,20 +1417,23 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
     if (result.status === office.AsyncResultStatus.Succeeded) resolve(result.value);
     else reject(new Error(failure));
   }));
-  const put = (value, coercionType) => call(nowhere,
-    office.context.document.setSelectedDataAsync.bind(office.context.document), value, { coercionType });
+  const put = (value) => call(nowhere, office.context.document.setSelectedDataAsync.bind(office.context.document), value,
+    { coercionType: office.CoercionType.Text });
   async function type(text, beginWrite = () => {}) {
-    const at = await around();
-    beginWrite();
+    const at = cell ? target ?? await cell(false) : await around();
     const joined = `${at.keep}${spaceAfter(at.before) ? " " : ""}${text}`;
-    // As text, Excel would split one cell at its line breaks and tabs.
-    await (at.single ? put([[joined]], office.CoercionType.Matrix) : put(joined, office.CoercionType.Text));
+    if (cell) return at.write([joined], beginWrite);
+    beginWrite();
+    await put(joined);
     await at.settle?.(text);
   }
   return {
     app: "word",
     type,
     read,
+    async capture(bibliography) {
+      if (cell) target = await cell(bibliography);
+    },
     async project({ code }) {
       const id = `t${stored().fields.length + pending.length + 1}`;
       pending.push({ id, code, text: "", note: 0 });
@@ -1454,11 +1455,11 @@ export function textDocument(office, { rows = false, nowhere, unsaved, around = 
         if (!edit) continue;
         const lines = edit.paragraphs.map((runs) => runs.map((run) => run.text).join(""));
         if (isBibliography(edit)) {
-          beginWrite?.();
-          if (rows) await put(lines.map((line) => [line]), office.CoercionType.Matrix);
+          if (cell) await (target ?? await cell(true)).write(lines, beginWrite);
           else {
             const at = await around();
-            await put(lines.join("\n"), office.CoercionType.Text);
+            beginWrite?.();
+            await put(lines.join("\n"));
             await at.settle?.(lines.join("\n"), { space: false });
           }
           savedList = field.id;

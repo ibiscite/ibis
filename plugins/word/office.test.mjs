@@ -2358,8 +2358,7 @@ test("moving the selection during the style check leaves Word untouched", async 
   assert.deepEqual(word.properties, []);
 });
 
-// PowerPoint's and Excel's common API, as far as textDocument uses it: text
-// put at the selection, and the file's add-in settings.
+// PowerPoint writes at the selection. Both hosts keep the file's add-in settings.
 class Slides {
   constructor() {
     this.put = [];
@@ -2368,12 +2367,12 @@ class Slides {
     const done = (callback, value) => callback({ status: "succeeded", value });
     this.office = {
       AsyncResultStatus: { Succeeded: "succeeded", Failed: "failed" },
-      CoercionType: { Text: "text", Matrix: "matrix" },
+      CoercionType: { Text: "text" },
       context: {
         document: {
-          setSelectedDataAsync: (data, { coercionType }, callback) => {
+          setSelectedDataAsync: (data, _options, callback) => {
             if (this.refuse) return callback({ status: "failed", error: { message: "No selection" } });
-            this.put.push(coercionType === "matrix" ? data : String(data));
+            this.put.push(String(data));
             return done(callback);
           },
           settings: {
@@ -2387,9 +2386,9 @@ class Slides {
   }
 
   // `before` is the text before the cursor; `keep`, a cell's own text.
-  doc(rows = false, before = "", keep = "") {
+  doc(before = "", keep = "") {
     return textDocument(this.office, {
-      rows, nowhere: "Click where the citation goes.", unsaved: "Not noted.", around: async () => ({ before, keep }),
+      nowhere: "Click where the citation goes.", unsaved: "Not noted.", around: async () => ({ before, keep }),
     });
   }
 }
@@ -2397,7 +2396,7 @@ class Slides {
 test("a plain-text grant is written once even without a field or ledger", async () => {
   const sheet = new Slides();
   let starts = 0;
-  await sheet.doc(true, "See", "See").type("(Vale, 2024)", () => starts++);
+  await sheet.doc("See", "See").type("(Vale, 2024)", () => starts++);
   assert.deepEqual(sheet.put, ["See (Vale, 2024)"]);
   assert.equal(starts, 1);
   assert.deepEqual(sheet.values, {});
@@ -2474,7 +2473,7 @@ test("Undo reads back the citation it removes and keeps words added since", asyn
 test("PowerPoint takes citations as text, numbered on across the file, and their reference list", async () => {
   const slides = new Slides();
   const ieee = (command, values, doc = slides.doc()) => run(command, { style: "ieee", defaultStyle: true, ...values }, doc, edit);
-  await ieee("insert", { key: "fen2023", page: "3" }, slides.doc(false, "Mapped"));
+  await ieee("insert", { key: "fen2023", page: "3" }, slides.doc("Mapped"));
   await ieee("insert", { key: "vale2024" });
   await ieee("insert", { key: "fen2023" });
   // PowerPoint leaves what went in selected, so each insert settles past it.
@@ -2490,15 +2489,23 @@ test("PowerPoint takes citations as text, numbered on across the file, and their
 
 test("Excel puts a reference list one entry to a cell, and a quotation with its citation in one", async () => {
   const sheet = new Slides();
-  const doc = sheet.doc(true);
+  const inCell = (keep = "") => textDocument(sheet.office, { cell: async () => ({
+    before: keep,
+    keep,
+    write(lines, beginWrite) {
+      beginWrite?.();
+      sheet.put.push(lines);
+    },
+  }) });
+  const doc = inCell();
   await doc.quote("“The harbour was charted.”");
   await run("insert", { style: "apa", key: "vale2024", page: "1" }, doc, edit);
-  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, sheet.doc(true, "Charted in", "Charted in"), edit);
-  await run("bibliography", { style: "apa", defaultStyle: true }, sheet.doc(true), edit);
-  assert.equal(sheet.put[0], "“The harbour was charted.” (Vale, 2024, p. 1)");
-  assert.equal(sheet.put[1], "Charted in (Fen, 2023)");
-  assert.deepEqual(sheet.put[2].map((row) => row.length), [1, 1]);
-  assert.match(sheet.put[2][0][0], /^Fen, R\. \(2023\)/);
+  await run("insert", { style: "apa", defaultStyle: true, key: "fen2023" }, inCell("Charted in"), edit);
+  await run("bibliography", { style: "apa", defaultStyle: true }, inCell(), edit);
+  assert.deepEqual(sheet.put[0], ["“The harbour was charted.” (Vale, 2024, p. 1)"]);
+  assert.deepEqual(sheet.put[1], ["Charted in (Fen, 2023)"]);
+  assert.equal(sheet.put[2].length, 2);
+  assert.match(sheet.put[2][0], /^Fen, R\. \(2023\)/);
 });
 
 test("PowerPoint keeps no record of a citation it could not place", async () => {

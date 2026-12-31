@@ -1,13 +1,47 @@
 // SPDX-License-Identifier: MIT
-export async function excelSelection(office, nowhere) {
-  const cells = await new Promise((resolve, reject) => office.context.document.getSelectedDataAsync(
-    office.CoercionType.Matrix, { valueFormat: office.ValueFormat.Formatted }, (result) => {
-      if (result.status === office.AsyncResultStatus.Succeeded) resolve(result.value);
-      else reject(new Error(nowhere));
-    }));
-  if (cells?.length !== 1 || cells[0]?.length !== 1) throw new Error(nowhere);
-  const keep = String(cells[0][0] ?? "");
-  return { before: keep, keep, single: true };
+export async function excelSelection(office, nowhere, bibliography, excel = globalThis.Excel) {
+  if (!excel || !office.context.requirements.isSetSupported("ExcelApi", "1.16")) throw new Error(nowhere);
+  const run = (work) => excel.run(work).catch(error => {
+    if (!error?.code) throw error;
+    throw new Error(nowhere, { cause: error });
+  });
+  async function selection(context) {
+    const cell = context.workbook.getSelectedRange();
+    const sheet = cell.worksheet;
+    cell.load("address,rowCount,columnCount");
+    sheet.load("id");
+    await context.sync();
+    if (cell.rowCount !== 1 || cell.columnCount !== 1) throw new Error(nowhere);
+    return { cell, address: cell.address, sheet: sheet.id };
+  }
+  async function contents(context, range) {
+    range.load("valuesAsJson,hasSpill");
+    const formulas = range.getSpecialCellsOrNullObject("Formulas");
+    const merged = range.getMergedAreasOrNullObject();
+    await context.sync();
+    if (!formulas.isNullObject || !merged.isNullObject || range.hasSpill !== false) throw new Error(nowhere);
+    const values = range.valuesAsJson.map(([cell]) => cell);
+    if (values.some(cell => cell.type !== "Empty" && (bibliography || cell.type !== "String"
+      || typeof cell.basicValue !== "string" || cell.properties || cell.referencedValues))) throw new Error(nowhere);
+    return values[0].type === "Empty" ? "" : values[0].basicValue;
+  }
+  const original = await run(async context => {
+    const { cell, address, sheet } = await selection(context);
+    return { address, sheet, keep: await contents(context, cell) };
+  });
+  return {
+    before: original.keep,
+    keep: original.keep,
+    write: (lines, beginWrite) => run(async context => {
+      const { cell, address, sheet } = await selection(context);
+      if (address !== original.address || sheet !== original.sheet || !lines.length) throw new Error(nowhere);
+      const range = lines.length === 1 ? cell : cell.getResizedRange(lines.length - 1, 0);
+      if (await contents(context, range) !== original.keep) throw new Error(nowhere);
+      beginWrite?.();
+      range.valuesAsJson = lines.map(basicValue => [{ type: "String", basicValue }]);
+      await context.sync();
+    }),
+  };
 }
 
 export function zoomPage(preview, picture, event, devicePixelRatio) {

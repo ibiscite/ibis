@@ -281,10 +281,10 @@ export function mountPane(page, office, word, host, platform) {
     }).catch(() => {});
     return { before: "", keep: "", settle };
   };
-  const around = host === office.HostType.Excel
-    ? () => excelSelection(office, words.nowhere)
-    : slide;
-  const plain = { rows: host === office.HostType.Excel, nowhere: words.nowhere, unsaved: words.unsaved, around };
+  const cell = host === office.HostType.Excel
+    ? (bibliography) => excelSelection(office, words.nowhere, bibliography)
+    : undefined;
+  const plain = { cell, nowhere: words.nowhere, unsaved: words.unsaved, around: slide };
   const withWord = textOnly ? async (callback) => callback(textDocument(office, plain))
     : (callback) => word.run((context) => callback(wordDocument(context, (request) => rpc("placement", request), steps)));
   const fields = (params) => rpc("fields", params);

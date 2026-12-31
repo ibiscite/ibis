@@ -17,41 +17,100 @@ test("the rescan never hides a Track Changes warning", async () => {
 function spreadsheet() {
   let ledger;
   const put = [];
+  const sheet = {
+    address: "Sheet1!A1", id: "sheet", rowCount: 1, columnCount: 1, cells: [], supported: true,
+  };
+  const range = (rows = 1) => ({
+    address: sheet.address, rowCount: sheet.rowCount, columnCount: sheet.columnCount,
+    worksheet: { id: sheet.id, load() {} },
+    load() {},
+    get valuesAsJson() { return Array.from({ length: rows }, (_, i) => [sheet.cells[i]?.value ?? { type: "Empty" }]); },
+    set valuesAsJson(value) { put.push([this.address, value]); },
+    get hasSpill() { return sheet.cells.slice(0, rows).some(cell => cell?.spill); },
+    getSpecialCellsOrNullObject() { return { isNullObject: !sheet.cells.slice(0, rows).some(cell => cell?.formula) }; },
+    getMergedAreasOrNullObject() { return { isNullObject: !sheet.cells.slice(0, rows).some(cell => cell?.merged) }; },
+    getResizedRange(extraRows, extraColumns) {
+      assert.equal(extraColumns, 0);
+      return range(rows + extraRows);
+    },
+  });
+  const excel = { run: (action) => action({ workbook: { getSelectedRange: () => range() }, async sync() {} }) };
   const office = {
     AsyncResultStatus: { Succeeded: "succeeded" },
-    CoercionType: { Matrix: "matrix", Text: "text" },
-    ValueFormat: { Formatted: "formatted" },
-    context: { document: {
+    context: { requirements: { isSetSupported: () => sheet.supported }, document: {
       settings: {
         get: () => ledger,
         set: (_, value) => { ledger = value; },
         saveAsync: (done) => done({ status: "succeeded" }),
       },
-      setSelectedDataAsync(value, options, done) {
-        put.push([value, options.coercionType]);
-        done({ status: "succeeded" });
-      },
     } },
   };
-  return { office, put };
+  const cell = (bibliography) => excelSelection(office, "Choose a cell", bibliography, excel);
+  return { office, sheet, cell, put, doc: textDocument(office, { cell }) };
 }
 
-test("Excel joins a multiline cell and stops on a failed selection read", async () => {
-  const { office, put } = spreadsheet();
-  const nowhere = "Choose a cell";
-  const doc = textDocument(office, { rows: true, nowhere, around: () => excelSelection(office, nowhere) });
-  const cell = "Charted\nin\tMay";
-  office.context.document.getSelectedDataAsync = (type, options, done) =>
-    done({ status: "succeeded", value: type === "matrix" && options.valueFormat === "formatted" ? [[cell]] : cell });
+const stringCell = (basicValue) => ({ type: "String", basicValue });
+
+test("Excel appends to one plain text cell and stores formula-like input as literal text", async () => {
+  const { sheet, put, doc } = spreadsheet();
+  const value = "=Charted\nin\tMay";
+  sheet.cells = [{ value: stringCell(value) }];
   await doc.type("Vale");
-  for (const value of [[["First", "Second"]], [["First"], ["Second"]]]) {
-    office.context.document.getSelectedDataAsync = (type, options, done) => done({ status: "succeeded", value });
-    await assert.rejects(doc.type("Fen"), /Choose a cell/);
+  sheet.cells = [];
+  await doc.type("=1+1");
+  assert.deepEqual(put, [
+    ["Sheet1!A1", [[stringCell(value + " Vale")]]],
+    ["Sheet1!A1", [[stringCell("=1+1")]]],
+  ]);
+});
+
+test("Excel refuses formulas, nontext cells, merged cells, and selections of several cells", async () => {
+  const { sheet, put, doc } = spreadsheet();
+  const noWrite = () => assert.fail("rejected cell started a write");
+  for (const current of [
+    { formula: true, value: stringCell("") }, { merged: true }, { spill: true },
+    { value: { type: "Double", basicValue: 12 } }, { value: { type: "Boolean", basicValue: false } },
+  ]) {
+    sheet.cells = [current];
+    await assert.rejects(doc.type("Fen", noWrite), /Choose a cell/);
   }
-  office.context.document.getSelectedDataAsync = (type, options, done) => done({ status: "failed" });
-  await assert.rejects(doc.type("Fen"), /Choose a cell/);
-  // As text, Excel would split it at the line break and the tab into the cells beside it.
-  assert.deepEqual(put, [[[[cell + " Vale"]], "matrix"]]);
+  sheet.cells = [];
+  for (const size of ["rowCount", "columnCount"]) {
+    sheet[size] = 2;
+    await assert.rejects(doc.type("Fen", noWrite), /Choose a cell/);
+    sheet[size] = 1;
+  }
+  sheet.supported = false;
+  await assert.rejects(doc.type("Fen", noWrite), /Choose a cell/);
+  assert.deepEqual(put, []);
+});
+
+test("Excel refuses to write when the captured selection or its contents have changed", async () => {
+  const { sheet, put, doc } = spreadsheet();
+  const noWrite = () => assert.fail("changed cell started a write");
+  for (const change of [
+    { address: "Sheet1!A2" }, { id: "other-sheet" }, { cells: [{ value: stringCell("Changed") }] },
+    { cells: [{ formula: true, value: stringCell("Kept") }] },
+  ]) {
+    Object.assign(sheet, { address: "Sheet1!A1", id: "sheet", cells: [{ value: stringCell("Kept") }] });
+    await doc.capture(false);
+    Object.assign(sheet, change);
+    await assert.rejects(doc.type("Fen", noWrite), /Choose a cell/);
+  }
+  assert.deepEqual(put, []);
+});
+
+test("Excel checks every bibliography cell before writing", async () => {
+  const { sheet, put, cell } = spreadsheet();
+  const target = await cell(true);
+  for (const occupied of [{ value: stringCell("Existing text") }, { formula: true, value: stringCell("") }]) {
+    sheet.cells = [{}, occupied];
+    await assert.rejects(target.write(["Vale", "Fen"], () => assert.fail("occupied range started a write")), /Choose a cell/);
+  }
+  assert.deepEqual(put, []);
+  sheet.cells = [];
+  await target.write(["Vale", "Fen"]);
+  assert.deepEqual(put, [["Sheet1!A1", [[stringCell("Vale")], [stringCell("Fen")]]]]);
 });
 
 test("PDF zoom centers the point clicked on the small page", () => {
@@ -66,8 +125,7 @@ test("PDF zoom centers the point clicked on the small page", () => {
 });
 
 test("a title containing ZOTERO_BIBL stays in the citation history", async () => {
-  const { office } = spreadsheet();
-  const doc = textDocument(office, { rows: true });
+  const { doc } = spreadsheet();
   const code = ' ADDIN ZOTERO_ITEM CSL_CITATION {"citationItems":[{"itemData":{"title":"ZOTERO_BIBL"}}]} ';
   const id = await doc.project({ code });
   await doc.apply(await doc.read(), { edits: [{ id, code, paragraphs: [[{ text: "(Vale)" }]] }] });
