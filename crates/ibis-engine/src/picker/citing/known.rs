@@ -8,7 +8,7 @@ use super::view::Cite;
 use super::{Item, Out, Person};
 use crate::citations::SessionId;
 use crate::picker::draft::KeptItem;
-use crate::picker::{Bibliography, Entries, PickerSearchResult, SearchPresentation};
+use crate::picker::{Bibliography, Entries, PickerSearchResult, RowDetails, SearchPresentation};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::picker::{
     PickerActionId, PickerPreviewResult, PickerRow, PickerSection, PickerSort, PickerStatus,
@@ -80,6 +80,7 @@ pub(in crate::picker) struct Known {
     rows: Slot<RowsAsked, Result<Rows, EngineError>>,
     /// Whether Return can open the marked paper here.
     pub opens: bool,
+    pub details: RowDetails,
     works: Slot<WorksAsked, HashMap<u64, Standing>>,
     citation: Slot<CitationAsked, Result<Citation, PickerStatus>>,
     pub keys: Vec<crate::write::SuggestedKey>,
@@ -178,6 +179,8 @@ pub(in crate::picker) struct RowsAsked {
     typing: u64,
     pub text: String,
     pub sort: PickerSort,
+    /// What each row says beside its title, as chosen in Settings.
+    pub details: RowDetails,
     pub language: Language,
     pub library: Library,
     pub recent: Arc<Vec<ItemRef>>,
@@ -406,6 +409,7 @@ impl Known {
             typing: person.field.number(),
             text: person.field.asked(),
             sort: person.sort,
+            details: self.details,
             language,
             library: self.library?,
             recent: if person.field.is_empty()
@@ -752,6 +756,7 @@ pub(in crate::picker) fn answer(
         Question::Rows(asked) => {
             let presentation = SearchPresentation {
                 sort: asked.sort,
+                details: asked.details,
                 ..Default::default()
             };
             let found = crate::picker::search(engine, &asked.text, &asked.recent, asked.language, presentation, cancel);

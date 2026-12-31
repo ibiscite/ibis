@@ -1329,7 +1329,8 @@ impl Session {
         }
         let adds = commands::command(Id::AddReference).installed();
         if (self.desktop() || pane)
-            && self.person.field.is_empty()
+            // Without a library there is nothing to search, whatever is typed.
+            && (self.person.field.is_empty() || self.source.is_none())
             && screen.sections.is_empty()
             && self.person.draft.is_empty()
         {
@@ -1731,8 +1732,9 @@ impl Session {
         let mut footer = Vec::new();
         let mut main = None;
         let mut row_menus = Vec::new();
-        let no_source = self.known.front.pane && self.source.is_none() && status.is_empty();
-        let mut says = self.messages(&screen, &mut controls, format, status, no_source);
+        let pane = self.known.front.pane;
+        let no_source = self.source.is_none() && status.is_empty() && (pane || self.known.library.is_none());
+        let mut says = self.messages(&screen, &mut controls, format, status, pane && no_source);
         let front = &self.known.front;
         let written = self.known.citation_now();
         let style = self.current_style();

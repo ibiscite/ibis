@@ -136,6 +136,16 @@ impl Switching {
         path.to_str().unwrap().to_owned()
     }
 
+    /// Changes some settings and keeps the others, such as the chosen library.
+    fn set(&self, changed: Value) {
+        let mut saved: Value = serde_json::from_slice(&std::fs::read(&self.settings).unwrap()).unwrap();
+        saved
+            .as_object_mut()
+            .unwrap()
+            .extend(changed.as_object().unwrap().clone());
+        std::fs::write(&self.settings, saved.to_string()).unwrap();
+    }
+
     /// A picker as an app that just started has it.
     fn picker(&self) -> Switcher<'_> {
         let send = self.send.clone();
@@ -3059,6 +3069,35 @@ fn over_zotero_return_opens_the_paper_only_when_chosen() {
         assert_eq!(added.main.as_deref(), Some("cite"));
         assert!(returns(&added, "cite"));
     }
+}
+
+#[test]
+fn settings_choose_what_a_row_of_the_open_picker_says() {
+    let rig = Switching::new();
+    let mut p = rig.picker();
+    let atlas = "@article{atlas,title={Island Atlas},author={Vale, Ann},year={2021},journal={Invented Tides},doi={10.5555/atlas}}";
+    p.choose(&rig.file("atlas.bib", atlas));
+    let line = |p: &mut Switcher, words: &str| {
+        let scene = p.start(words);
+        let row = &scene.sections[0].rows[0];
+        (row.bylines.first().cloned().unwrap_or_default(), row.date_text.clone())
+    };
+    assert_eq!(
+        line(&mut p, "atlas"),
+        ("Ann Vale · Invented Tides".into(), Some("2021".into()))
+    );
+    rig.set(json!({"row_authors": false, "row_year": false, "row_venue": false, "row_citekey": true, "row_doi": true}));
+    assert_eq!(line(&mut p, "island"), ("atlas · 10.5555/atlas".into(), None));
+}
+
+#[test]
+fn a_library_left_out_of_search_is_said_instead_of_searching_on() {
+    let rig = Switching::new();
+    let mut p = books(&rig);
+    rig.set(json!({"search_library": false}));
+    let scene = p.start("atlas");
+    assert!(!scene.searching);
+    assert!(scene.empty.as_ref().is_some_and(|empty| !empty.buttons.is_empty()));
 }
 
 #[test]
