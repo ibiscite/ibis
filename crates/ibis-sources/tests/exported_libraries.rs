@@ -419,7 +419,10 @@ fn what_portals_write_their_own_way_is_read_from_ris() {
         ("PY  - 2018-03-14\n", json!({"date-parts": [[2018]]})),
         ("PY  - c2018\n", json!({"date-parts": [[2018]]})),
         ("PY  - [2018]\n", json!({"date-parts": [[2018]]})),
-        ("PY  - c2018\nDA  - 2018/03/14\n", json!({"date-parts": [[2018, 3, 14]]})),
+        (
+            "PY  - c2018\nDA  - 2018/03/14\n",
+            json!({"date-parts": [[2018, 3, 14]]}),
+        ),
         // About 1850 is not 1850.
         ("PY  - c. 1850\n", Value::Null),
         ("PY  - n.d. [accessed 2024]\n", Value::Null),
