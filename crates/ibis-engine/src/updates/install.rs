@@ -410,11 +410,7 @@ fn register(app: &Path, mode: Registration) -> io::Result<()> {
                 return Err(io::ErrorKind::InvalidData.into());
             }
             #[cfg(target_os = "linux")]
-            for (relative, contents) in search_entries(app) {
-                if !registration_matches(&data.join(relative), &contents) {
-                    return Err(io::ErrorKind::InvalidData.into());
-                }
-            }
+            register_search(&data, app, mode)?;
             return Ok(());
         }
         if !owned {
@@ -422,7 +418,7 @@ fn register(app: &Path, mode: Registration) -> io::Result<()> {
             symlink(cli, &link).map_err(|error| registration_error(&link, error))?;
         }
         #[cfg(target_os = "linux")]
-        register_search(&data, app, true)?;
+        register_search(&data, app, mode)?;
         install_registration(&desktop, &entry)?;
     } else {
         if owned {
@@ -433,7 +429,7 @@ fn register(app: &Path, mode: Registration) -> io::Result<()> {
             .filter(|path| path.is_absolute())
             .unwrap_or_else(|| home.join(".config"));
         #[cfg(target_os = "linux")]
-        register_search(&data, app, false)?;
+        register_search(&data, app, mode)?;
         remove_launchers(&desktop, &config, app)?;
     }
     #[cfg(target_os = "linux")]
@@ -475,7 +471,7 @@ fn install_registration(path: &Path, contents: &str) -> io::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-fn search_entries(app: &Path) -> [(String, String); 3] {
+fn register_search(data: &Path, app: &Path, mode: Registration) -> io::Result<()> {
     const ID: &str = "org.ibiscite.Ibis";
     let render = |template: &str| {
         template
@@ -483,7 +479,7 @@ fn search_entries(app: &Path) -> [(String, String); 3] {
             .replace("@PATH@", "/org/ibiscite/Ibis/search")
             .replace("@NAME@", &crate::catalogue::say(None, "picker-native-app", &[]))
     };
-    [
+    for (relative, contents) in [
         (
             format!("gnome-shell/search-providers/{ID}-search-provider.ini"),
             render(include_str!("../../../../native/linux/search/gnome.ini.in")),
@@ -499,17 +495,15 @@ fn search_entries(app: &Path) -> [(String, String); 3] {
                 app.display()
             ),
         ),
-    ]
-}
-
-#[cfg(target_os = "linux")]
-fn register_search(data: &Path, app: &Path, install: bool) -> io::Result<()> {
-    for (relative, contents) in search_entries(app) {
+    ] {
         let path = data.join(relative);
-        if install {
-            install_registration(&path, &contents)?;
-        } else if registration_matches(&path, &contents) {
-            fs::remove_file(path)?;
+        match mode {
+            Registration::Install => install_registration(&path, &contents)?,
+            Registration::Check if !registration_matches(&path, &contents) => {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            Registration::Remove if registration_matches(&path, &contents) => fs::remove_file(path)?,
+            _ => {}
         }
     }
     Ok(())
@@ -738,19 +732,21 @@ mod tests {
         let app = data.join("My Apps");
         let service = data.join("dbus-1/services/org.ibiscite.Ibis.service");
         let runner = data.join("krunner/dbusplugins/org.ibiscite.Ibis.desktop");
-        register_search(data, &app, true).unwrap();
+        register_search(data, &app, Registration::Install).unwrap();
         assert!(
             fs::read_to_string(&service)
                 .unwrap()
                 .contains("My Apps/ibis-gtk\" --gapplication-service")
         );
-        register_search(data, &app, true).unwrap();
+        register_search(data, &app, Registration::Install).unwrap();
+        register_search(data, &app, Registration::Check).unwrap();
         fs::write(&service, "other").unwrap();
-        let error = register_search(data, &app, true).unwrap_err();
+        assert!(register_search(data, &app, Registration::Check).is_err());
+        let error = register_search(data, &app, Registration::Install).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
         assert!(error.to_string().contains("org.ibiscite.Ibis.service"));
         assert!(runner.exists());
-        register_search(data, &app, false).unwrap();
+        register_search(data, &app, Registration::Remove).unwrap();
         assert!(!runner.exists());
         assert_eq!(fs::read_to_string(service).unwrap(), "other");
     }
