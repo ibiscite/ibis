@@ -320,10 +320,11 @@ def capture(executable, scenario, theme, output, module, driver, document):
                         wait(process, lambda: search_is(term, ready=not no_matches, empty=no_matches),
                              f"search results for {term}")
                 if scenario.get("openCitation"):
-                    # Shift+Tab reaches the citation shelf; Return opens it under Search with its list.
-                    press(check.SHIFT, check.TAB)
-                    press(check.ENTER)
-                    wait(process, lambda: read(window).get("details"), "the open citation card")
+                    # The shelf button expands the list. Ctrl+L opens the citation editor directly.
+                    if not search_is(scenario["query"], ready=True):
+                        raise check.Refused("Search lost focus before opening Citation Details")
+                    press(check.CTRL, 0x4C)
+                    wait(process, lambda: read(window).get("details"), "Citation Details")
                 if "formatQuery" in scenario:
                     press(check.CTRL, check.SHIFT, 0x46)
 

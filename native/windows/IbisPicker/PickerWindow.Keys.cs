@@ -161,6 +161,8 @@ public sealed partial class PickerWindow
             if (match.Id == "focus-footer")
             {
                 if (!inSearch) return false;
+                if (shown.Panel is null && CitationPreviewButton.Visibility == Visibility.Visible)
+                    return CitationPreviewButton.Focus(FocusState.Keyboard);
                 if (MainButton.Visibility != Visibility.Visible || !MainButton.Focus(FocusState.Keyboard))
                     FooterButtons.Children.OfType<Button>().LastOrDefault()?.Focus(FocusState.Keyboard);
                 return true;
