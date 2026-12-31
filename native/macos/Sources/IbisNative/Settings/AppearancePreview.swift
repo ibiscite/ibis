@@ -88,9 +88,11 @@ struct AppearanceChoices: View {
                 Button { selection = option.id } label: {
                     VStack(spacing: DesignTokens.gapTight) {
                         ZStack {
-                            miniature.environment(\.colorScheme, option.id == Appearance.dark.rawValue ? .dark : .light)
+                            miniature(option.id)
+                                .environment(\.colorScheme, option.id == Appearance.dark.rawValue ? .dark : .light)
                             if option.id == Appearance.system.rawValue {
-                                miniature.environment(\.colorScheme, .dark)
+                                miniature(option.id, measureSymbol: false)
+                                    .environment(\.colorScheme, .dark)
                                     .mask { HStack(spacing: 0) { Color.clear; Color.black } }
                             }
                         }
@@ -112,10 +114,11 @@ struct AppearanceChoices: View {
         }
     }
 
-    private var miniature: some View {
+    private func miniature(_ id: String, measureSymbol: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
             HStack(spacing: DesignTokens.gapTight) {
                 Image(systemName: "magnifyingglass").font(.system(size: 7, weight: .bold))
+                    .anchor(.symbol("appearance-search-\(id)"), if: measureSymbol && ReviewState.requested != nil)
                 Capsule().frame(width: 18, height: 2)
             }
             Capsule().fill(.tint).frame(height: 5)

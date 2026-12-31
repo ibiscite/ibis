@@ -100,6 +100,11 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private let glyph = NSHostingView(rootView: SearchGlyph())
     private var glyphBaseline: NSLayoutConstraint?
     private let bodyView: NSHostingView<SceneBody>
+
+    func bodyRegion(_ rect: CGRect) -> CGRect {
+        let region = bodyView.convert(rect, to: nil)
+        return CGRect(x: region.minX, y: frame.height - region.maxY, width: region.width, height: region.height)
+    }
     override var canBecomeKey: Bool { true }
     private var interpreting: NSEvent?
     var composing: Bool {

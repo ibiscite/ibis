@@ -41,7 +41,8 @@ struct AddReferenceSheet: View {
                             store.chooseIntakeFiles(folder: true, append)
                         }
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                     .padding(.horizontal, DesignTokens.gapGroup)
                     .padding(.bottom, DesignTokens.gapRelated)
                 }

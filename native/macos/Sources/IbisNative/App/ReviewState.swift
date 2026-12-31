@@ -699,7 +699,17 @@ enum ReviewState: String, CaseIterable {
         backdrop(behind: panel, on: screen)
         await readyKeyWindow(panel)
         if self == .peek && store.scene?.peek == nil { trace("closed before capture"); exit(1) }
-        report(area(captureFrame(of: [panel])))
+        let capture = captureFrame(of: [panel])
+        for (anchor, rect) in store.reviewAnchors {
+            switch anchor {
+            case .citationQuote, .symbol:
+                reportContrastRegion("symbol", panel.bodyRegion(rect), in: panel, capture: capture)
+            case .delivery:
+                reportContrastRegion("disabled-button", panel.bodyRegion(rect), in: panel, capture: capture)
+            default: break
+            }
+        }
+        report(area(capture))
     }
 
     /// The search of a state that the list shared by the three systems doesn't name.
@@ -828,14 +838,13 @@ enum ReviewState: String, CaseIterable {
         for (anchor, region) in anchors {
             switch anchor {
             case .systemSelection: reportContrastRegion("sidebar-selection", region, in: window, capture: window.frame)
-            case .sidebarIcon: reportContrastRegion("symbol", region, in: window, capture: window.frame)
+            case .sidebarIcon, .symbol: reportContrastRegion("symbol", region, in: window, capture: window.frame)
             default: break
             }
         }
     }
 
     /// The window subtitle, which macOS draws in its own secondary ink.
-    /// The picker's native buttons and symbols, which the contrast check judges by their own rules.
     private func reportSubtitleRegion(in window: NSWindow, capture: CGRect? = nil) {
         guard !window.subtitle.isEmpty, let frame = window.contentView?.superview else { return }
         func find(_ view: NSView) -> NSTextField? {

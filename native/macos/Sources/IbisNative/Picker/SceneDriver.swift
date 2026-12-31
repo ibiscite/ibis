@@ -64,6 +64,7 @@ final class SceneDriver: ObservableObject {
     private var typed: UInt64 = 0
     private var assigned: UInt64?
     var searchScreenOnOpen = false
+    var reviewAnchors: [ReviewAnchor: CGRect] = [:]
     var visibleRows: [UInt64] = []
     @Published var numbering = false
     @Published var referencesExpanded = false

@@ -9,6 +9,15 @@ private extension PickerCitationLine {
     }
 }
 
+private extension PickerScene {
+    // After Add clears the query, the references become the list. Keep the
+    // preview and delivery controls in the same place as during search.
+    var showsChosenList: Bool {
+        sections.isEmpty && peek == nil && empty == nil && clue == nil && !searching
+            && citation?.showsPreview == true && citation?.references.isEmpty == false
+    }
+}
+
 struct SceneBody: View {
     @ObservedObject var driver: SceneDriver
     var active = false
@@ -76,7 +85,10 @@ struct SceneBody: View {
                             } else { Text(verbatim: scene.format) }
                             ForEach(scene.footer, id: \.self) { id in
                                 button(id, in: scene)
-                                    .buttonStyle(.accessoryBar)
+                                    .buttonStyle(.plain)
+                                    .padding(.horizontal, scale.spacing)
+                                    .frame(minHeight: DesignTokens.target)
+                                    .contentShape(Rectangle())
                                     .focused($footer, equals: id)
                             }
                         }
@@ -103,6 +115,9 @@ struct SceneBody: View {
                     }
                 }
             } else { ProgressView().controlSize(.small) }
+        }
+        .onPreferenceChange(AnchorFrames.self) { anchors in
+            if ReviewState.requested != nil { driver.reviewAnchors = anchors }
         }
         .onChange(of: driver.openingGeneration) {
             focusOnExpansion = nil
@@ -131,6 +146,7 @@ struct SceneBody: View {
                 .buttonStyle(.borderedProminent)
                 .tint(driver.catalog?.accent.pickerColor(contrast) ?? MacLayout.selection(true))
                 .focused($footer, equals: main)
+                .anchor(.delivery, if: ReviewState.requested != nil && scene.buttons.contains { $0.id == main && $0.off != nil })
         }
     }
 
@@ -174,7 +190,8 @@ struct SceneBody: View {
         let emphasized = marked && active
         return HStack(spacing: scale.iconGap) {
             ZStack {
-                if spec.checked == true { Image(systemName: "checkmark") }
+                if spec.off != nil { Image(systemName: "minus.circle") }
+                else if spec.checked == true { Image(systemName: "checkmark") }
                 else if let symbol = spec.symbol { Image(systemName: symbol) }
             }
             .frame(width: scale.iconWidth)
@@ -187,7 +204,7 @@ struct SceneBody: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let key = PickerActionKey(spec.keys.first) { PickerKeycap(glyph: key.glyph) }
+            if spec.off == nil, let key = PickerActionKey(spec.keys.first) { PickerKeycap(glyph: key.glyph) }
         }
         .foregroundStyle(MacLayout.selectionInk(emphasized))
         .padding(.horizontal, scale.rowPadding)
@@ -215,7 +232,7 @@ struct SceneBody: View {
         VStack(alignment: .leading, spacing: scale.spacing) {
             Text(verbatim: title).font(scale.font(.headline)).accessibilityAddTraits(.isHeader)
             if let detail, !detail.isEmpty {
-                Text(verbatim: detail).font(scale.font(.subheadline)).foregroundStyle(supportingInk)
+                Text(verbatim: detail).font(scale.font(.subheadline)).foregroundStyle(.primary)
             }
             cardActions(actions, in: scene)
         }
@@ -235,13 +252,13 @@ struct SceneBody: View {
                     if scene.searching || driver.catalog?.libraries.first?.condition == .loading {
                         ProgressView().controlSize(.small)
                     }
-                    if scene.library != nil || scene.count != nil {
+                    if scene.library != nil || scene.count != nil || scene.showsChosenList {
                         HStack(spacing: DesignTokens.gapRelated) {
                             if let name = scene.library {
                                 Text(verbatim: name).fontWeight(.semibold).lineLimit(1).truncationMode(.middle).help(name)
                             }
                             Spacer()
-                            if let count = scene.count { Text(verbatim: count).fixedSize() }
+                            if let count = scene.showsChosenList ? scene.citation?.count : scene.count { Text(verbatim: count).fixedSize() }
                         }.pickerHeading(scale)
                     }
                     if !scene.searchTools.isEmpty { buttons(scene.searchTools, in: scene).padding(.leading, scale.titleInset) }
@@ -263,6 +280,10 @@ struct SceneBody: View {
                     }
                     if let empty = scene.empty {
                         searchMessage(empty.title, detail: empty.detail, actions: empty.buttons, in: scene)
+                    }
+                    if scene.showsChosenList, let line = scene.citation {
+                        references(line, in: scene, preview: true)
+                            .padding(.horizontal, scale.rowPadding)
                     }
                     ForEach(scene.sections.indices, id: \.self) { section in
                         let group = scene.sections[section]
@@ -433,21 +454,15 @@ struct SceneBody: View {
                 }
                 .onDrag { driver.citationDrag(scene) }
             }
-            if !disclose, let count = line.count {
+            if !scene.showsChosenList, !disclose, let count = line.count {
                 Text(verbatim: count).font(scale.labelFont).fontWeight(.semibold)
                     .padding(.leading, scale.iconWidth + scale.iconGap)
             }
             if line.writing { ProgressView().controlSize(.small) }
             if let loss = line.leftOut { Text(verbatim: loss).foregroundStyle(supportingInk) }
-            if !disclose || driver.referencesExpanded {
-                referenceList(line, in: scene, preview: preview)
-                    .onAppear {
-                        // The target must be mounted before SwiftUI can give it focus.
-                        if let id = focusOnExpansion {
-                            focusOnExpansion = nil
-                            focusedReference = id
-                        }
-                    }
+            if !scene.showsChosenList && (!disclose || driver.referencesExpanded) {
+                ScrollView { references(line, in: scene, preview: preview) }
+                    .frame(maxHeight: min(130, CGFloat(line.references.count) * scale.bodyPoints * 3))
             }
         }
         .onChange(of: driver.moveToken) {
@@ -463,8 +478,8 @@ struct SceneBody: View {
         }
     }
 
-    private func referenceList(_ line: PickerCitationLine, in scene: PickerScene, preview: Bool) -> some View {
-        ScrollView {
+    private func references(_ line: PickerCitationLine, in scene: PickerScene, preview: Bool) -> some View {
+        VStack(spacing: scale.tightSpacing) {
             ForEach(line.references.indices, id: \.self) { index in
                 let ref = line.references[index]
                 let label = [ref.label, ref.note].compactMap { $0 }.joined(separator: " · ")
@@ -516,7 +531,13 @@ struct SceneBody: View {
                     }
                 }
             }
-        }.frame(maxHeight: min(130, CGFloat(line.references.count) * scale.bodyPoints * 3))
+        }
+        .onAppear {
+            if let id = focusOnExpansion {
+                focusOnExpansion = nil
+                focusedReference = id
+            }
+        }
     }
 
     private func shelfActions(_ ref: PickerReference, index: Int, in scene: PickerScene) -> some View {
@@ -559,7 +580,12 @@ struct SceneBody: View {
                                 Text(verbatim: label).pickerHeading(scale).padding(.vertical, scale.tightSpacing)
                             }
                             ForEach(groups[at].buttons, id: \.self) { id in
-                                button(id, in: scene, marked: id == marked).buttonStyle(.plain).id(id)
+                                if let spec = scene.buttons.first(where: { $0.id == id }), spec.off != nil {
+                                    // A refusal is explanatory text, not a dimmed action.
+                                    command(spec, marked: false).accessibilityElement(children: .combine).id(id)
+                                } else {
+                                    button(id, in: scene, marked: id == marked).buttonStyle(.plain).id(id)
+                                }
                             }
                         }
                     }
@@ -679,15 +705,13 @@ struct SceneBody: View {
 private struct PeekSample: View {
     let sample: PickerPeekText
     @Environment(\.pickerLayout) private var scale
-    @State private var expanded = true
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
+        VStack(alignment: .leading, spacing: scale.tightSpacing) {
+            Text(verbatim: sample.label).font(scale.labelFont.weight(.semibold)).accessibilityAddTraits(.isHeader)
             Text(CitationText.styled(sample.display, fallback: sample.text, scale: scale, style: .callout, singleLine: false))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
-        } label: {
-            Text(verbatim: sample.label).font(scale.labelFont.weight(.semibold))
         }
     }
 }

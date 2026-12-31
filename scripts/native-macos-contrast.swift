@@ -202,7 +202,7 @@ for path in screenshots {
         let recognized = lines.flatMap { $0 }
         let words = recognized.filter { settings || !isActionsChevron($0, among: recognized) }
         let prompt = settings ? lines.flatMap { settingsSearchPrompt(in: $0, rightToLeft: rightToLeft) } : []
-        let nativeControls = regions.filter { ["default-button", "sidebar-selection", "window-subtitle", "placeholder"].contains($0.role) }
+        let nativeControls = regions.filter { ["default-button", "disabled-button", "sidebar-selection", "window-subtitle", "placeholder"].contains($0.role) }
         let glassButtons = regions.filter { $0.role == "glass-button" }
         let readings = words.filter { word in
             guard word.ratio < minimumContrast else { return true }
@@ -218,6 +218,7 @@ for path in screenshots {
             }) {
                 role = switch control.role {
                 case "default-button": "the native default button"
+                case "disabled-button": "the unavailable delivery button"
                 case "sidebar-selection": "the native selected sidebar row"
                 case "window-subtitle": "the native window subtitle"
                 default: "the native text field prompt"
