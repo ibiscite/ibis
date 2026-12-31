@@ -50,8 +50,8 @@
               Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <StackPanel x:Name="DocumentHeader" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">
                 <TextBlock x:Name="HomeDocumentName" Style="{ThemeResource TitleTextBlockStyle}"
@@ -63,8 +63,7 @@
                     <AppBarButton x:Name="DocumentShare" Icon="Share" IsEnabled="False" Click="DocumentShareClicked" />
                 </CommandBar>
             </StackPanel>
-            <StackPanel x:Name="Notices" Grid.Row="2" Canvas.ZIndex="1" VerticalAlignment="Bottom"
-                        SizeChanged="NoticesChanged" Spacing="{StaticResource GapRelated}">
+            <StackPanel x:Name="Notices" Grid.Row="2" Spacing="{StaticResource GapRelated}">
                 <InfoBar x:Name="LibraryStatus" Visibility="{x:Bind LibraryStatus.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite" />
                 <InfoBar x:Name="SaveReceipt" Visibility="{x:Bind SaveReceipt.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite" />
                 <InfoBar x:Name="ShareReceipt" Visibility="{x:Bind ShareReceipt.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite" />
@@ -133,7 +132,7 @@
                     </AppBarToggleButton>
                 </CommandBar>
             </Grid>
-            <ListView x:Name="Findings" Grid.Row="2" SelectionMode="None" Visibility="Collapsed">
+            <ListView x:Name="Findings" Grid.Row="1" SelectionMode="None" Visibility="Collapsed">
                 <ListView.Header>
                     <StackPanel Spacing="{StaticResource GapTight}" Margin="{StaticResource GapGroupBottomInset}">
                         <TextBlock x:Name="ReportMessage" Style="{ThemeResource SubtitleTextBlockStyle}"
@@ -165,7 +164,7 @@
                     </StackPanel>
                 </ListView.Header>
                 <ListView.Footer>
-                    <StackPanel x:Name="ReportFooter" Spacing="{StaticResource GapRelated}">
+                    <StackPanel Spacing="{StaticResource GapRelated}">
                         <StackPanel x:Name="Citations" Spacing="{StaticResource GapRelated}" />
                         <StackPanel x:Name="DocumentBibliography" Spacing="{StaticResource GapRelated}" Visibility="Collapsed" />
                     </StackPanel>
@@ -196,7 +195,7 @@
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
-            <Grid x:Name="LibraryBrowser" Grid.Row="2" Visibility="Collapsed" RowSpacing="{StaticResource GapRelated}"
+            <Grid x:Name="LibraryBrowser" Grid.Row="1" Visibility="Collapsed" RowSpacing="{StaticResource GapRelated}"
                   SizeChanged="LibrarySizeChanged">
                 <Grid x:Name="LibraryBody" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                       BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
@@ -208,7 +207,6 @@
                     <ListView x:Name="LibraryRows" SelectionMode="Extended" SelectionChanged="LibrarySelectionChanged"
                               ContainerContentChanging="LibraryRowChanging" DoubleTapped="LibraryRowTapped" PreviewKeyDown="LibraryKeyDown"
                               ContextRequested="LibraryMenuRequested">
-                        <ListView.Footer><Border x:Name="ListClearance" /></ListView.Footer>
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -217,7 +215,7 @@
                         </ListView.ItemContainerStyle>
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="local:LibraryEntry">
-                                <StackPanel Padding="{StaticResource GapRelatedVerticalInset}" Spacing="{StaticResource GapTight}">
+                                <StackPanel Padding="{StaticResource GapTightVerticalInset}" Spacing="{StaticResource GapTight}">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
@@ -293,7 +291,7 @@
                     </Grid>
                 </Grid>
             </Grid>
-            <ScrollViewer x:Name="LibraryScroll" Grid.Row="2" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
+            <ScrollViewer x:Name="LibraryScroll" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollMode="Disabled" TabFocusNavigation="Local">
                 <StackPanel Spacing="{StaticResource GapGroup}">
                     <StackPanel x:Name="LibraryDocuments" Spacing="{StaticResource GapRelated}" Visibility="Collapsed">

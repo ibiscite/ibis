@@ -978,13 +978,6 @@ public sealed partial class IbisWindow : Window
     private int noticeVersion;
     private bool readingNotice;
 
-    private void NoticesChanged(object sender, SizeChangedEventArgs args)
-    {
-        if (ListClearance is null || ReportFooter is null || LibraryDocuments is null) return;
-        ListClearance.Height = args.NewSize.Height;
-        ReportFooter.Padding = LibraryDocuments.Padding = new Thickness(0, 0, 0, args.NewSize.Height);
-    }
-
     private bool WarningOpen => LibraryStatus.IsOpen && LibraryStatus.Severity == InfoBarSeverity.Warning
         || SaveReceipt.IsOpen && SaveReceipt.Severity != InfoBarSeverity.Success;
 
