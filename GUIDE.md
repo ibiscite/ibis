@@ -35,6 +35,8 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 - App: `scripts/dev.sh build`, `scripts/dev.sh run`, `scripts/dev.sh check native`, and
   `scripts/dev.sh shots OUT [ID...]` for the shared review screens in light and dark;
   `scripts/dev.sh compare` puts each system's shots side by side in one page for review.
+  To repeat a check on the same binary, use `scripts/dev.sh shots --built OUT [ID...]` or
+  `scripts/dev.sh try --built`. Rebuild after changing the app.
 - Real apps: `scripts/dev.sh try` cites and uses the Library as a person would.
   It ends with what the command line does to files on this computer: held open by another
   program, killed in the middle, several at once. `scripts/dev.sh try files` runs only those, in a minute.

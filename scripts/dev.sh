@@ -3,10 +3,10 @@
 # invented library, or capture the shared review screens in light and dark.
 #   scripts/dev.sh build
 #   scripts/dev.sh run [LIBRARY]
-#   scripts/dev.sh shots [OUT_DIR] [STATE_ID...]
+#   scripts/dev.sh shots [--built] [OUT_DIR] [STATE_ID...]
 #   scripts/dev.sh try      build, open the picker, search, cite and use the Library, on every system
 #   scripts/dev.sh try files [STEP...]    only what the command line does to files here: held open, killed, several at once
-#   scripts/dev.sh try --built    run the same checks on the app already built (Windows only)
+#   scripts/dev.sh try --built    run the same checks on the app already built
 #   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick leaves out the apps
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|pull NUMBER|real [--record]|release [zotero|quick-copy|lookups]]
 #     Default: Rust format, Clippy and tests. Real asks the real Zotero and the real
@@ -95,10 +95,6 @@ if [[ $command == verify ]]; then
 fi
 if [[ $command == check ]]; then test_tools; fi
 if [[ $command == library ]]; then exec "${PYTHON:-python3}" scripts/library.py "$@"; fi
-if [[ $command == try && ${1:-} == --built && ( $system != windows || $# != 1 ) ]]; then
-  echo "Usage: scripts/dev.sh try --built (Windows only)" >&2
-  exit 2
-fi
 if [[ $command == try && ${2:-} =~ ^(pass|fail)$ ]]; then exec "${PYTHON:-python3}" scripts/native_check.py "$@"; fi
 if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
 library=fixtures/website/sample.bib
@@ -210,6 +206,16 @@ print(paths[0])
 
 build_gtk() {
   # GTK starts the CLI next to itself.
+  if [[ $built == true ]]; then
+    local target
+    target=$(cargo metadata --locked --offline --no-deps --format-version 1 --manifest-path native/linux/Cargo.toml |
+      "${PYTHON:-python3}" -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])') || return
+    if [[ ! -x $target/debug/ibis-gtk || ! -x $target/debug/ibis ]]; then
+      echo "Missing GNOME app. Run scripts/dev.sh build first." >&2; return 1
+    fi
+    printf '%s\n' "$target/debug/ibis-gtk"
+    return
+  fi
   serial cargo build --locked -p ibis >&2 || return
   cargo_executable ibis-gtk --manifest-path native/linux/Cargo.toml
 }
@@ -271,14 +277,27 @@ bundle=target/winui-picker
 # With ./ in front, or Windows does not find a path with forward slashes.
 windows_app=./$bundle/IbisPicker.exe
 
+# Parse after container dispatch so the same flag reaches GNOME inside Docker.
+built=false
+if [[ $command =~ ^(try|shots)$ && ${1:-} == --built ]]; then
+  shift
+  built=true
+  if [[ $command == try && $# != 0 ]]; then echo 'Usage: scripts/dev.sh try --built' >&2; exit 2; fi
+fi
+
 case "$system:$command" in
   mac:build) exec bash scripts/native-macos.sh build ;;
   mac:check) exec bash scripts/native-macos.sh test "$@" ;;
   mac:run) exec bash scripts/native-macos.sh run --file "${1:-$library}" --show ;;
   mac:shots) out=${1:-.local/shots/mac}; shift || true
-    only=(); for id in "$@"; do only+=(--only "$id"); done
+    only=(); if [[ $built == true ]]; then only+=(--built); fi
+    for id in "$@"; do only+=(--only "$id"); done
     exec bash scripts/native-macos.sh shots "$out" ${only[@]+"${only[@]}"} ;;
-  mac:try) bash scripts/native-macos.sh build
+  mac:try)
+    if [[ $built == false ]]; then bash scripts/native-macos.sh build; fi
+    if [[ ! -x target/native-macos/Ibis.app/Contents/MacOS/IbisNative ]]; then
+      echo "Missing Mac app. Run scripts/dev.sh build first." >&2; exit 1
+    fi
     and_files target/native-macos/Ibis.app/Contents/MacOS/ibis \
       python3 scripts/smoke-native.py --app target/native-macos/Ibis.app --output .local/try/mac.json "$@" ;;
 
@@ -312,7 +331,13 @@ case "$system:$command" in
     if [[ $command == check ]]; then bash native/linux/search/check.sh; fi
     app=(off_desktop dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk")
     if [[ $command == check ]]; then "${app[@]}"; exit; fi
-    app+=(--gen "$(cargo_executable ibis-gen -p ibis -p ibis-gen)")
+    if [[ $built == true ]]; then
+      gen="$(dirname "$gtk")/ibis-gen"
+      [[ -x $gen ]] || { echo "Missing ibis-gen. Run scripts/dev.sh try first." >&2; exit 1; }
+    else
+      gen=$(cargo_executable ibis-gen -p ibis -p ibis-gen)
+    fi
+    app+=(--gen "$gen")
     if [[ -n ${1:-} ]]; then "${app[@]}" --only "$1"; exit; fi
     and_files "$(dirname "$gtk")/ibis" "${app[@]}" ;;
 
@@ -329,8 +354,7 @@ case "$system:$command" in
   windows:shots) out=${1:-.local/shots/windows}; shift || true
     exec python native/windows/qualification/shots.py "$windows_app" "$out" ${1:+--only "$@"} ;;
   windows:try)
-    if [[ ${1:-} == --built ]]; then
-      shift
+    if [[ $built == true ]]; then
       if [[ ! -f $windows_app ]]; then
         echo "Missing $windows_app. Run scripts/dev.sh build first." >&2
         exit 1
