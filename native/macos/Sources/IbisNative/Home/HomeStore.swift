@@ -728,12 +728,6 @@ final class HomeStore: ObservableObject {
         readLibrary(.more)
     }
 
-    /// A reference added meanwhile moves the last row shown onto the next page.
-    nonisolated static func appending(_ page: [HomeLibraryRow], to rows: [HomeLibraryRow]) -> [HomeLibraryRow] {
-        let known = Set(rows.map(\.item))
-        return rows + page.filter { !known.contains($0.item) }
-    }
-
     private enum LibraryRead { case refresh, more, all, details }
 
     private func readLibrary(_ read: LibraryRead = .refresh) {
@@ -778,24 +772,36 @@ final class HomeStore: ObservableObject {
                     libraryLoading = false
                     return
                 }
-                var rows = more ? Self.appending(result.rows, to: self?.libraryRows ?? []) : result.rows
+                // A revision pins the entire ordered result, including PDF matches.
+                if more {
+                    guard let self else { return }
+                    guard result.query.offset == UInt64(libraryRows.count) else { readLibrary(); return }
+                    libraryRows.append(contentsOf: result.rows)
+                    library = result
+                    libraryReadError = nil
+                    libraryLoading = false
+                    return
+                }
+                var rows = result.rows
                 let end = result.positions.last.map { Int($0) + 1 } ?? 0
-                while !more && rows.count < min(Int(result.total), end) {
+                while rows.count < min(Int(result.total), end) {
                     let next = filters.request(selected: selected, offset: UInt64(rows.count))
                     let page = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: next, selectAll: nil, selection: nil))
                     try Task.checkCancellation()
-                    guard page.query.revision == result.query.revision else { throw CocoaError(.fileReadUnknown) }
-                    let longer = Self.appending(page.rows, to: rows)
-                    guard longer.count > rows.count else { break }
-                    rows = longer
+                    guard page.query.revision == result.query.revision else {
+                        self?.readLibrary()
+                        return
+                    }
+                    guard !page.rows.isEmpty else { break }
+                    rows.append(contentsOf: page.rows)
                 }
                 guard let self else { return }
-                guard more || zip(result.positions, result.selection).allSatisfy({ i, id in
+                guard zip(result.positions, result.selection).allSatisfy({ i, id in
                     i < UInt64(rows.count) && rows[Int(i)].item == id
                 }) else { throw CocoaError(.fileReadUnknown) }
                 libraryRows = rows
                 library = result
-                if !more, chosen == wanted {
+                if chosen == wanted {
                     chosen = Set(result.selection)
                     if librarySelection == nil && libraryPane == .reference { libraryPane = nil }
                 }

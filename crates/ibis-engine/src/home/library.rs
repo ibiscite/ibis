@@ -151,7 +151,6 @@ pub(super) struct Connected {
 type Order = (HomeLibraryQuery, Option<Vec<ItemRef>>, Arc<[usize]>);
 
 struct Cache {
-    revision: u64,
     snapshot: Arc<Snapshot>,
     /// References with a PDF on this computer, as far as the library says.
     pdfs: BTreeSet<ItemRef>,
@@ -200,7 +199,6 @@ impl Browse {
                 _ => None,
             });
             *cache = Some(Cache {
-                revision: super::offers::revision()?,
                 pdfs: files.collect(),
                 twins: BTreeSet::new(),
                 snapshot,
@@ -209,9 +207,6 @@ impl Browse {
             });
         }
         let cache = cache.as_mut().ok_or(ErrorCode::Internal)?;
-        // The same empty filter can describe entirely different libraries.
-        // Bind the returned query and cached order to this reading.
-        query.revision = Some(cache.revision);
         let lists::Lists {
             all: lists,
             to_review,
@@ -254,6 +249,7 @@ impl Browse {
         let mut key = query.clone();
         key.offset = 0;
         key.selected = None;
+        key.revision = cache.order.as_ref().and_then(|(last, _, _)| last.revision);
         if cache
             .unread
             .iter()
@@ -278,16 +274,16 @@ impl Browse {
                         .is_none_or(|year| year_of(r).is_some_and(|found| found.to_string() == *year))
             };
             let mut order: Vec<usize> = (0..records.len()).filter(|&i| matches(record(i))).collect();
-            cache.unread.clear();
-            if searching && let Some(engine) = engine {
+            let unread = if searching && let Some(engine) = engine {
                 let rows = order.iter().map(|&i| &record(i).id).collect();
                 let (found, unread) = engine.find_rows(&query.query, &rows)?;
-                cache.unread = unread;
                 let by_id: BTreeMap<_, _> = order.into_iter().map(|i| (&record(i).id, i)).collect();
                 order = found.iter().filter_map(|id| by_id.get(id).copied()).collect();
+                unread
             } else {
                 order.sort_unstable_by_key(|&i| &record(i).id);
-            }
+                vec![]
+            };
             // The picker's order: by family name, accents aside, and references without one last.
             let named = |text: &str| {
                 let key = ibis_core::search::normalize(text);
@@ -317,6 +313,16 @@ impl Browse {
                 }
             }
             drop(among);
+            // PDF indexing and list edits can reorder rows within one snapshot.
+            // Pages and whole-list actions must agree on the exact sequence.
+            if cache
+                .order
+                .as_ref()
+                .is_none_or(|(_, _, before)| before.as_ref() != order.as_slice())
+            {
+                key.revision = Some(super::offers::revision()?);
+            }
+            cache.unread = unread;
             // Count across page boundaries, once for this filter and order.
             cache.twins.clear();
             let mut seen = std::collections::HashMap::new();
@@ -336,7 +342,8 @@ impl Browse {
             }
             cache.order = Some((key, listed, order.into()));
         }
-        let order = &cache.order.as_ref().ok_or(ErrorCode::Internal)?.2;
+        let (key, _, order) = cache.order.as_ref().ok_or(ErrorCode::Internal)?;
+        query.revision = key.revision;
         let count = order.len();
         let within_limit = count <= SELECTION_LIMIT;
         let all = request.select_all == Some(true);

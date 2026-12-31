@@ -104,11 +104,10 @@ public sealed partial class IbisWindow
                 _ = QueueFilesAsync(current => ReadLibraryBrowseAsync(current));
             return false;
         }
-        // A reference added meanwhile moves the last row shown onto this page.
-        var known = entries.Select(entry => entry.Row.Item).ToHashSet();
-        var added = page.Rows.Where(row => !known.Contains(row.Item)).ToArray();
-        foreach (var row in added) entries.Add(new(row));
-        return added.Length > 0;
+        // A matching revision pins the ordered result, including PDF matches.
+        if (page.Query.Offset != (ulong)entries.Count) return false;
+        foreach (var row in page.Rows) entries.Add(new(row));
+        return page.Rows.Length > 0;
     }
 
     private async void LibraryRowChanging(ListViewBase sender, ContainerContentChangingEventArgs args)

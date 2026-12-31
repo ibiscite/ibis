@@ -224,8 +224,8 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.busy && !store.libraryLoading && store.library?.total == 320 }
         XCTAssertEqual(store.libraryRows.count, 320)
         XCTAssertEqual(store.chosen, Set(store.libraryRows.map(\.item)))
-        // A row that moves onto the next page while the library grows is shown once.
-        XCTAssertEqual(HomeStore.appending(Array(store.libraryRows.suffix(2)), to: store.libraryRows).count, 320)
+        XCTAssertEqual(Set(store.libraryRows.map(\.item)).count, 320)
+        let order = try XCTUnwrap(store.library?.query.revision)
 
         store.selectAllLibraryItems()
         let clicked = try XCTUnwrap(store.libraryRows.first?.item)
@@ -242,9 +242,11 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.libraryLoading && store.library?.selected?.item == last }
         XCTAssertEqual(store.libraryRows.count, 320)
         XCTAssertEqual(store.library?.rows.count, 0)
+        XCTAssertEqual(store.library?.query.revision, order)
 
         store.setLibraryFilter(\.query, to: "parcel 319")
         try await eventually { !store.libraryLoading && store.library?.total == 1 }
+        XCTAssertNotEqual(store.library?.query.revision, order)
         store.selectAllLibraryItems()
         try await eventually { !store.libraryLoading && store.chosen.count == 1 }
         store.toggleReferencePane()

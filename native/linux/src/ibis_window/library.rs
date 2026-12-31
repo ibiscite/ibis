@@ -69,15 +69,6 @@ fn undo_action(undo: &UndoOffer) -> Run {
     Box::new(move |home| home.change_library(HomeLibraryChange::Undo { change: change.clone() }))
 }
 
-/// Add a page to the rows before it, and say whether it had any new ones. The library can
-/// change between two pages, which moves a row to the next page: it stays in the list once.
-fn add_rows(rows: &mut Vec<HomeLibraryRow>, page: Vec<HomeLibraryRow>) -> bool {
-    let before = rows.len();
-    let known: std::collections::BTreeSet<_> = rows.iter().map(|row| row.item.clone()).collect();
-    rows.extend(page.into_iter().filter(|row| !known.contains(&row.item)));
-    rows.len() > before
-}
-
 /// One row as it is drawn. A row that did not change keeps its widgets.
 #[derive(Clone, PartialEq)]
 struct Line {
@@ -507,9 +498,10 @@ impl Home {
                         if page.query.revision != view.query.revision {
                             return Err(io::Error::other(word("home-report-changed")));
                         }
-                        if !add_rows(&mut view.rows, page.rows) {
+                        if page.rows.is_empty() {
                             break;
                         }
+                        view.rows.extend(page.rows);
                     }
                     if !more
                         && view
@@ -549,7 +541,7 @@ impl Home {
                     Ok((Some(mut view), additions)) => {
                         if more && let Some(old) = home.library.view.take() {
                             let page = std::mem::replace(&mut view.rows, old.rows);
-                            add_rows(&mut view.rows, page);
+                            view.rows.extend(page);
                             view.query.offset = 0;
                         }
                         home.library.choosing_all.set(false);
