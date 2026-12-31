@@ -2317,7 +2317,7 @@ pub struct SearchResult {
 impl Declaration {
     /// Rows whose words hold every word of `query`, in any case and without
     /// accents: an exact label first, then a label that starts with the query,
-    /// a label holding every word, then the pane, group, help, search and
+    /// a label or a switch behind the row holding every word, then the pane, group, help, search and
     /// choice words. Picker keys follow every other row, so "copy" finds the
     /// paste setting before the Copy key. Every system ranks the same rows the same way.
     pub fn search(&self, query: &str) -> Vec<Hit> {
@@ -2333,6 +2333,7 @@ impl Declaration {
             for group in &page.groups {
                 for row in &group.rows {
                     let label = fold(text(row.label));
+                    let detail = self.online_switch(row, &words);
                     let mut rest = vec![page.title, row.help_line, row.help];
                     rest.extend(group.title);
                     rest.extend(row.search_words);
@@ -2344,7 +2345,7 @@ impl Declaration {
                         0
                     } else if label.starts_with(&query) {
                         1
-                    } else if words.iter().all(|word| label.contains(word)) {
+                    } else if detail.is_some() || words.iter().all(|word| label.contains(word)) {
                         2
                     } else {
                         let all = rest.iter().fold(label, |all, id| {
@@ -2366,7 +2367,7 @@ impl Declaration {
                             title: text(row.label).to_owned(),
                             page: page.id,
                             row: row.id,
-                            detail: self.online_switch(row, &words),
+                            detail,
                         },
                     ));
                 }
