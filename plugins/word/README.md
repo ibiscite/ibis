@@ -117,9 +117,9 @@ Setup makes a certificate for `localhost` and `127.0.0.1` in the Ibis
 settings folder, has this account trust it (macOS asks for your password or
 Touch ID, Windows shows its own warning), and adds the pane to Word, and to
 PowerPoint and Excel when they are installed. Restart the Office app, open a
-file, and choose **Ibis** on **Home**. If the ribbon button is missing, look for
-**Ibis** under **Home › Add-ins**, including **Developer Add-ins** where that
-section is available. Word also has the Ibis button on **References**.
+file, and choose **Ibis** on **Home**. Word also has the Ibis button on **References**.
+If the button disappears after setup or an update, open **Home › Add-ins**.
+In Word on Windows, choose **Developer Add-ins › Ibis** once to restore the button.
 **Remove** undoes the setup.
 
 The app serves the pane on `127.0.0.1:37477` while it runs. The pane reads
