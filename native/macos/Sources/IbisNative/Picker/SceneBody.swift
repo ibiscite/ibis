@@ -59,18 +59,24 @@ struct SceneBody: View {
                                 .background { shelfMaterial }
                                 .anchor(.citation, if: ReviewState.requested != nil)
                         } else { Divider() }
-                        HStack(spacing: DesignTokens.gapTight) {
+                        let actions = HStack(spacing: DesignTokens.gapTight) {
                             if let id = scene.formatButton { button(id, in: scene, title: scene.format) }
                             else { Text(verbatim: scene.format) }
                             ForEach(scene.footer, id: \.self) { id in
-                                button(id, in: scene).focused($footer, equals: id)
+                                if id != "add" || scene.buttons.contains(where: { $0.id == id && $0.off == nil }) {
+                                    button(id, in: scene).focused($footer, equals: id)
+                                }
                             }
-                            Spacer(minLength: 0)
-                            if let main = scene.main {
-                                button(main, in: scene)
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(driver.catalog?.accent.pickerColor(contrast) ?? MacLayout.selection(true))
-                                    .focused($footer, equals: main)
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: DesignTokens.gapTight) {
+                                actions
+                                Spacer(minLength: 0)
+                                delivery(scene)
+                            }
+                            VStack(alignment: .trailing, spacing: scale.tightSpacing) {
+                                actions.frame(maxWidth: .infinity, alignment: .leading)
+                                delivery(scene)
                             }
                         }
                         .buttonStyle(.bordered)
@@ -105,6 +111,15 @@ struct SceneBody: View {
         .environment(\.appearsActive, active)
         .environment(\.pickerScale, scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    @ViewBuilder private func delivery(_ scene: PickerScene) -> some View {
+        if let main = scene.main {
+            button(main, in: scene)
+                .buttonStyle(.borderedProminent)
+                .tint(driver.catalog?.accent.pickerColor(contrast) ?? MacLayout.selection(true))
+                .focused($footer, equals: main)
+        }
     }
 
     private func pause(_ notice: PickerSay, in scene: PickerScene, hovered: Bool) {
@@ -517,14 +532,30 @@ struct SceneBody: View {
             }
         case let .details(close, examples, forms, locators, reference, order):
             if let refs = scene.citation?.references, reference < UInt64(refs.count) {
-                DetailFields(driver: driver, scene: scene, ref: refs[Int(reference)], index: reference,
-                             locators: locators, forms: forms, examples: examples, order: order)
-                    .padding(.horizontal, scale.rowPadding)
+                let ref = refs[Int(reference)]
+                ScrollView {
+                    VStack(alignment: .leading, spacing: scale.spacing) {
+                        HStack(spacing: scale.iconGap) {
+                            quote
+                            Text(verbatim: ref.label).font(scale.font(.headline))
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        Divider()
+                        DetailFields(driver: driver, scene: scene, ref: ref, index: reference,
+                                     locators: locators, forms: forms, examples: examples, order: order)
+                    }
+                    .padding(scale.rowPadding)
+                    .background { shelfMaterial }
+                }
+                .scrollBounceBehavior(.basedOnSize)
             }
             HStack {
+                Spacer()
                 if close != "escape" { button("escape", in: scene) }
-                button(close, in: scene)
-            }.padding(.horizontal, scale.rowPadding)
+                button(close, in: scene).primaryActionStyle()
+            }
+            .buttonBorderShape(.capsule)
+            .padding(.horizontal, scale.spacing)
         case let .ask(ids, changes, sends, text, title):
             Text(verbatim: title)
             ScrollView {
@@ -587,6 +618,7 @@ private struct DetailFields: View {
     let forms: [CitationForm]
     let examples: FormDetails?
     let order: [PickerDetailControl]
+    @FocusState private var editing: PickerDetailControl?
 
     private func change(_ control: PickerDetailControl, text: String = "", term: LocatorTerm? = nil, form: CitationForm? = nil) {
         let d = ref.details
@@ -598,7 +630,6 @@ private struct DetailFields: View {
 
     var body: some View {
         Form {
-            Text(verbatim: ref.label).font(.headline)
             ForEach(order, id: \.self) { control in
                 switch control {
                 case .locatorKind:
@@ -616,9 +647,15 @@ private struct DetailFields: View {
                     }
                 default:
                     let value = control == .prefix ? ref.details.prefix : control == .suffix ? ref.details.suffix : ref.details.locator?.value
-                    TextField(PickerWords.text(control == .prefix ? .before : control == .suffix ? .after : .page), text: Binding(get: { value ?? "" }, set: { change(control, text: $0) }))
+                    let locator = locators.first { $0.term == ref.locatorKind }?.name ?? PickerWords.text(.page)
+                    let label = control == .locatorValue ? locator : PickerWords.text(control == .prefix ? .before : .after)
+                    TextField(label, text: Binding(get: { value ?? "" }, set: { change(control, text: $0) }))
+                        .focused($editing, equals: control)
                 }
             }
+        }
+        .onAppear {
+            if order.contains(.locatorValue) { editing = .locatorValue }
         }
     }
 }

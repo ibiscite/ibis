@@ -10,12 +10,14 @@ struct PickerSamplePage: View {
     let entry: PickerPeekText?
 
     var body: some View {
-        GroupBox {
-            page
-                .foregroundStyle(Color(nsColor: .textColor))
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityElement(children: .combine)
+        page
+            .foregroundStyle(Color(nsColor: .textColor))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, scale.rowPadding)
+            .padding(.vertical, scale.spacing)
+            .background(Color(nsColor: .textBackgroundColor), in: scale.cardShape)
+            .overlay { scale.cardShape.strokeBorder(.separator) }
+            .accessibilityElement(children: .combine)
     }
 
     private var page: some View {
