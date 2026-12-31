@@ -391,7 +391,7 @@ enum ReviewState: String, CaseIterable {
                 }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
-                    reportSheetRegions(sheet, parent: window, store: store)
+                    reportSheetRegions(sheet, parent: window, button: store.reviewSheet[.systemButton])
                     report("\(sheet.windowNumber)")
                 }
                 return
@@ -441,7 +441,7 @@ enum ReviewState: String, CaseIterable {
                 }
                 if let sheet = window.attachedSheet {
                     _ = await readyWindows { [sheet] }
-                    reportSheetRegions(sheet, parent: window, store: store)
+                    reportSheetRegions(sheet, parent: window, button: store.reviewSheet[.systemButton])
                     report("\(sheet.windowNumber)")
                 }
                 return
@@ -661,7 +661,10 @@ enum ReviewState: String, CaseIterable {
                 await waitFor("the first search match") { reader.currentMatch != nil }
             }
             await waitFor("the PDF page") { reader.pageInfo[reader.current.page] != nil }
+            await waitFor("the page citation") { reader.canSubmit && reader.citation != nil }
             await readyKeyWindow(window)
+            reportSubtitleRegion(in: window)
+            reportFieldRegions(in: window, capture: window.frame)
             report("\(window.windowNumber)")
             return
         case .previewLink:
@@ -743,6 +746,8 @@ enum ReviewState: String, CaseIterable {
         await waitFor("the review sheet") { window.attachedSheet?.isVisible == true }
         guard let sheet = window.attachedSheet else { exit(1) }
         _ = await readyWindows { [sheet] }
+        reportSheetRegions(sheet, parent: window)
+        reportFieldRegions(in: sheet, capture: window.frame)
         report("\(sheet.windowNumber)")
     }
 
@@ -879,13 +884,13 @@ enum ReviewState: String, CaseIterable {
     }
 
     /// WindowServer includes the dimmed parent in a native sheet capture.
-    private func reportSheetRegions(_ sheet: NSWindow, parent: NSWindow, store: HomeStore) {
+    private func reportSheetRegions(_ sheet: NSWindow, parent: NSWindow, button: CGRect? = nil) {
         let capture = parent.frame
         let frame = sheet.frame
         let local = CGRect(x: frame.minX - capture.minX, y: capture.maxY - frame.maxY,
                            width: frame.width, height: frame.height)
         reportContrastRegion("active-sheet", local, in: parent, capture: capture)
-        if let button = store.reviewSheet[.systemButton] {
+        if let button {
             reportContrastRegion("default-button", button, in: sheet, capture: capture)
         }
     }

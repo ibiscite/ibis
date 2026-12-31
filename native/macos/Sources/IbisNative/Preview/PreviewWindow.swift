@@ -1171,12 +1171,12 @@ private struct PreviewRoot: View {
             VStack(alignment: .leading) {
                 if let page = reader.pageInfo[reader.current.page] {
                     Text(page.indicator)
-                    if !page.description.isEmpty { Text(page.description).foregroundStyle(.secondary) }
+                    if !page.description.isEmpty { Text(page.description).foregroundStyle(supportingInk) }
                 }
                 TextField(reader.word("go-to-page"), text: $reader.printed).onSubmit(reader.goToPrinted)
                 Button(reader.word("go-to-page"), action: reader.goToPrinted)
                 if let found = reader.goChoices {
-                    Text(found.message).foregroundStyle(.secondary)
+                    Text(found.message).foregroundStyle(supportingInk)
                     ForEach(found.choices, id: \.page) { choice in
                         Button(choice.label) { reader.goTo(choice.page) }
                     }
@@ -1234,7 +1234,7 @@ private struct PreviewRoot: View {
         if let document = reader.document {
             VStack(spacing: 0) {
                 ViewThatFits(in: .horizontal) {
-                    sections.pickerStyle(.segmented).fixedSize()
+                    sections.pickerStyle(.segmented).tint(MacLayout.selection(true)).fixedSize()
                     sections.pickerStyle(.menu)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1277,7 +1277,7 @@ private struct PreviewRoot: View {
                     }
                 }
                 if reader.sidebar == .contents, reader.outlineInferred, !reader.outline.isEmpty {
-                    Text(reader.word("inferred")).font(.footnote).foregroundStyle(.secondary)
+                    Text(reader.word("inferred")).font(.subheadline)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(DesignTokens.gapSection)
                 }
@@ -1421,7 +1421,7 @@ private struct PreviewRoot: View {
             }
             if let notice {
                 Button { expanded = true } label: {
-                    Text(notice).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    Text(notice).font(.callout).foregroundStyle(supportingInk).lineLimit(1)
                 }
                 .buttonStyle(.plain).help(notice)
             }
@@ -1475,8 +1475,9 @@ private struct PreviewCitePages: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.gapRelated) {
-            Text(PickerWords.text(.readerPage)).foregroundStyle(.secondary)
-            TextField(PickerWords.text(.readerPrintedPage), text: $reader.pages)
+            Text(PickerWords.text(.readerPage)).foregroundStyle(supportingInk)
+            TextField(PickerWords.text(.readerPrintedPage), text: $reader.pages,
+                      prompt: Text(PickerWords.text(.readerPrintedPage)).foregroundStyle(supportingInk))
                 .textFieldStyle(.roundedBorder)
                 .monospacedDigit()
                 .frame(minWidth: 76, idealWidth: 90, maxWidth: 110)
@@ -1490,7 +1491,7 @@ private struct PreviewCitePages: View {
                 Text(label).hidden().overlay { Text(reader.copied ? reader.word("copied") : label) }
                     .frame(minHeight: 32)
             }
-            .buttonStyle(.borderedProminent).controlSize(.large)
+            .primaryActionStyle().controlSize(.large)
             .disabled(!reader.canSubmit)
             .layoutPriority(1)
         }
