@@ -24,7 +24,7 @@ public sealed partial class SettingsWindow : Window
     private readonly CancellationTokenSource closing = new();
     private readonly Dictionary<string, string> drafts = [], unsubmitted = [];
     private readonly TextBox filter = new();
-    private readonly StackPanel content = new() { Spacing = DesignTokens.GapTight, HorizontalAlignment = HorizontalAlignment.Left,
+    private readonly StackPanel content = new() { Spacing = DesignTokens.GapTight,
         Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage) };
     private PickerEngine? engine;
     private SettingsScreen? screen;
@@ -58,8 +58,6 @@ public sealed partial class SettingsWindow : Window
         Rows.ZoteroWeb = () => ShowDetailWhenReady(SettingsPageId.Libraries, new SettingsDetailTargetZoteroWeb());
         Rows.OnSaved = () => { if (!active && Rows.Saved != null) Turn(new SettingsActRefresh()); };
         Layout.Content = content;
-        // One width on every page. Stretched up to a largest width, it would stand in the middle.
-        Layout.SizeChanged += (_, args) => content.Width = Math.Min(648, args.NewSize.Width);
         filter.TextChanged += async (_, _) =>
         {
             if (drawing || filter.Text == filterQuery || filter.Parent == null) return;
@@ -306,10 +304,20 @@ public sealed partial class SettingsWindow : Window
         parent.Children.Add(card);
         if (line.Link && line.Parts is [SettingsPartButton link])
         {
-            if (line.Selected == true) card.HeaderIcon = new SymbolIcon(Symbol.Accept);
             card.Press = () => Turn(new SettingsActPress(link.Id, number));
             card.Tag = link.Id;
-            card.Content = new TextBlock { Text = line.Trailing, MaxWidth = 180, TextWrapping = TextWrapping.Wrap };
+            // A format is chosen here. Only links lead to another page.
+            if (line.Selected is bool selected)
+            {
+                card.IsActionIconVisible = selected;
+                if (selected) card.ActionIcon = new SymbolIcon(Symbol.Accept);
+            }
+            if (line.Trailing.Length > 0)
+            {
+                var value = Themed.Note(line.Trailing);
+                value.MaxWidth = 180;
+                card.Content = value;
+            }
             AutomationProperties.SetItemStatus(card, line.Selected == true ? description : line.Trailing);
             AutomationProperties.SetAutomationId(card, line.Origin == null ? $"SettingsDetail/{line.Id}" : $"SettingsLink{line.Origin}");
             return card;
@@ -356,12 +364,16 @@ public sealed partial class SettingsWindow : Window
                     Add(menu, choice.Id);
                     break;
                 case SettingsPartField field:
+                    // Constrain long paths and addresses to the card, with Save below the editor.
+                    controls.Orientation = Orientation.Vertical;
+                    card.ContentAlignment = ContentAlignment.Vertical;
+                    card.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                     Button? send = field.Submit == null ? null : new Button { Content = field.Submit, IsEnabled = false };
                     Control input;
                     Action save;
                     if (field.Typed == SettingsTextKind.Secret)
                     {
-                        var password = new PasswordBox { PlaceholderText = field.Placeholder, MinWidth = 200 };
+                        var password = new PasswordBox { PlaceholderText = field.Placeholder };
                         password.Unloaded += (_, _) => password.Password = "";
                         password.PasswordChanged += (_, _) => send!.IsEnabled = !string.IsNullOrWhiteSpace(password.Password);
                         save = () => { var secret = password.Password; password.Password = ""; Turn(new SettingsActEnter(field.Id, ""), secret: secret); };
@@ -370,7 +382,7 @@ public sealed partial class SettingsWindow : Window
                     else
                     {
                         var edits = send == null ? drafts : unsubmitted;
-                        var box = new TextBox { Text = edits.GetValueOrDefault(field.Id, field.Value), MinWidth = 180, PlaceholderText = field.Placeholder,
+                        var box = new TextBox { Text = edits.GetValueOrDefault(field.Id, field.Value), PlaceholderText = field.Placeholder,
                             InputScope = new InputScope { Names = { new InputScopeName(field.Typed switch {
                                 SettingsTextKind.Email => InputScopeNameValue.EmailSmtpAddress, SettingsTextKind.Address => InputScopeNameValue.Url,
                                 _ => InputScopeNameValue.Default }) } } };
