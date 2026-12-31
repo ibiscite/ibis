@@ -9,6 +9,9 @@ import UserNotifications
 @main
 struct IbisApplication {
     @MainActor
+    static func showDemo() { (NSApp.delegate as? PickerApp)?.showDemo() }
+
+    @MainActor
     static func main() {
         if Bundle.main.bundleURL.path.hasPrefix("/Volumes/") {
             let install = Process()
@@ -183,7 +186,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private var demoWindow: DemoWindow?
 
     /// The Demo: its own settings, the sample library and a pretend document. Never forced.
-    @objc private func showDemo() {
+    fileprivate func showDemo() {
         guard !updates.restarting else { return }
         if panel.pickerIsOpen { panel.dismiss() }
         if demoWindow == nil {

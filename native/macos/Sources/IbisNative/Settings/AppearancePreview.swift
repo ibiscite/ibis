@@ -1,28 +1,110 @@
 import SwiftUI
 
-/// Use the same reference and result fields as the picker.
+/// The picker's result and primary action use different colours. Preview both
+/// on the selected background, without making the sample a citable result.
 struct AppearancePreview: View {
     let preferences: SettingsPreferences
     let row: PickerRow
-
-    var body: some View {
-        ResultRow(row: row, highlighted: false, emphasized: false, added: false,
-                  note: nil, size: preferences.density,
-                  showItemType: preferences.showItemType)
-        .environment(\.colorScheme, scheme ?? systemScheme)
-        .environment(\.pickerScale, PickerScale(preferences.textSize))
-        .tint(preferences.accent.pickerColor(contrast))
-        .allowsHitTesting(false)
-    }
-
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var systemScheme
 
-    private var scheme: ColorScheme? {
+    var body: some View {
+        let scale = PickerScale(preferences.textSize)
+        VStack(spacing: scale.spacing) {
+            ResultRow(row: row, highlighted: false, emphasized: false, added: false,
+                      note: nil, size: preferences.density, showItemType: preferences.showItemType)
+                .allowsHitTesting(false)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: row.title))
+                .accessibilityValue(Text(verbatim: row.fullByline))
+            Divider()
+            HStack(spacing: scale.spacing) {
+                Text(SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.library))
+                    .font(scale.font(.callout)).foregroundStyle(supportingInk)
+                Spacer(minLength: 0)
+                SettingsDemoButton()
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(scale.footerControlSize)
+                    .tint(preferences.accent.pickerColor(contrast) ?? MacLayout.selection(true))
+            }
+            .padding(.horizontal, scale.rowPadding)
+        }
+        .padding(DesignTokens.gapRelated)
+        .background(Color(nsColor: .textBackgroundColor), in: scale.cardShape)
+        .overlay { scale.cardShape.strokeBorder(.separator) }
+        .font(scale.font(.body))
+        .environment(\.pickerScale, scale)
+        .environment(\.colorScheme, scheme)
+    }
+
+    private var scheme: ColorScheme {
         switch preferences.appearance {
-        case .system: nil
+        case .system: systemScheme
         case .light: .light
         case .dark: .dark
         }
+    }
+}
+
+struct SettingsDemoButton: View {
+    var body: some View {
+        let demo = SettingsDeclaration.onboarding.demo
+        Button(SettingsDeclaration.text(demo.title), action: IbisApplication.showDemo)
+            .help(SettingsDeclaration.text(demo.line))
+    }
+}
+
+/// A miniature picker in each scheme. System follows the Mac, shown split
+/// between both schemes. The form falls back to a menu at narrow widths.
+struct AppearanceChoices: View {
+    let options: [SettingsCatalogueOption]
+    @Binding var selection: String
+
+    var body: some View {
+        HStack(spacing: DesignTokens.gapGroup) {
+            ForEach(options, id: \.id) { option in
+                let selected = selection == option.id
+                Button { selection = option.id } label: {
+                    VStack(spacing: DesignTokens.gapTight) {
+                        ZStack {
+                            miniature.environment(\.colorScheme, option.id == Appearance.dark.rawValue ? .dark : .light)
+                            if option.id == Appearance.system.rawValue {
+                                miniature.environment(\.colorScheme, .dark)
+                                    .mask { HStack(spacing: 0) { Color.clear; Color.black } }
+                            }
+                        }
+                        .frame(width: 72, height: 46)
+                        .clipShape(.rect(cornerRadius: 8))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(selected ? Color.accentColor : Color(nsColor: .separatorColor),
+                                              lineWidth: selected ? 3 : 1)
+                        }
+                        Text(option.label).macTextStyle(.subheadline)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(option.label))
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+    }
+
+    private var miniature: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 3) {
+                Image(systemName: "magnifyingglass").font(.system(size: 7, weight: .bold))
+                Capsule().frame(width: 18, height: 2)
+            }
+            Capsule().fill(.tint).frame(height: 5)
+            Capsule().frame(width: 30, height: 2)
+        }
+        .foregroundStyle(.secondary)
+        .padding(5)
+        .background(.background, in: .rect(cornerRadius: 5))
+        .padding(8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.indigo.gradient)
     }
 }
