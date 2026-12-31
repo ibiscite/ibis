@@ -610,6 +610,35 @@ fn ibis_csv_round_trips_names_dates_and_formula_guards() {
 }
 
 #[test]
+fn ibis_csv_keeps_its_meaning_after_a_spreadsheet_resaves_it() {
+    let dir = tempfile::tempdir().unwrap();
+    for (separator, newline) in [(",", "\n"), (";", "\r"), (";", "\r\n")] {
+        let header = ["IBIS", "Title", "Type", "AUTHOR", "Editor", "issued", "Publisher"]
+            .map(|name| format!("\"{name}\""))
+            .join(separator);
+        let cells = [
+            "1",
+            "  '@Home",
+            "book",
+            r#""王, 伟""#,
+            r#""""Sea, Sky""""#,
+            "~2019/2021",
+            "''@Press",
+        ];
+        let text = format!("\u{feff}{header}{newline}{}", cells.join(separator));
+        let path = copy(dir.path(), "resaved.csv", &text);
+        assert_eq!(
+            citation_fields(&ibis_sources::load_file(&path).unwrap()),
+            [json!({
+                "type":"book", "title":"  '@Home", "publisher":"'@Press",
+                "author":[{"family":"王","given":"伟"}], "editor":[{"literal":"Sea, Sky"}],
+                "issued":{"date-parts":[[2019],[2021]],"circa":true}
+            })]
+        );
+    }
+}
+
+#[test]
 fn external_csv_keeps_apostrophes_names_and_literal_dates() {
     let dir = tempfile::tempdir().unwrap();
     let path = copy(

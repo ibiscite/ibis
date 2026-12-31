@@ -217,12 +217,18 @@ unclosed quotes are skipped.
 | `container-title`, `collection-title` | Journal/book/site and series. |
 | `volume`, `issue`, `page`, `number`, `edition` | Literal values. |
 | `publisher`, `publisher-place` | Publisher and city. |
-| `DOI`, `ISBN`, `ISSN`, `URL` | Identifiers; invalid DOI values warn and are omitted. |
+| `DOI`, `ISBN`, `ISSN`, `URL` | Identifiers. Invalid DOI values warn and are omitted. |
+| `ibis` | Ibis writes `1` on exported rows. Leave this cell blank for rows you enter yourself. Other values skip the row. |
 
 Ibis writes the same template with `ibis cite KEY --format csv`, in reference
 packs (`References.csv`) and from the app's Export menu. It writes every
 column, with dates as `YYYY-MM-DD`, and puts `'` before a cell that starts
 with `=`, `+`, `-` or `@`, so spreadsheets keep it as text.
+
+Keep the `ibis` column when rearranging or removing columns. On rows marked
+`1`, Ibis removes the added apostrophe and reads its encoded names and date
+ranges. Without the marker, it reads ordinary spreadsheet text, preserving
+literal apostrophes, organisation names and dates such as `~2019/2021`.
 
 ```csv
 type,title,author,issued,container-title,volume,page,DOI
