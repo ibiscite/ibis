@@ -611,6 +611,24 @@ fn doctor_lists_named_offline_sources() {
 }
 
 #[test]
+fn doctor_and_cite_reject_conflicting_primary_libraries() {
+    let home = Home::new();
+    home.choose(PROFILE, &home.library("chosen.bib"));
+    let sources = [
+        "--shared-bib",
+        "https://group.example/refs.bib",
+        "--app-libraries",
+        "--json",
+    ];
+    for command in [&["doctor"][..], &["cite", "lee2024"][..]] {
+        let args = [command, &sources].concat();
+        let (status, out, err) = home.run(&args);
+        assert_eq!((status, code(&out).as_str()), (2, "usage"), "{out}{err}");
+        assert!(err.contains("--shared-bib and --app-libraries"), "{err}");
+    }
+}
+
+#[test]
 fn doctor_lists_saved_web_libraries() {
     let home = Home::new();
     home.settings(

@@ -26,13 +26,8 @@ pub(super) fn run(
         .subcommand_matches("doctor")
         .ok_or(EngineError::new(ErrorCode::Usage))?;
     let inputs = LibraryInputs::read(matches);
+    inputs.validate_app_selection(defaults)?;
     let asked = inputs.app;
-    if asked && defaults == Defaults::None {
-        return Err(Failure::new(
-            ErrorCode::Usage,
-            cli("cli-app-libraries-unavailable", &[]),
-        ));
-    }
     // Named libraries replace the app's, as in every other command.
     let app = (asked || (defaults == Defaults::App && !inputs.names_library())).then(|| {
         super::bounded(app_libraries::load).unwrap_or_else(|| {

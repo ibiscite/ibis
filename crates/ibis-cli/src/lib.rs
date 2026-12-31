@@ -784,6 +784,21 @@ impl LibraryInputs {
         !self.files.is_empty() || self.names_non_file_library()
     }
 
+    fn validate_app_selection(&self, defaults: Defaults) -> Result<(), Failure> {
+        // A preloaded engine never reads the app's settings.
+        if self.app && defaults == Defaults::None {
+            return Err(Failure::new(
+                ErrorCode::Usage,
+                cli("cli-app-libraries-unavailable", &[]),
+            ));
+        }
+        // Both flags choose the primary library.
+        if self.app && !self.shared.is_empty() {
+            return Err(Failure::new(ErrorCode::Usage, cli("cli-shared-bib-with-app", &[])));
+        }
+        Ok(())
+    }
+
     fn arguments(&self) -> Vec<String> {
         fn pairs<T: ToString>(options: &mut Vec<String>, flag: &str, values: impl IntoIterator<Item = T>) {
             for value in values {
@@ -1617,6 +1632,7 @@ fn open_libraries_using(
     let mut names = std::collections::BTreeMap::new();
     let mut tokens = std::collections::BTreeMap::new();
     let inputs = LibraryInputs::read(matches);
+    inputs.validate_app_selection(defaults)?;
     let mut named = inputs.names_library();
     let LibraryInputs {
         mut files,
@@ -1671,18 +1687,6 @@ fn open_libraries_using(
             ));
         }
         named = !files.is_empty();
-    }
-    // Named libraries replace the app's; servers read the app's only when asked. A
-    // preloaded engine never reads the app's settings, and says so if asked to.
-    if asked && defaults == Defaults::None {
-        return Err(Failure::new(
-            ErrorCode::Usage,
-            cli("cli-app-libraries-unavailable", &[]),
-        ));
-    }
-    // Both would be the one chosen library: never read one in place of the other.
-    if asked && shared.is_some() {
-        return Err(Failure::new(ErrorCode::Usage, cli("cli-shared-bib-with-app", &[])));
     }
     // Records sent on stdin are cited with no library: none is opened.
     if matches
