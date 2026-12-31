@@ -33,7 +33,9 @@
   input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; margin: 2px 8px 0 0; flex: none }
   input[type=file] { font: inherit; max-width: 100% }
 
-  #start { display: flex; flex-direction: column; gap: 12px; padding: 8px 0 12px }
+  #start { display: grid; gap: 12px; padding: 8px 0 16px }
+  #start svg { width: 48px; height: 48px }
+  body[data-waiting] #start > div { display: none }
   #start-line, #number + p { color: var(--quiet) }
   #number { font-size: 36px; line-height: 44px; font-weight: 400; letter-spacing: .08em; text-align: center; padding: 16px; border-radius: 12px; background: var(--raised) }
   #status { white-space: pre-wrap }
@@ -41,10 +43,11 @@
   #status[data-tone=problem] { background: #fce8e6 }
   body[data-waiting] #connect, body[data-waiting] #status { display: none }
 
-  main { display: flex; flex-direction: column; gap: 20px }
+  main { display: flex; flex-direction: column; gap: 16px }
   .stack { display: flex; flex-direction: column; gap: 8px }
-  .actions { display: flex; flex-wrap: wrap; gap: 8px }
-  [role=group] { display: flex; flex-wrap: wrap; gap: 8px }
+  .actions, [role=group] { display: flex; flex-wrap: wrap; gap: 8px }
+  #style-comments:empty { display: none }
+  #undo-change { text-align: start; padding-inline: 0 }
   [role=group] small { flex-basis: 100%; white-space: pre-line }
   [role=group]:empty, #entry-editor:empty, #list-edited:empty { display: none }
   #entry-editor { display: flex; flex-direction: column; gap: 8px }
@@ -57,6 +60,7 @@
   .citation > summary::after, .more > summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: 4px 4px 0 auto; border: solid var(--quiet); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg) }
   .citation[open] > summary::after, .more[open] > summary::after { transform: rotate(225deg); margin-top: 8px }
   .citation .body { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px }
+  .citation .body > small:not(:first-child) { margin-top: 6px }
   .page { display: flex; flex-wrap: wrap; gap: 4px }
   .page input { flex: 1 1 80px }
 
@@ -68,7 +72,15 @@
   .rows label { display: flex; padding: 8px 0 }
   .rows > .file { display: block; padding: 8px 0 }
 
-  [aria-busy=true] main > :not(#picker, #cite-area), [aria-busy=true] #start button { opacity: .6; pointer-events: none }
+  /* A write can take several seconds. Keep the document readable and Cancel live. */
+  body[aria-busy] :is(button:not(#cancel), select, input) { pointer-events: none }
+  body[aria-busy]:not([data-waiting]):has(#cancel[hidden])::before {
+    content: ""; position: fixed; inset: 0 0 auto; z-index: 1; height: 3px;
+    background: linear-gradient(to right, var(--raised), var(--accent), var(--raised)) 0 0 / 200% 100%;
+    animation: writing 1s ease-in-out infinite alternate;
+  }
+  @keyframes writing { to { background-position: 100% 0 } }
+  @media (prefers-reduced-motion: reduce) { body[aria-busy]::before { animation: none !important; background: var(--accent) !important } }
   /* The picker takes the whole sidebar while someone chooses. */
   #picker:empty { display: none }
   #picker iframe { display: block; width: 100%; height: calc(100vh - 68px); border: 0 }
@@ -78,6 +90,7 @@
   #cancel { align-self: flex-end; min-height: 32px; padding-block: 5px }
 </style>
 <section id="start">
+  <div aria-hidden="true"><!-- ibis-mark --></div>
   <h1 id="start-title" data-word="startTitle"></h1>
   <p id="start-line" data-word="startLine"></p>
   <output id="number" hidden></output>
@@ -104,7 +117,7 @@
   <div class="actions">
     <button id="bibliography" data-word="bibliography"></button>
     <button id="edit-bibliography" data-word="editBibliography" hidden></button>
-    <button id="undo-change" data-word="undoChange"></button>
+    <button id="undo-change" class="plain" data-word="undoChange"></button>
   </div>
   <div id="entry-editor"></div>
   <div id="list-edited"></div>

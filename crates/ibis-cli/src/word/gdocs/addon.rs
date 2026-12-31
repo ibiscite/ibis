@@ -5,6 +5,7 @@ use ibis_core::contract::Language;
 use serde_json::json;
 
 const SIDEBAR: &str = include_str!("../../../../../plugins/google-docs/sidebar.html");
+const MARK: &str = include_str!("../../../../../brand/exports/ibis-mark.svg");
 const SERVER: &str = include_str!("../../../../../plugins/google-docs/Code.js");
 const MANIFEST: &str = include_str!("../../../../../plugins/google-docs/appsscript.json");
 /// In the order they use each other. Each has only named exports.
@@ -47,7 +48,12 @@ pub(super) fn files(language: Language) -> [(&'static str, String); 3] {
             "Code.gs",
             format!("const ibisWords_ = {};\n{SERVER}", inline(&json!({"app": app}))),
         ),
-        ("sidebar.html", SIDEBAR.replace("/* ibis */", &script)),
+        (
+            "sidebar.html",
+            SIDEBAR
+                .replace("<!-- ibis-mark -->", MARK)
+                .replace("/* ibis */", &script),
+        ),
         ("appsscript.json", MANIFEST.to_owned()),
     ]
 }
