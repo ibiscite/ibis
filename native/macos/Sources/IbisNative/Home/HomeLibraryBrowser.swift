@@ -210,9 +210,16 @@ struct HomeLibraryBrowser: View {
                     store.drop(urls, on: row)
                 }
                 .tag(row.item).id(row.item)
-                .onAppear {
-                    if row.item == store.libraryRows.last?.item { store.moreLibraryItems() }
-                }
+            }
+            // A click can cancel a page while the bottom of the list stays visible.
+            // Resume once the detail request finishes, without requiring another scroll.
+            if store.libraryRows.count < library.total, store.libraryReadError == nil {
+                ProgressView().controlSize(.small)
+                    .frame(maxWidth: .infinity)
+                    .selectionDisabled()
+                    .onChange(of: store.libraryLoading, initial: true) { _, loading in
+                        if !loading { store.moreLibraryItems() }
+                    }
             }
         }
         .listStyle(.inset)
