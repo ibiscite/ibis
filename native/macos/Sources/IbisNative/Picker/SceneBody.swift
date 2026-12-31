@@ -22,7 +22,7 @@ struct SceneBody: View {
     @FocusState private var footer: String?
     @State private var pendingReferenceFocus: String?
     @State private var rows: [UInt64] = []
-    private var scale: PickerScale { PickerScale(driver.textSize) }
+    private var scale: PickerScale { driver.scale }
 
     var body: some View {
         Group {

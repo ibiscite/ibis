@@ -27,6 +27,17 @@ struct PickerScale {
     /// Chrome beside the content, a step quieter again: search chips and progress.
     let chipControlSize: ControlSize
 
+    // A preset moves one native type step. An explicit reading size wins
+    // even when the panel is compact or constrained by the display.
+    init(window: PickerSize, text: TextSize) {
+        let preset: TextSize = switch window {
+        case .compact: .smaller
+        case .standard: .default
+        case .large: .larger
+        }
+        self.init(text == .default ? preset : text)
+    }
+
     init(_ size: TextSize = .default, magnification: CGFloat = 1) {
         let (step, controls, cards, chips): (CGFloat, ControlSize, ControlSize, ControlSize) = switch size {
         case .smaller: (-2, .regular, .small, .mini)
