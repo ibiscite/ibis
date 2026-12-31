@@ -257,22 +257,8 @@ private struct SettingsBody: View {
     @State private var filter = ""
     @State private var marked: String?
     @State private var confirmingPageReset = false
-    @State private var pinSample = true
 
     var body: some View {
-        VStack(spacing: 0) {
-            if pinSample, let first = screen.body.first?.rows.first, first.parts.first == .native(slot: .sample) {
-                native(.sample, line: first)
-                    .padding(.horizontal, DesignTokens.gapPage)
-                    .padding(.top, DesignTokens.gapGroup)
-            }
-            form
-        }
-        // Keep the sample visible as result details change. Short windows need the full height to scroll.
-        .onGeometryChange(for: Bool.self) { $0.size.height >= MacLayout.sheetSize.height } action: { pinSample = $0 }
-    }
-
-    private var form: some View {
         ScrollViewReader { reader in
             Form {
                 if let notice = model.notice { Text(notice).textSelection(.enabled) }
@@ -345,7 +331,6 @@ private struct SettingsBody: View {
 
     @ViewBuilder private func section(_ section: SettingsSection, index: Int) -> some View {
         let rows = section.rows.filter { line in
-            if pinSample, index == 0, line.parts.first == .native(slot: .sample) { return false }
             guard let origin = line.origin, let row = SettingsDeclaration.rows[origin] else { return true }
             return model.capabilities.supports(row)
         }
