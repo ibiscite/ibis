@@ -351,6 +351,11 @@ impl Session {
             }
             .map(str::to_owned);
             if let Some(button) = scene.buttons.iter_mut().find(|b| b.id == key) {
+                // A document undo changes Word, not the draft. Display the same
+                // specific action that was matched by the command search.
+                if id == Undo {
+                    button.label.clone_from(&label);
+                }
                 // Add's key moves to its waiting twin while there is nothing to add.
                 if id != Toggle || button.off.is_none() {
                     button.keys = keys;

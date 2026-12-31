@@ -3781,8 +3781,15 @@ fn word_commands_offer_the_documents_undo_only_when_the_draft_has_none() {
     let opening = open(&mut p, &mut paper);
     let atlas = p.search(opening, 1, "atlas");
     let added = p.touch(&atlas, button("add"), 0);
+    assert!(added.buttons.iter().any(|b| b.id == "undo" && b.label == "Undo"));
     let local = p.touch(&added, button("undo"), 0);
     let commands = p.touch(&local, button("cmd-Actions"), 0);
+    assert!(
+        commands
+            .buttons
+            .iter()
+            .any(|b| b.id == "undo" && b.label == "Undo Last Ibis Change")
+    );
     let (_, task) = p.task(&commands, button("undo"), 0);
     assert!(matches!(&task.task, PickerTask::Word {
         command: PickerActionId::Undo, change: Some(id), format: None,
