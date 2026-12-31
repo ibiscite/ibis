@@ -11,6 +11,11 @@ if [[ $system == notices ]]; then
   export CARGO_ABOUT
   CARGO_ABOUT=$(find "$RUNNER_TEMP" -type f -name cargo-about -print -quit)
   cargo fetch --locked
+  if [[ ${1:-} == --gtk ]]; then
+    cargo fetch --locked --manifest-path native/linux/Cargo.toml
+    python3 native/linux/deb/notices.py "$PWD" "${2:?Missing GTK notices directory}"
+    exit 0
+  fi
   python3 scripts/third-party-notices.py notices
   if [[ ${1:-} == --with-tool ]]; then
     mkdir -p notices/tools
