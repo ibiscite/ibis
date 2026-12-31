@@ -166,7 +166,7 @@ impl Session {
             .collect();
         let mut edit = Edit::Insert(items);
         if rows.len() > 1 {
-            edit = Edit::Recall(Box::new(edit), true, draft.style.clone());
+            edit = Edit::Recall(Some(Box::new(edit)), true, draft.style.clone());
         }
         self.edit(edit, out);
     }

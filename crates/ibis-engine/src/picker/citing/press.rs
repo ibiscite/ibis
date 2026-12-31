@@ -242,17 +242,31 @@ impl Session {
                 }
             }
             Press::Reorder(occurrence, steps) => {
-                if self.unchanged(screen)
-                    && screen.added == self.person.draft.order()
+                if self.same_draft(screen)
                     && let Some(order) = screen.moved(occurrence, steps)
                 {
                     self.person.focus = Some(Token::Added(occurrence));
-                    self.edit(Edit::Order { order, keep: true }, out);
+                    self.edit(
+                        Edit::Order {
+                            after: self.last_order,
+                            order,
+                            keep: true,
+                        },
+                        out,
+                    );
                 }
             }
             Press::KeepOrder(keep) => {
-                let order = self.person.draft.order();
-                self.edit(Edit::Order { order, keep }, out);
+                if self.same_draft(screen) {
+                    self.edit(
+                        Edit::Order {
+                            after: self.last_order,
+                            order: screen.added.clone(),
+                            keep,
+                        },
+                        out,
+                    );
+                }
             }
             Press::Style(style) => self.style(style, out),
             Press::Undo => self.undo(false, out),
@@ -283,6 +297,16 @@ impl Session {
     /// Whether the search is as it was on this screen.
     pub(super) fn unchanged(&self, screen: &Shown) -> bool {
         screen.typing == self.person.field.number()
+    }
+
+    /// Whole-draft actions belong to the search and shelf that offered them.
+    pub(super) fn same_draft(&self, screen: &Shown) -> bool {
+        self.unchanged(screen)
+            && screen.spent == self.known.spent
+            && screen.added == self.person.draft.order()
+            && screen.offer.as_ref().is_none_or(|offer| {
+                offer.keep_order == self.person.draft.keep_order && offer.style.as_deref() == self.held_style()
+            })
     }
 
     /// Whether Add would still do what this screen says.

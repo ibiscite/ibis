@@ -283,14 +283,32 @@ impl Session {
         if self.correction.is_some() {
             self.refused = Some("picker-corrected");
         }
-        if self.person.draft.apply(Edit::Take(sent.added.clone())).is_some() {
-            self.save(out);
-        }
-        // What went is not brought back by Undo: it is in the document.
-        self.person.undo.retain_mut(|edit| edit.forget(&sent.added));
-        self.person.redo.retain_mut(|edit| edit.forget(&sent.added));
-        if self.person.draft.is_empty() {
-            (self.person.draft.keep_order, self.person.draft.style) = (false, None);
+        // A placeholder sends no references or one-time choices.
+        if !sent.offer.works.is_empty() {
+            self.person.undo.retain_mut(|edit| edit.forget(&sent.added, sent.id));
+            self.person.redo.retain_mut(|edit| edit.forget(&sent.added, sent.id));
+            let draft = &mut self.person.draft;
+            let removed = draft.apply(Edit::Take(sent.added.clone())).is_some();
+            // The first subsequent choice goes back to the default, not
+            // the options consumed by the citation now in the document.
+            let mut reset = false;
+            if let Some(Edit::Style { style, .. }) =
+                self.person.undo.iter_mut().find(|e| matches!(e, Edit::Style { .. }))
+            {
+                *style = None;
+            } else if draft.style == sent.offer.style || self.fixed_style {
+                reset |= draft.style.take().is_some();
+            }
+            if let Some(Edit::Order { keep, .. }) =
+                self.person.undo.iter_mut().find(|e| matches!(e, Edit::Order { .. }))
+            {
+                *keep = false;
+            } else if sent.offer.keep_order {
+                reset |= std::mem::take(&mut draft.keep_order);
+            }
+            if removed || reset {
+                self.save(out);
+            }
         }
         if (self.opening == sent.opening && self.person.field.number() == sent.typing)
             || (self.opening != sent.opening && self.person.field.number() == 0)
