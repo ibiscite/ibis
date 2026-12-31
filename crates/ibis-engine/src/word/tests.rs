@@ -2120,6 +2120,42 @@ fn word_picker_undo_is_bound_to_one_unchanged_logbook_entry() {
     assert_eq!(offer(&mut paper), Some(latest));
 }
 
+#[test]
+fn interrupted_word_undo_after_moving_notes_reports_halfway_and_keeps_the_record_open() {
+    use crate::logbook::{Logbook, State};
+
+    let engine = engine();
+    let mut fields = ask(&engine);
+    for fail_read in [true, false] {
+        let mut paper = cited(&engine);
+        paper.book = Some(std::sync::Arc::new(tempfile::tempdir().unwrap()));
+        let settings = paper.settings().unwrap();
+        run(&mut paper, Command::Refresh, NOTES, true, &mut fields).unwrap();
+        assert_eq!(paper.noted, [true, true, false]);
+        run(&mut paper, Command::Refresh, Some("apa"), true, &mut fields).unwrap();
+        assert_eq!(paper.noted, [false, false, false]);
+        let offered = paper.read().unwrap().undo_offer(&settings).unwrap();
+        let prefs = paper.pieces.clone();
+
+        paper.fail_move_read = fail_read;
+        paper.switched_before_write = !fail_read;
+        assert_eq!(
+            run(
+                &mut paper,
+                Command::UndoOffered(offered.clone()),
+                None,
+                false,
+                &mut fields
+            ),
+            Err(Problem::Halfway)
+        );
+        assert_eq!(paper.noted, [true, true, false]);
+        assert_eq!(paper.pieces, prefs);
+        let record = Logbook::beside(&settings).record(&offered).unwrap();
+        assert!(record.states.iter().flatten().any(|state| *state == State::TakingBack));
+    }
+}
+
 fn word_edge(story: &str, prefix: &str) -> InsertionPoint {
     InsertionPoint {
         story: story.into(),

@@ -469,6 +469,10 @@ pub(super) struct Back {
 }
 
 impl Back {
+    pub fn moves_citations(&self) -> bool {
+        !self.moves.is_empty()
+    }
+
     pub fn place(
         &mut self,
         doc: &mut (impl super::Document + ?Sized),
@@ -528,13 +532,15 @@ impl Back {
         doc.convert(&steps)?;
         // Docs sends the moves and fields in a single batch.
         if app != FieldsApp::GoogleDocs {
-            let moved = doc.read()?;
+            let moved = doc.read().map_err(|_| Problem::Halfway)?;
             let plan = crate::FieldsAnswer {
                 steps,
                 edits: self.edits.iter().map(|e| e.source.clone()).collect(),
                 ..Default::default()
             };
-            let answer = snapshot.follow(&moved, plan, (app == FieldsApp::Word).then_some(&places))?;
+            let answer = snapshot
+                .follow(&moved, plan, (app == FieldsApp::Word).then_some(&places))
+                .map_err(|_| Problem::Halfway)?;
             for (edit, source) in self.edits.iter_mut().zip(answer.edits) {
                 *edit = super::Edit::new(&source, &edit.old_text);
             }
