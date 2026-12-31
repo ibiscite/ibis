@@ -51,9 +51,9 @@ impl Picker {
         {
             let preview = scroll.prev_sibling().and_downcast::<gtk::Box>().unwrap();
             clear(&preview);
-            // Counted references stay folded until their disclosure is opened,
-            // even while their citation is being formatted.
-            let expanded = citation.count.is_none() || self.shelf_expanded.get();
+            // Chosen references stay folded while formatting. An incomplete
+            // search draft must still show which references it matched.
+            let expanded = !can_disclose(citation) || self.shelf_expanded.get();
             // Keep the live citation beside the editor, without a second list of its parts.
             scroll.set_visible(!editing(scene) && expanded && !citation.references.is_empty());
             draw_preview(self, &preview, scene, citation, &scroll);
@@ -335,6 +335,14 @@ fn editing(scene: &PickerScene) -> bool {
     matches!(scene.panel, Some(PickerPanel::Details { .. }))
 }
 
+fn can_disclose(line: &PickerCitationLine) -> bool {
+    line.count.is_some()
+        && !line.references.is_empty()
+        && (line.references.iter().all(|reference| reference.added)
+            || line.text.as_ref().is_some_and(|text| !text.is_empty())
+                && line.references.iter().all(|reference| reference.problem.is_none()))
+}
+
 fn same_preview(a: &PickerCitationLine, b: &PickerCitationLine) -> bool {
     fn page(p: &PickerCitationLine) -> impl PartialEq + '_ {
         p.add_page
@@ -342,6 +350,7 @@ fn same_preview(a: &PickerCitationLine, b: &PickerCitationLine) -> bool {
             .map(|p| (&p.before, &p.label, &p.after, &p.description, &p.button))
     }
     a.references.is_empty() == b.references.is_empty()
+        && can_disclose(a) == can_disclose(b)
         && a.text == b.text
         && a.display == b.display
         && a.writing == b.writing
@@ -427,7 +436,7 @@ fn draw_preview(
         line.append(&gtk::Spinner::builder().spinning(true).build());
     }
     if let Some(count) = &citation.count {
-        if !editing(scene) && !citation.references.is_empty() {
+        if !editing(scene) && can_disclose(citation) {
             let content = adw::ButtonContent::builder().label(count).build();
             let toggle = gtk::ToggleButton::builder()
                 .child(&content)
