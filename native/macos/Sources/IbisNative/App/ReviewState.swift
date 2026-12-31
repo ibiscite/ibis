@@ -603,11 +603,14 @@ enum ReviewState: String, CaseIterable {
         }
         panel.summon()
         await settle(store)
-        let additions = scenario?.add ?? []
-        for query in additions.prefix(self == .chosenOne ? 1 : additions.count) {
+        let additions = (scenario?.add ?? []).prefix(self == .chosenOne ? 1 : .max)
+        for (index, query) in additions.enumerated() {
             store.type(query)
             await settle(store)
             await press("add", in: store)
+            await waitFor("the added reference") {
+                store.citation.filter(\.added).count == index + 1
+            }
         }
         let queries = scenario?.queries ?? [scenario?.query ?? reviewSearch].compactMap { $0 }
         for query in self == .chosenNoMatches ? ["zzqxv"] : queries {
@@ -698,6 +701,12 @@ enum ReviewState: String, CaseIterable {
         }
         backdrop(behind: panel, on: screen)
         await readyKeyWindow(panel)
+        if !additions.isEmpty && self != .citationDetails {
+            await waitFor("the chosen citation") {
+                store.settled && store.citation.filter(\.added).count == additions.count
+                    && store.scene?.citation?.writing != true && store.reviewAnchors[.citationQuote] != nil
+            }
+        }
         if self == .peek && store.scene?.peek == nil { trace("closed before capture"); exit(1) }
         let capture = captureFrame(of: [panel])
         for (anchor, rect) in store.reviewAnchors {
