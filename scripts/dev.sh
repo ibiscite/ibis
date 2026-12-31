@@ -9,6 +9,7 @@
 #   scripts/dev.sh try --built    run the same checks on the app already built
 #   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick leaves out the apps
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|pull NUMBER|real [--record]|release [zotero|quick-copy|lookups]]
+#   scripts/dev.sh check plugin google-docs|obsidian|word [NAME_PATTERN]   rerun against the built debug CLI
 #     Default: Rust format, Clippy and tests. Real asks the real Zotero and the real
 #     lookup services what the tests take from stand-ins; --record writes down what Zotero answers.
 #     CI splits rust into replies and after-replies to upload the Mac replies early.
@@ -65,14 +66,17 @@ fi
 
 # What the tests need and a new checkout or a cloud machine may lack.
 test_tools() {
+  # Plugin tests need a current Node. The cloud has one beside an older default.
+  if [[ -d /opt/node24/bin && $(node -v 2>/dev/null) == v2[0-3].* ]]; then PATH=/opt/node24/bin:$PATH; fi
   if [[ ! ${IBIS_PDFIUM:-} ]]; then
     local folder library build
     build=$(sed -n 's/.*"build": "\(.*\)".*/\1/p' scripts/pdfium.json)
     folder=${CARGO_TARGET_DIR:-$PWD/target}/pdfium-$build
-    mkdir -p "$folder"
     find_library() { find "$folder" -maxdepth 1 -name '*pdfium.*' -type f; }
+    if [[ ${1:-} == plugin && ! -d $folder ]]; then return; fi
+    mkdir -p "$folder"
     library=$(find_library)
-    if [[ ! $library ]] && "${PYTHON:-python3}" scripts/pdfium.py --output "$folder" >&2; then library=$(find_library); fi
+    if [[ ! $library && ${1:-} != plugin ]] && "${PYTHON:-python3}" scripts/pdfium.py --output "$folder" >&2; then library=$(find_library); fi
     if [[ $library && $system == windows ]]; then library=$(cygpath -w "$library"); fi
     if [[ $library ]]; then export IBIS_PDFIUM=$library; fi
   fi
@@ -80,8 +84,6 @@ test_tools() {
     export XDG_RUNTIME_DIR=/tmp/ibis-run-$UID
     mkdir -p -m 700 "$XDG_RUNTIME_DIR"
   fi
-  # Plugin tests need a current Node. The cloud has one beside an older default.
-  if [[ -d /opt/node24/bin && $(node -v 2>/dev/null) == v2[0-3].* ]]; then PATH=/opt/node24/bin:$PATH; fi
 }
 
 if [[ $command == package ]]; then exec bash scripts/package.sh "$system" "$@"; fi
@@ -93,7 +95,7 @@ if [[ $command == verify ]]; then
   esac
   exec "${PYTHON:-python3}" scripts/verify.py "$@"
 fi
-if [[ $command == check ]]; then test_tools; fi
+if [[ $command == check ]]; then test_tools "${1:-}"; fi
 if [[ $command == library ]]; then exec "${PYTHON:-python3}" scripts/library.py "$@"; fi
 if [[ $command == try && ${2:-} =~ ^(pass|fail)$ ]]; then exec "${PYTHON:-python3}" scripts/native_check.py "$@"; fi
 if [[ $command == compare ]]; then exec "${PYTHON:-python3}" scripts/compare-shots.py "$@"; fi
@@ -106,6 +108,7 @@ if [[ $command == check ]]; then
   suite=${1:-rust}
   shift || true
   case "$suite" in
+    plugin) exec "${PYTHON:-python3}" scripts/native_check.py plugin "$@" ;;
     rust|replies|after-replies|tests)
       replies='(binary_id(=ibis::daemon) and test(=shell_replies_are_captured_for_the_shells))'
       if [[ $suite == rust || $suite == replies ]]; then

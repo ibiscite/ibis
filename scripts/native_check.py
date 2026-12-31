@@ -102,6 +102,35 @@ def profile(*, shots=False):
         yield profile_environment(Path(directory).resolve(), shots=shots)
 
 
+def plugin(*args):
+    """Rerun the stand-ins against the existing binary. Writer has separate desktop requirements."""
+    if len(args) not in (1, 2) or args[0] not in ("google-docs", "obsidian", "word"):
+        sys.exit("Usage: scripts/dev.sh check plugin google-docs|obsidian|word [NAME_PATTERN]")
+    target = ROOT / (os.environ.get("CARGO_TARGET_DIR") or "target")
+    cli = (target / "debug" / ("ibis.exe" if os.name == "nt" else "ibis")).resolve()
+    if not cli.is_file() or not os.access(cli, os.X_OK):
+        sys.exit(f"No executable at {cli}. Build the debug CLI first.")
+    options = [f"--test-name-pattern={args[1]}"] if len(args) == 2 else []
+    with profile() as env:
+        # Like TestHome, allow plugin tests to create their own marked profiles under TMPDIR.
+        env.pop("IBIS_TEST_ROOT")
+        env["IBIS"] = str(cli)
+        if library := os.environ.get("IBIS_PDFIUM"):
+            env["IBIS_PDFIUM"] = str(Path(library).resolve())
+        result = subprocess.run(["node", "--test", "--test-isolation=none", "--test-reporter=tap", *options, "*.test.mjs"],
+                                cwd=ROOT / "plugins" / args[0], env=env, stdout=subprocess.PIPE, encoding="utf-8")
+    report = result.stdout
+    if result.returncode:
+        failed = re.findall(r"^not ok .*?^  \.\.\.$", report, re.M | re.S)
+        sys.exit("\n".join(failed) or report or "Node could not run the plugin tests.")
+    counts = dict(re.findall(r"^# (pass|skipped|todo) (\d+)$", report, re.M))
+    if not int(counts.get("pass", 0)):
+        sys.exit(f"No {args[0]} tests matched.")
+    if counts.get("skipped") != "0" or counts.get("todo") != "0":
+        sys.exit(report)
+    print(f"{args[0]}: {counts['pass']} passed")
+
+
 @contextmanager
 def desktop_lock():
     if os.name == "nt":
@@ -787,7 +816,9 @@ def run(system, backend, artifacts, journey, *, output=None, build=None, lacks=(
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] == ["profile"]:
+    if sys.argv[1:2] == ["plugin"]:
+        plugin(*sys.argv[2:])
+    elif sys.argv[1:] == ["profile"]:
         # A manual check can span several launches. Only mark a folder we created.
         folder = Path(tempfile.mkdtemp(prefix="ibis-test-")).resolve()
         (folder / ".ibis-test-profile").touch(exist_ok=False)
