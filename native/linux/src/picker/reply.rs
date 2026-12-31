@@ -180,6 +180,7 @@ impl Picker {
             }
         }
         self.finish_menu_return(&scene);
+        self.open_commands_if_requested(&scene);
         if let Some(change) = scene.announcement.as_ref() {
             let order = old
                 .and_then(|s| s.citation.as_ref())
