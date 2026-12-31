@@ -258,10 +258,12 @@ public sealed partial class IbisWindow
                 });
             if (row.Input is { } input)
             {
+                var inputBase = card.Base;
                 var box = new TextBox { Header = input.Label, Text = typed.GetValueOrDefault(row.Id, input.Value) };
                 OpenForms.Watch(box, this);
                 box.TextChanged += (_, _) =>
                 {
+                    if (card.Base != inputBase) return;
                     typed[row.Id] = box.Text;
                     if (preparing && row.Tick is { } current) Edit(new CardActSet(current.On, row.Id));
                 };
@@ -458,7 +460,14 @@ public sealed partial class IbisWindow
                 }
                 if (answer is HomeResultCard updated)
                 {
+                    var replaced = updated.Card.Base != card.Base;
                     card = updated.Card;
+                    if (replaced)
+                    {
+                        // Reused row numbers may now name different scans.
+                        typed.Clear();
+                        rows.Clear();
+                    }
                     focus = card.Focus;
                     foreach (var field in sent)
                         if (typed.GetValueOrDefault(field.Row) == field.Text) typed.Remove(field.Row);
