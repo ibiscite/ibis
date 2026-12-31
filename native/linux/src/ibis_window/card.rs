@@ -1258,9 +1258,13 @@ mod tests {
         assert_eq!(sheet.rows.n_items(), 5002);
         let row = |i| sheet.rows.item(i).and_downcast::<glib::BoxedAnyObject>().unwrap();
         let last = row(5000);
-        let check = sheet.row(&home, &last.borrow::<CardRow>()).first_child().unwrap();
-        let check = check.downcast::<gtk::CheckButton>().unwrap();
+        let part = sheet.row(&home, &last.borrow::<CardRow>());
+        let line = part.first_child().and_downcast::<gtk::Box>().unwrap();
+        let check = line.first_child().and_downcast::<gtk::CheckButton>().unwrap();
         assert!(check.is_active() && check.is_sensitive());
+        let disclosure = line.last_child().and_downcast::<gtk::ToggleButton>().unwrap();
+        assert!(!disclosure.is_active());
+        assert_eq!(disclosure.label().as_deref(), Some("What this adds"));
         // Opened, a row keeps the others and shows its lines.
         card.revision = 2;
         card.rows[1] = CardRow {
@@ -1273,8 +1277,24 @@ mod tests {
         home.show_card(card.clone(), false);
         assert_eq!(last, row(5000));
         let part = sheet.row(&home, &row(1).borrow::<CardRow>());
-        let disclosure = part.last_child().unwrap().downcast::<gtk::Expander>().unwrap();
-        assert!(disclosure.is_expanded());
+        let line = part.first_child().and_downcast::<gtk::Box>().unwrap();
+        assert!(
+            !line
+                .first_child()
+                .and_downcast::<gtk::CheckButton>()
+                .unwrap()
+                .is_active()
+        );
+        assert!(
+            line.last_child()
+                .and_downcast::<gtk::ToggleButton>()
+                .unwrap()
+                .is_active()
+        );
+        assert_eq!(
+            part.last_child().and_downcast::<gtk::Label>().unwrap().text(),
+            "Publisher: Fen"
+        );
         // Another page of the same card, with a field to type in.
         card.revision = 3;
         card.rows.truncate(1);
