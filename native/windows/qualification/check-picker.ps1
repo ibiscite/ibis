@@ -507,7 +507,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         if ($ownsFocus) {
             $evidence.focus = 'other'
             $known = @('Search', 'cmd-Actions', 'add', 'MenuFilter', 'MenuList', 'Results', 'FormatChooser', 'EmptyPrimary',
-                'CitationPreviewButton', 'MainButton')
+                'CitationPreviewButton', 'MainButton', 'DetailsClose')
             $ancestor = $focused
             $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
             for ($depth = 0; $ancestor -and $depth -lt 20; $depth++) {
