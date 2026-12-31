@@ -24,8 +24,6 @@ impl Picker {
         if let Some(page) = self.list.parent() {
             page.set_visible(replacing || beside || !bare_draft);
         }
-        self.shelf_home
-            .set_visible(!matches!(panel, Some(PickerPanel::Details { .. })));
         let previous = old.and_then(|s| s.panel.as_ref());
         if beside {
             self.draw_paper(scene, old);

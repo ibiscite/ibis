@@ -45,7 +45,8 @@ impl Picker {
         let focused = focused_index(&refs)
             .and_then(|i| previous?.references.get(i))
             .map(|r| &r.id);
-        if !previous.is_some_and(|c| same_preview(c, citation))
+        if old.map(editing) != Some(editing(scene))
+            || !previous.is_some_and(|c| same_preview(c, citation))
             || old.is_some_and(|old| !reply::same_buttons(old, scene, citation.add_page.iter().map(|p| &p.button)))
         {
             let preview = card.first_child().and_downcast::<gtk::Box>().unwrap();
@@ -53,7 +54,8 @@ impl Picker {
             // A missing preview or a problem temporarily reveals the references.
             // Keep the user's disclosure setting while the engine reformats them.
             let expanded = !can_fold(citation) || focused.is_some() || self.shelf_expanded.get();
-            scroll.set_visible(expanded && !citation.references.is_empty());
+            // Keep the live citation beside the editor, without a second list of its parts.
+            scroll.set_visible(!editing(scene) && expanded && !citation.references.is_empty());
             draw_preview(self, &preview, scene, citation, &scroll);
             for problem in citation.references.iter().filter_map(|r| r.problem.as_deref()) {
                 let issue = label(problem);
@@ -292,6 +294,10 @@ fn occurrence_at(strip: &gtk::Box, y: f64) -> Option<usize> {
     })
 }
 
+fn editing(scene: &PickerScene) -> bool {
+    matches!(scene.panel, Some(PickerPanel::Details { .. }))
+}
+
 fn can_fold(line: &PickerCitationLine) -> bool {
     !line.references.is_empty()
         && line.count.is_some()
@@ -391,7 +397,7 @@ fn draw_preview(
         line.append(&gtk::Spinner::builder().spinning(true).build());
     }
     if let Some(count) = &citation.count {
-        if can_fold(citation) {
+        if !editing(scene) && can_fold(citation) {
             let content = adw::ButtonContent::builder().label(count).build();
             let toggle = gtk::ToggleButton::builder()
                 .child(&content)
