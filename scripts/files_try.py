@@ -113,25 +113,26 @@ def twice(lab):
 
 
 def held(lab):
-    """Another program has the file open. Only Windows lets it keep others out; everywhere the file stays whole."""
+    """macOS counts a reader as a possible writer. Windows can deny replacement outright."""
     path = lab.folder() / "refs.bib"
     path.write_text(entry("fen2020"), encoding="utf-8")
     added = lab.done("add", entry("x", "Bells"), "--bib", path, "--yes")
     now = path.read_bytes()
-    for writes in [False, True]:  # What the other program allows: nothing, or reading.
-        with holding(path, reads=writes):
+    refuses = WINDOWS or SYSTEM == "mac"
+    for readable in ([False, True] if WINDOWS else [True]):
+        with holding(path, reads=readable):
             for args in [["add", entry("y", "Wells"), "--bib", path, "--yes"], ["bib", "fix", path, "--protect-capitals", "--yes"]]:
                 code, said = lab.run(*args)
-                if WINDOWS:
-                    assert code and path_bytes(path, now, writes), said
+                if refuses:
+                    assert code and path_bytes(path, now, readable), said
                     assert "Another program" in said, said
                 else:
                     assert code == 0, said
                     code, said = lab.undo(said)
                     assert code == 0, said
-            if WINDOWS:
+            if refuses:
                 code, said = lab.undo(added)
-                assert code, said
+                assert code and path_bytes(path, now, readable), said
     assert path.read_bytes() == now
     code, said = lab.undo(added)
     assert code == 0 and "Bells" not in path.read_text(encoding="utf-8"), said
