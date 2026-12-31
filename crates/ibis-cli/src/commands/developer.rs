@@ -53,12 +53,12 @@ pub(super) fn call<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let called = *args
         .get_one::<Method>("method")
         .ok_or(EngineError::new(ErrorCode::Usage))?;
-    let params_help = || cli("cli-params-help", &[("method", called.as_str())]);
+    let params_help = |error| json_help(error, || cli("cli-params-help", &[("method", called.as_str())]));
     let params = if args.get_flag("stdin") {
-        explain(stdin_json(input), |_| params_help())?
+        explain(stdin_json(input), params_help)?
     } else {
         args.get_one::<String>("params")
-            .map(|params| explain(parse_json(params.as_bytes()), |_| params_help()))
+            .map(|params| explain(parse_json(params.as_bytes()), params_help))
             .transpose()?
             .unwrap_or(Value::Null)
     };
@@ -72,14 +72,7 @@ pub(super) fn call<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         if error.reason.is_some() || error.citation_error.is_some() || error.refusal.is_some() {
             Failure::from(error)
         } else {
-            Failure::explained(
-                error,
-                if error.code == ErrorCode::BadInput {
-                    params_help()
-                } else {
-                    human::code_sentence(error.code)
-                },
-            )
+            Failure::explained(error, params_help(error))
         }
     })?;
     let citing = if called == Method::Cite {

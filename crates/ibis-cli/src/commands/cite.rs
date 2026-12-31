@@ -182,7 +182,8 @@ fn cite_request<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         ..
     } = run;
     let request_help = cli("cli-request-help", &[]);
-    let mut params = explain(stdin_json(input), |_| request_help.clone())?;
+    let help = |error| json_help(error, || request_help.clone());
+    let mut params = explain(stdin_json(input), help)?;
     let context = writings::chosen(args)?;
     let destination = context.destination(args, None)?;
     let fields = params
@@ -208,13 +209,7 @@ fn cite_request<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             &request.output,
         )?
     } else {
-        let mut result = explain(dispatch(engine, method, &params, cancel), |error| {
-            if error.code == ErrorCode::BadInput {
-                request_help.clone()
-            } else {
-                human::code_sentence(error.code)
-            }
-        })?;
+        let mut result = explain(dispatch(engine, method, &params, cancel), help)?;
         if let Response::Engine(Reply::Citation(citation)) = &mut result.data {
             citation.value.destination = destination;
         }
@@ -232,7 +227,7 @@ fn cite_records<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         ..
     } = run;
     let records_help = cli("cli-records-help", &[]);
-    let records = explain(stdin_records(input), |error| match error.code {
+    let records = explain(stdin_json(input), |error| match error.code {
         ErrorCode::ResourceLimit => cli("cli-records-too-large", &[]),
         _ => records_help.clone(),
     })?;

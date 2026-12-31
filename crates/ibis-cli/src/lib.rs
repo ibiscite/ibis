@@ -1082,6 +1082,7 @@ fn evidence_row(
     let chosen = saved.and_then(|saved| ibis_engine::preview::EvidenceRow::choose(&saved, row));
     explain(chosen, |error| match error.code {
         ErrorCode::NotFound => cli("cli-evidence-row", &[]),
+        ErrorCode::ResourceLimit => cli("error-resource-limit", &[]),
         _ => cli("cli-evidence-help", &[]),
     })
 }
@@ -2090,20 +2091,22 @@ fn run_method<R: BufRead>(
 }
 
 fn parse_json(bytes: &[u8]) -> Result<Value, EngineError> {
-    protocol::parse_json(bytes).map_err(|_| EngineError::new(ErrorCode::BadInput))
+    protocol::parse_json(bytes).map_err(|error| {
+        EngineError::new(match error {
+            protocol::FrameError::TooLarge => ErrorCode::ResourceLimit,
+            _ => ErrorCode::BadInput,
+        })
+    })
 }
-/// Records on stdin: more than a request may hold is a resource limit (#1539).
-fn stdin_records(input: &mut impl BufRead) -> Result<Value, EngineError> {
-    let mut bytes = vec![];
-    input
-        .take(protocol::MAX_REQUEST_BYTES as u64 + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
-    if bytes.len() > protocol::MAX_REQUEST_BYTES {
-        return Err(EngineError::new(ErrorCode::ResourceLimit));
+
+fn json_help(error: EngineError, invalid: impl FnOnce() -> String) -> String {
+    match error.code {
+        ErrorCode::BadInput => invalid(),
+        ErrorCode::ResourceLimit => cli("error-resource-limit", &[]),
+        code => human::code_sentence(code),
     }
-    parse_json(&bytes)
 }
+
 fn stdin_json(input: &mut impl BufRead) -> Result<Value, EngineError> {
     let mut bytes = vec![];
     input

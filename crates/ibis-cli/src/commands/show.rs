@@ -73,10 +73,12 @@ pub(super) fn show<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         ..
     } = run;
     let (mut params, key) = match args.get_one::<String>("id") {
-        Some(id) => (
-            json!({"item":{"by":"id","value":explain(parse_json(id.as_bytes()), |_| cli("cli-id-help", &[]))?}}),
-            None,
-        ),
+        Some(id) => {
+            let value = explain(parse_json(id.as_bytes()), |error| {
+                json_help(error, || cli("cli-id-help", &[]))
+            })?;
+            (json!({"item":{"by":"id","value":value}}), None)
+        }
         None => {
             let key = args.get_one::<String>("key").cloned().unwrap_or_default();
             (json!({"item":{"by":"key","value":key}}), Some(key))
