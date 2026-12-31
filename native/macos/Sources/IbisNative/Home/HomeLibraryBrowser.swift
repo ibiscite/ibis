@@ -17,7 +17,6 @@ struct HomeLibraryBrowser: View {
     @FocusState private var listFocused: Bool
     @Environment(\.appearsActive) private var active
     @Environment(\.dynamicTypeSize) private var size
-    @State private var noticeHeight: CGFloat = 0
 
     var body: some View {
         if let library = store.library {
@@ -27,10 +26,7 @@ struct HomeLibraryBrowser: View {
                     if !narrow || store.libraryPane == nil {
                         browser(library)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                            .overlay(alignment: .bottom) {
-                                notices
-                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noticeHeight = $0 }
-                            }
+                            .safeAreaInset(edge: .bottom, spacing: 0) { notices }
                     }
                     if store.libraryPane != nil {
                         if !narrow { Divider() }
@@ -68,7 +64,7 @@ struct HomeLibraryBrowser: View {
                         .onExitCommand { store.libraryPane = nil }
                     }
                 }
-                .overlay(alignment: .bottom) {
+                .safeAreaInset(edge: .bottom, spacing: 0) {
                     if narrow && store.libraryPane != nil { notices }
                 }
             }
@@ -261,7 +257,6 @@ struct HomeLibraryBrowser: View {
             .padding(.vertical, DesignTokens.gapRelated)
             .background(.bar)
         }
-        .contentMargins(.bottom, noticeHeight, for: .scrollContent)
         .focused($listFocused)
         .onExitCommand {
             if store.libraryPane != nil { store.libraryPane = nil }
