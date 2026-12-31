@@ -493,10 +493,10 @@ public sealed partial class SettingsWindow : Window
 
     private async void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput) await Suggest(sender);
+        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput) await Suggest(sender, typing: true);
     }
 
-    private async Task<SettingsHit?> Suggest(AutoSuggestBox sender)
+    private async Task<SettingsHit?> Suggest(AutoSuggestBox sender, bool typing = false)
     {
         long revision = ++searchRevision;
         string query = sender.Text.Trim();
@@ -512,11 +512,24 @@ public sealed partial class SettingsWindow : Window
             [] => new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query), Text("settings-clear-query") },
             _ => hits.Select(h => new Hit(h)).ToArray(),
         };
+        // Compact navigation can close the popup while the engine answers.
+        // Open it only for the current edit, never after Enter or a move elsewhere.
+        if (typing && sender.XamlRoot is { } root && !sender.IsSuggestionListOpen)
+        {
+            for (var node = FocusManager.GetFocusedElement(root) as DependencyObject; node != null;
+                 node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
+            {
+                if (node != sender) continue;
+                sender.IsSuggestionListOpen = true;
+                break;
+            }
+        }
         return hits?.FirstOrDefault();
     }
 
     private async void SearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
+        sender.IsSuggestionListOpen = false;
         if (args.ChosenSuggestion is string action && action == Text("settings-clear-query"))
         {
             ++searchRevision;
@@ -524,11 +537,11 @@ public sealed partial class SettingsWindow : Window
             sender.Header = sender.ItemsSource = null;
             return;
         }
+        if (sender.ItemsSource is string[]) return;
         var hit = (args.ChosenSuggestion as Hit)?.Target ?? (sender.ItemsSource as Hit[])?.FirstOrDefault()?.Target
             ?? await Suggest(sender);
         if (hit == null || Rows.IsClosed) return;
         ++searchRevision;
-        sender.IsSuggestionListOpen = false;
         sender.Header = sender.ItemsSource = null;
         if (Navigation.DisplayMode != NavigationViewDisplayMode.Expanded) Navigation.IsPaneOpen = false;
         Turn(new SettingsActShow(hit.Page, hit.Detail), hit.Row);
