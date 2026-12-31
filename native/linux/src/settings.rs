@@ -349,10 +349,7 @@ impl Settings {
             native.insert(row.id, rendered);
         }
         let body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_SECTION);
-        body.set_margin_top(design::GAP_GROUP);
-        body.set_margin_bottom(design::GAP_GROUP);
-        body.set_margin_start(design::GAP_GROUP);
-        body.set_margin_end(design::GAP_GROUP);
+        body.add_css_class("ibis-page");
         let scroll = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&adw::Clamp::builder().child(&body).build())
@@ -1055,13 +1052,11 @@ impl Settings {
                 }
                 Some(old.list.clone())
             } else if section.rows.iter().any(|line| editor(line).is_some()) {
-                let list = gtk::ListBox::builder()
-                    .selection_mode(gtk::SelectionMode::None)
-                    .css_classes(["boxed-list"])
-                    .build();
+                let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).build();
                 if let Some(fold) = &fold {
                     fold.add_row(&list);
                 } else {
+                    list.add_css_class("boxed-list");
                     group.add(&list);
                 }
                 Some(list)

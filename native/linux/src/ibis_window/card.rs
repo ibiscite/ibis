@@ -35,6 +35,13 @@ pub(super) struct Sheet {
     typed: RefCell<std::collections::BTreeMap<String, String>>,
 }
 
+fn card_heading(text: &str, style: &str) -> gtk::Label {
+    let heading = label(text);
+    heading.set_accessible_role(gtk::AccessibleRole::Heading);
+    heading.add_css_class(style);
+    heading
+}
+
 fn check(row: &CardRow, tick: CardTick, live: bool, answer: impl Fn(CardAct) + 'static) -> gtk::CheckButton {
     let check = gtk::CheckButton::new();
     let mut text = row.title.clone().unwrap_or_default();
@@ -147,9 +154,8 @@ impl Home {
 
     pub(super) fn inline_card(self: &Rc<Self>, card: &HomeCard) -> gtk::Box {
         let part = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
-        let heading = label(&card.heading);
-        heading.add_css_class("heading");
-        part.append(&heading);
+        part.set_css_classes(&["card", "ibis-state-card"]);
+        part.append(&card_heading(&card.heading, "title-3"));
         let revision = card.base;
         if let Some(message) = &card.message {
             part.append(&dim(message));
@@ -185,7 +191,7 @@ impl Home {
                 part.append(&menu);
             }
             if let Some(heading) = &row.heading {
-                part.append(&label(heading));
+                part.append(&card_heading(heading, "heading"));
             }
             if let Some(action) = &row.action {
                 let title = label(&action.label);
@@ -354,8 +360,7 @@ impl Sheet {
             .line_spacing(design::GAP_RELATED)
             .build();
         actions.set_halign(gtk::Align::Start);
-        let heading = label("");
-        heading.add_css_class("heading");
+        let heading = card_heading("", "title-3");
         let error = label("");
         error.add_css_class("error");
         error.set_visible(false);
@@ -573,9 +578,7 @@ impl Sheet {
         part.set_margin_top(design::GAP_RELATED);
         part.set_margin_bottom(design::GAP_RELATED);
         if let Some(heading) = &row.heading {
-            let heading = label(heading);
-            heading.add_css_class("heading");
-            part.append(&heading);
+            part.append(&card_heading(heading, "heading"));
         }
         if let Some(tick) = row.tick {
             let (weak, owner) = (Rc::downgrade(self), Rc::downgrade(home));

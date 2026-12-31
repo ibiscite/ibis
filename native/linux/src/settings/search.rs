@@ -46,8 +46,14 @@ impl Sidebar {
             .visible(false)
             .build();
         hits.update_property(&[gtk::accessible::Property::Label(&word("settings-results"))]);
-        let empty = gtk::Label::builder().wrap(true).build();
+        let empty = gtk::Label::builder()
+            .wrap(true)
+            .wrap_mode(gtk::pango::WrapMode::WordChar)
+            .justify(gtk::Justification::Center)
+            .css_classes(["heading"])
+            .build();
         let clear = gtk::Button::with_label(&word("settings-clear-query"));
+        clear.set_halign(gtk::Align::Center);
         clear.connect_clicked(glib::clone!(
             #[weak]
             entry,
@@ -57,6 +63,7 @@ impl Sidebar {
             }
         ));
         let placeholder = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
+        placeholder.add_css_class("ibis-page");
         placeholder.append(&empty);
         placeholder.append(&clear);
         hits.set_placeholder(Some(&placeholder));
