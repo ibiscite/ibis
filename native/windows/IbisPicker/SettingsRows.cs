@@ -40,6 +40,25 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal bool Recording => recording != null;
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
+    // Scale freshly created text once. Windows applies its own accessibility
+    // setting during layout. Keep system chrome, glyphs and hit targets native.
+    internal double ReadingFactor => PickerWindow.ScaleFor(Saved?.Preferences.TextSize ?? TextSize.Default);
+
+    internal TextBlock Reading(TextBlock text)
+    {
+        text.FontSize *= ReadingFactor;
+        return text;
+    }
+
+    internal TextBlock Words(string text, bool secondary = false)
+    {
+        var label = secondary ? Themed.SecondaryText("CaptionTextBlockStyle")
+            : new TextBlock { Style = (Style)Application.Current.Resources["BodyTextBlockStyle"] };
+        label.Text = text;
+        label.TextWrapping = TextWrapping.Wrap;
+        return Reading(label);
+    }
+
     internal SettingsResult? Saved => saved;
     internal bool CanContinue => editable && !choosing && !pending;
     internal Action? OnSaved { get; set; }
@@ -76,7 +95,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     internal Control? Add(SettingsRow row, Panel parent, SettingsUpdates? updates = null)
     {
         string label = Text(row.Label), help = Text(row.HelpLine);
-        var card = new PressCard { Header = label, Description = help };
+        var card = new PressCard { Header = Words(label), Description = Words(help, secondary: true) };
         if (CardInset is { } inset) card.Padding = inset;
         Describe(card, label, Text(row.Help), row.SettingsKey);
         parent.Children.Add(card);
@@ -107,6 +126,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     {
         bool global = row.Binding is SettingsBinding.Native;
         var record = new Button { MinWidth = 120 };
+        record.FontSize *= ReadingFactor;
         record.Tag = $"shortcut-{row.Id}";  // The page is drawn again after a change and finds it by this.
         var reset = Button(Text("shortcuts-use-default"), () => Change(null));
         AutomationProperties.SetName(record, label);
@@ -117,7 +137,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             var key = saved?.Keys.FirstOrDefault(k => k.Row == row.Id);
             string? binding = global ? LiveShortcut : key?.Keys.FirstOrDefault() is { } k ? PickerKeys.Shown(k) : null;
             record.Content = recording == record ? Text("recordShortcut") : binding ?? Text("shortcutNotAssigned");
-            card.Description = global && binding == null ? Text("missingShortcut") : help;
+            card.Description = Words(global && binding == null ? Text("missingShortcut") : help, secondary: true);
             AutomationProperties.SetItemStatus(record, (string)record.Content);
             reset.Visibility = (global ? saved?.Shortcut != null : key?.Custom == true) ? Visibility.Visible : Visibility.Collapsed;
             reset.IsEnabled = record.IsEnabled = CanContinue;
@@ -188,9 +208,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         void Show()
         {
             var current = saved?.Libraries.FirstOrDefault();
-            card.Header = current?.Name ?? Text("noLibrarySelected");
-            AutomationProperties.SetName(choose, $"{label} · {card.Header}");
-            card.Description = current?.Status ?? "";
+            var name = current?.Name ?? Text("noLibrarySelected");
+            card.Header = Words(name);
+            AutomationProperties.SetName(choose, $"{label} · {name}");
+            card.Description = current?.Status is { Length: > 0 } detail ? Words(detail, secondary: true) : "";
             choose.IsEnabled = !connected || CanContinue;
             found.Children.Clear();
             foreach (var file in saved?.FoundLibraries ?? [])
@@ -584,7 +605,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 return;
             updating = true;
             toggle.IsOn = state.IsOn == true;
-            card.Description = state.Reason is { } reason ? Text(reason) : helpLine;
+            card.Description = Words(state.Reason is { } reason ? Text(reason) : helpLine, secondary: true);
             toggle.IsEnabled = state.CanToggle;
             updating = false;
         }

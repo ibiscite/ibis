@@ -192,23 +192,33 @@
                                     <TextBlock x:Name="RowSentence" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                                Visibility="Collapsed" TextWrapping="Wrap" MaxLines="1" TextTrimming="CharacterEllipsis"
                                                Style="{StaticResource CaptionTextBlockStyle}" />
-                                    <TextBlock x:Name="RowTitle" Text="{x:Bind Row.Title}" Tag="{x:Bind Row}" Loaded="ResultTextLoaded" Unloaded="PickerTextUnloaded"
-                                               TextWrapping="Wrap" MaxLines="1" TextTrimming="CharacterEllipsis"
-                                               FontWeight="{x:Bind TitleWeight}" Style="{StaticResource BodyTextBlockStyle}" />
-                                    <Grid Visibility="{x:Bind BylineVisibility}">
+                                    <Grid x:Name="RowText">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="0" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Margin="{StaticResource GapTightRightInset}" Text="{x:Bind FlagTitle}" Visibility="{x:Bind FlagVisibility}"
-                                                   ToolTipService.ToolTip="{x:Bind FlagLine}" AutomationProperties.HelpText="{x:Bind FlagLine}"
-                                                   Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextTrimming="CharacterEllipsis"
-                                                   Foreground="{ThemeResource SystemFillColorCautionBrush}" FontWeight="SemiBold"
-                                                   Style="{StaticResource CaptionTextBlockStyle}" />
-                                        <TextBlock x:Name="RowByline" Grid.Column="1" Text="{x:Bind Byline, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Byline, Mode=OneWay}"
-                                                   Tag="{x:Bind Row}" Loaded="ResultTextLoaded" Unloaded="PickerTextUnloaded"
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto" />
+                                            <RowDefinition Height="Auto" />
+                                        </Grid.RowDefinitions>
+                                        <TextBlock x:Name="RowTitle" Text="{x:Bind Row.Title}" Tag="{x:Bind Row}" Loaded="ResultTextLoaded" Unloaded="PickerTextUnloaded"
                                                    TextWrapping="Wrap" MaxLines="1" TextTrimming="CharacterEllipsis"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                                   FontWeight="{x:Bind TitleWeight}" Style="{StaticResource BodyTextBlockStyle}" />
+                                        <Grid x:Name="RowMetadata" Grid.Row="1" VerticalAlignment="Center" Visibility="{x:Bind BylineVisibility}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Margin="{StaticResource GapTightRightInset}" Text="{x:Bind FlagTitle}" Visibility="{x:Bind FlagVisibility}"
+                                                       ToolTipService.ToolTip="{x:Bind FlagLine}" AutomationProperties.HelpText="{x:Bind FlagLine}"
+                                                       Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{ThemeResource SystemFillColorCautionBrush}" FontWeight="SemiBold"
+                                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                                            <TextBlock x:Name="RowByline" Grid.Column="1" Text="{x:Bind Byline, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Byline, Mode=OneWay}"
+                                                       Tag="{x:Bind Row}" Loaded="ResultTextLoaded" Unloaded="PickerTextUnloaded"
+                                                       TextWrapping="Wrap" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
+                                        </Grid>
                                     </Grid>
                                     <TextBlock x:Name="RowAbout" Visibility="Collapsed" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                                TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"

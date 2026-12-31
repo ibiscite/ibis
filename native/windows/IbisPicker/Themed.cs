@@ -22,6 +22,4 @@ internal static class Themed
 
     internal static TextBlock Note(string text) =>
         new() { Text = text, TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["SecondaryBodyTextBlockStyle"] };
-
-    internal static CornerRadius FullRadius(double diameter) => new(diameter / 2);
 }

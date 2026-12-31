@@ -133,6 +133,7 @@ public sealed partial class PickerWindow
 
     private void ReflowRows()
     {
+        editor?.Reflow(appearance.TextScaleFactor);
         foreach (var container in Results.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
         {
             ShowDensity(container, container.Content);
