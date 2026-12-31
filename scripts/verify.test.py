@@ -100,6 +100,26 @@ class Selection(unittest.TestCase):
         self.assertFalse(ran(pane, "plugins::libreoffice"))
         self.assertNotIn(") - (", verify.tests(["Cargo.lock"], quick=False))
 
+    def test_plugin_checks_follow_the_code_loaded_by_each_editor(self):
+        for quick in (False, True):
+            for path, expected in (
+                ("plugins/word/taskpane.mjs", ("plugins::word_revisions", "test(/^word::/")),
+                ("plugins/word/scene.mjs", ("plugins::word_revisions", "plugins::google_docs")),
+                ("plugins/google-docs/sidebar.html", ("plugins::google_docs", "test(/^word::gdocs::/")),
+                ("crates/ibis-cli/src/word/gdocs/bridge.js", ("plugins::google_docs", "test(/^word::gdocs::/")),
+                ("plugins/pandoc/_extensions/ibis/ibis.lua", ("fidelity::pandoc_filter_renders_what_the_bib_renders",)),
+                ("plugins/test-profile.mjs", ("plugins::word_revisions", "plugins::libreoffice", "plugins::obsidian")),
+            ):
+                with self.subTest(path=path, quick=quick):
+                    chosen = verify.tests([path], quick)
+                    for name in expected:
+                        self.assertTrue(ran(chosen, name), name)
+            for file in ("client.mjs", "deadlines.generated.mjs", "action-errors.generated.mjs"):
+                chosen = verify.tests(["plugins/word/" + file], quick)
+                for name in ("plugins::word_revisions", "plugins::google_docs", "plugins::libreoffice"):
+                    self.assertTrue(ran(chosen, name), (file, name))
+                self.assertFalse(ran(chosen, "plugins::writer_leaves_what_a_person_wrote_alone"))
+
     def test_live_writer_groups_follow_the_addon_and_its_harness(self):
         names = ["plugins::writer_leaves_what_a_person_wrote_alone",
                  "plugins::writer_leaves_what_a_person_wrote_alone_second_group",
