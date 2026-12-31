@@ -230,6 +230,9 @@ public sealed partial class SettingsWindow : Window
             target!.Loaded -= Reach;
             if (Rows.IsClosed || next != screen) return;
             revealing = null;
+            // A late save can finish loading the old editor after Tab has
+            // already moved into the next search. Keep typing in Search.
+            if (keep && reveal == null && SearchHasFocus()) return;
             Show();
             if (!target.Focus(FocusState.Keyboard)) return;
             // A group that is still unfolding moves the setting out of sight, so follow it.
@@ -496,6 +499,15 @@ public sealed partial class SettingsWindow : Window
         if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput) await Suggest(sender, typing: true);
     }
 
+    private bool SearchHasFocus()
+    {
+        if (SearchBox.XamlRoot is not { } root) return false;
+        for (var node = FocusManager.GetFocusedElement(root) as DependencyObject; node != null;
+             node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
+            if (node == SearchBox) return true;
+        return false;
+    }
+
     private async Task<SettingsHit?> Suggest(AutoSuggestBox sender, bool typing = false)
     {
         long revision = ++searchRevision;
@@ -514,16 +526,7 @@ public sealed partial class SettingsWindow : Window
         };
         // Compact navigation can close the popup while the engine answers.
         // Open it only for the current edit, never after Enter or a move elsewhere.
-        if (typing && sender.XamlRoot is { } root && !sender.IsSuggestionListOpen)
-        {
-            for (var node = FocusManager.GetFocusedElement(root) as DependencyObject; node != null;
-                 node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
-            {
-                if (node != sender) continue;
-                sender.IsSuggestionListOpen = true;
-                break;
-            }
-        }
+        if (typing && !sender.IsSuggestionListOpen && SearchHasFocus()) sender.IsSuggestionListOpen = true;
         return hits?.FirstOrDefault();
     }
 
