@@ -170,8 +170,9 @@ private final class SettingsHostWindow: NSWindow {
         if shortcuts.recordKey(event) || recordPickerKey?(event) == true { return true }
         // The reset receipt also offers Command-Z. Never spend it on a text edit.
         if event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command],
-           event.shortcutCharacter?.lowercased() == "z", let editor = firstResponder as? NSTextView {
-            editor.undoManager?.undo()
+           event.shortcutCharacter?.lowercased() == "z", let editor = firstResponder as? NSTextView,
+           let undo = editor.undoManager, undo.canUndo {
+            undo.undo()
             return true
         }
         if event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command],

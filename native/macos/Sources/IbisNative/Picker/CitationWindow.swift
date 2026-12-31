@@ -567,6 +567,12 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         let flags = event.modifierFlags.intersection([.control, .command, .shift, .option])
         let key = event.keyCode == 76 ? "\r" : event.shortcutCharacter?.lowercased()
         var touch: PickerTouch?
+        // A focused control owns Return. Only the active search editor may
+        // accept the selected command or deliver a citation.
+        if flags.isEmpty, [36, 76].contains(event.keyCode) {
+            let active = menuSearch.isHidden ? field : menuSearch
+            guard let editor = active.currentEditor(), editor === firstResponder else { return false }
+        }
         if event.keyCode == 53 {
             guard !event.isARepeat else { return true }
             touch = .button(id: "escape", on: nil)
