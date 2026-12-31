@@ -127,6 +127,7 @@ impl Picker {
             above,
             notice,
             shelf_home,
+            shelf_expanded: Cell::default(),
             panel,
             paper,
             footer,

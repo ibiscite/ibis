@@ -160,6 +160,7 @@ struct Picker {
     panel: gtk::ScrolledWindow,
     paper: gtk::ScrolledWindow,
     shelf_home: gtk::Box,
+    shelf_expanded: Cell<bool>,
     notice: gtk::Box,
     footer: gtk::Box,
     status: gtk::Label,

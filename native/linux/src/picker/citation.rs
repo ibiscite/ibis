@@ -3,6 +3,9 @@ use super::*;
 
 impl Picker {
     pub(super) fn draw_citation(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
+        if old.is_none() {
+            self.shelf_expanded.set(false);
+        }
         let Some(citation) = &scene.citation else {
             clear(&self.shelf_home);
             return;
@@ -33,27 +36,29 @@ impl Picker {
                 self.shelf_home.append(&card);
                 card
             });
+        // A newly formatted preview must not dismiss an occurrence menu or
+        // reset the horizontal position of a long strip of references.
+        let scroll = card.last_child().and_downcast::<gtk::ScrolledWindow>().unwrap();
+        let refs = panels::contents(&scroll).unwrap();
+        let focused = focused_index(&refs)
+            .and_then(|i| previous?.references.get(i))
+            .map(|r| &r.id);
         if !previous.is_some_and(|c| same_preview(c, citation))
             || old.is_some_and(|old| !reply::same_buttons(old, scene, citation.add_page.iter().map(|p| &p.button)))
         {
             let preview = card.first_child().and_downcast::<gtk::Box>().unwrap();
             clear(&preview);
-            draw_preview(self, &preview, scene, citation);
+            // A missing preview or a problem temporarily reveals the references.
+            // Keep the user's disclosure setting while the engine reformats them.
+            let expanded = !can_fold(citation) || focused.is_some() || self.shelf_expanded.get();
+            scroll.set_visible(expanded && !citation.references.is_empty());
+            draw_preview(self, &preview, scene, citation, &scroll);
             for problem in citation.references.iter().filter_map(|r| r.problem.as_deref()) {
                 let issue = label(problem);
                 issue.add_css_class("error");
                 preview.append(&issue);
             }
         }
-
-        // A newly formatted preview must not dismiss an occurrence menu or
-        // reset the horizontal position of a long strip of references.
-        let scroll = card.last_child().and_downcast::<gtk::ScrolledWindow>().unwrap();
-        scroll.set_visible(!citation.references.is_empty());
-        let refs = panels::contents(&scroll).unwrap();
-        let focused = focused_index(&refs)
-            .and_then(|i| previous?.references.get(i))
-            .map(|r| &r.id);
         let mut next = refs.first_child();
         let mut last = None;
         for (reference, item) in citation.references.iter().enumerate() {
@@ -75,18 +80,34 @@ impl Picker {
                 next = replaced.next_sibling();
                 refs.remove(&replaced);
             }
-            let text = joined([&item.label, item.note.as_deref().unwrap_or_default()], " ");
-            let name = label(&text);
-            name.set_wrap(false);
-            name.set_ellipsize(pango::EllipsizeMode::End);
-            if !item.added {
-                name.add_css_class("dim-label")
+            let content = bar();
+            let icon = gtk::Image::from_icon_name(if item.added {
+                "object-select-symbolic"
+            } else {
+                "text-x-generic-symbolic"
+            });
+            icon.set_accessible_role(gtk::AccessibleRole::Presentation);
+            if item.added {
+                icon.add_css_class("accent");
+            }
+            content.append(&icon);
+            content.append(&chip_label(&item.label, 32));
+            // Distinguish repeated citations even when the title is shortened.
+            if let Some(note) = item.note.as_deref().filter(|note| !note.is_empty()) {
+                let locator = chip_label(note, 12);
+                locator.add_css_class("ibis-count");
+                locator.set_valign(gtk::Align::Center);
+                content.append(&locator);
             }
             let chip = if item.menu.is_empty() {
-                name.set_focusable(item.added);
-                name.upcast::<gtk::Widget>()
+                content.set_focusable(item.added);
+                content.upcast::<gtk::Widget>()
             } else {
-                let options = gtk::MenuButton::builder().child(&name).css_classes(["flat"]).build();
+                let options = gtk::MenuButton::builder()
+                    .child(&content)
+                    .has_frame(item.added)
+                    .always_show_arrow(true)
+                    .build();
                 let pop = self.menu(scene, &item.menu, PickerSpot::Reference { reference });
                 options.set_popover(Some(&pop));
                 let focus = gtk::EventControllerFocus::new();
@@ -114,7 +135,12 @@ impl Picker {
                 options.add_controller(focus);
                 options.upcast()
             };
+            let text = joined([&item.label, item.note.as_deref().unwrap_or_default()], " · ");
             chip.set_tooltip_text(Some(&text));
+            chip.update_property(&[gtk::accessible::Property::Label(&text)]);
+            if item.added {
+                chip.update_property(&[gtk::accessible::Property::Description(&word("picker-native-cited"))]);
+            }
             if item.problem.is_some() {
                 chip.add_css_class("error");
             }
@@ -228,6 +254,15 @@ pub(super) fn new_order(before: &PickerCitationLine, after: &PickerCitationLine)
     })
 }
 
+fn chip_label(text: &str, columns: i32) -> gtk::Label {
+    gtk::Label::builder()
+        .label(text)
+        .single_line_mode(true)
+        .max_width_chars(columns)
+        .ellipsize(pango::EllipsizeMode::End)
+        .build()
+}
+
 fn focused_index(strip: &gtk::Box) -> Option<usize> {
     if !strip.root()?.focus()?.is_ancestor(strip) {
         return None;
@@ -244,13 +279,21 @@ fn occurrence_at(strip: &gtk::Box, x: f64) -> Option<usize> {
     })
 }
 
+fn can_fold(line: &PickerCitationLine) -> bool {
+    !line.references.is_empty()
+        && line.count.is_some()
+        && line.text.as_ref().is_some_and(|text| !text.is_empty())
+        && line.references.iter().all(|r| r.problem.is_none())
+}
+
 fn same_preview(a: &PickerCitationLine, b: &PickerCitationLine) -> bool {
     fn page(p: &PickerCitationLine) -> impl PartialEq + '_ {
         p.add_page
             .as_ref()
             .map(|p| (&p.before, &p.label, &p.after, &p.description, &p.button))
     }
-    a.text == b.text
+    a.references.is_empty() == b.references.is_empty()
+        && a.text == b.text
         && a.display == b.display
         && a.writing == b.writing
         && a.count == b.count
@@ -263,18 +306,27 @@ fn same_preview(a: &PickerCitationLine, b: &PickerCitationLine) -> bool {
             .eq(b.references.iter().filter_map(|r| r.problem.as_ref()))
 }
 
-fn draw_preview(picker: &Rc<Picker>, card: &gtk::Box, scene: &PickerScene, citation: &PickerCitationLine) {
+fn draw_preview(
+    picker: &Rc<Picker>,
+    card: &gtk::Box,
+    scene: &PickerScene,
+    citation: &PickerCitationLine,
+    scroll: &gtk::ScrolledWindow,
+) {
     if let Some(text) = &citation.replaces {
         card.append(&label(text));
     }
     let line = bar();
     line.set_spacing(design::GAP_GROUP);
     let quote = gtk::Image::from_icon_name("ibis-quote-symbolic");
+    quote.set_accessible_role(gtk::AccessibleRole::Presentation);
     quote.set_pixel_size(design::ICON_LEAD);
     quote.add_css_class("ibis-quote");
     line.append(&quote);
     let text = citation.text.as_deref().unwrap_or_default();
     let preview = label(text);
+    preview.add_css_class("title-3");
+    preview.set_tooltip_text(Some(text));
     preview.set_hexpand(true);
     preview.set_lines(2);
     preview.set_ellipsize(pango::EllipsizeMode::End);
@@ -326,13 +378,45 @@ fn draw_preview(picker: &Rc<Picker>, card: &gtk::Box, scene: &PickerScene, citat
         line.append(&gtk::Spinner::builder().spinning(true).build());
     }
     if let Some(count) = &citation.count {
-        let badge = label(count);
-        badge.add_css_class("ibis-count");
-        badge.add_css_class("caption");
-        badge.set_valign(gtk::Align::Center);
-        line.append(&badge);
+        if can_fold(citation) {
+            let content = adw::ButtonContent::builder().label(count).build();
+            let toggle = gtk::ToggleButton::builder()
+                .child(&content)
+                .css_classes(["flat"])
+                .valign(gtk::Align::Center)
+                .active(scroll.get_visible())
+                .build();
+            let picker = Rc::downgrade(picker);
+            let scroll = scroll.clone();
+            let update = move |button: &gtk::ToggleButton| {
+                let expanded = button.is_active();
+                content.set_icon_name(if expanded {
+                    "pan-up-symbolic"
+                } else {
+                    "pan-down-symbolic"
+                });
+                button.update_state(&[gtk::accessible::State::Expanded(Some(expanded))]);
+                scroll.set_visible(expanded);
+            };
+            update(&toggle);
+            toggle.connect_toggled(move |button| {
+                if let Some(picker) = picker.upgrade() {
+                    picker.shelf_expanded.set(button.is_active());
+                    update(button);
+                }
+            });
+            line.append(&toggle);
+        } else {
+            let badge = label(count);
+            badge.add_css_class("ibis-count");
+            badge.set_xalign(0.5);
+            badge.set_valign(gtk::Align::Center);
+            line.append(&badge);
+        }
     }
-    card.append(&line);
+    if !text.is_empty() || citation.writing || citation.count.is_some() || citation.add_page.is_some() {
+        card.append(&line);
+    }
     if let Some(text) = &citation.left_out {
         card.append(&label(text));
     }
