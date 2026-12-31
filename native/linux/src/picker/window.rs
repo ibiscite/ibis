@@ -61,8 +61,6 @@ impl Picker {
         content.append(&status);
         content.append(&notice);
         content.append(&shelf_home);
-        content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        content.append(&footer);
 
         let header = adw::HeaderBar::new();
         header.add_css_class("ibis-header");
@@ -86,8 +84,9 @@ impl Picker {
         toolbar.add_top_bar(&header);
         // The header's bottom line is the first of the band dividers.
         toolbar.set_top_bar_style(adw::ToolbarStyle::RaisedBorder);
-        // Keep Search anchored. Let the body scroll if even the list minimum
-        // and wrapped actions together are taller than the work area.
+        toolbar.add_bottom_bar(&footer);
+        toolbar.set_bottom_bar_style(adw::ToolbarStyle::RaisedBorder);
+        // Search and delivery stay in place while the space between them scrolls.
         let body = gtk::ScrolledWindow::builder()
             .hscrollbar_policy(gtk::PolicyType::Never)
             .child(&content)

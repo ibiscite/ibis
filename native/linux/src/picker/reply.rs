@@ -805,7 +805,7 @@ fn paint_button(button: &gtk::Button, scene: &PickerScene, data: &PickerButton) 
     } else {
         &data.label
     });
-    if narrow || scene.format_button.as_ref() == Some(&data.id) {
+    if (narrow && scene.main.as_ref() != Some(&data.id)) || scene.format_button.as_ref() == Some(&data.id) {
         title.set_wrap(false);
         title.set_ellipsize(pango::EllipsizeMode::End);
     }

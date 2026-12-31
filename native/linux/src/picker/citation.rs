@@ -24,20 +24,22 @@ impl Picker {
                 let preview = column();
                 self.bind_drag(&preview, None);
                 card.append(&preview);
-                let strip = bar();
+                let strip = column();
+                strip.set_spacing(design::GAP_TIGHT);
                 self.bind_strip(&strip);
                 card.append(
                     &gtk::ScrolledWindow::builder()
                         .child(&strip)
-                        .vscrollbar_policy(gtk::PolicyType::Never)
+                        .hscrollbar_policy(gtk::PolicyType::Never)
                         .propagate_natural_height(true)
+                        .max_content_height(144)
                         .build(),
                 );
                 self.shelf_home.append(&card);
                 card
             });
         // A newly formatted preview must not dismiss an occurrence menu or
-        // reset the horizontal position of a long strip of references.
+        // reset the position of a long list of references.
         let scroll = card.last_child().and_downcast::<gtk::ScrolledWindow>().unwrap();
         let refs = panels::contents(&scroll).unwrap();
         let focused = focused_index(&refs)
@@ -81,6 +83,7 @@ impl Picker {
                 refs.remove(&replaced);
             }
             let content = bar();
+            content.set_hexpand(true);
             let icon = gtk::Image::from_icon_name(if item.added {
                 "object-select-symbolic"
             } else {
@@ -91,7 +94,11 @@ impl Picker {
                 icon.add_css_class("accent");
             }
             content.append(&icon);
-            content.append(&chip_label(&item.label, 32));
+            let title = label(&item.label);
+            title.set_hexpand(true);
+            title.set_lines(2);
+            title.set_ellipsize(pango::EllipsizeMode::End);
+            content.append(&title);
             // Distinguish repeated citations even when the title is shortened.
             if let Some(note) = item.note.as_deref().filter(|note| !note.is_empty()) {
                 let locator = chip_label(note, 12);
@@ -172,8 +179,7 @@ impl Picker {
         panels::contents(&scroll)
     }
 
-    /// Up and Down move the marked part, as on the Mac. Left and Right are
-    /// GTK's own way from part to part.
+    /// Up and Down reorder the focused part. Tab moves between parts.
     pub(super) fn move_chip(&self, scene: &PickerScene, key: gdk::Key) -> Option<PickerTouch> {
         let strip = self.citation_strip()?;
         let reference = focused_index(&strip)?;
@@ -194,10 +200,17 @@ impl Picker {
         drag.connect_drag_begin(glib::clone!(
             #[weak]
             strip,
-            move |_, x, _| {
+            move |drag, _, y| {
+                if drag
+                    .current_event_device()
+                    .is_some_and(|device| device.source() == gdk::InputSource::Touchscreen)
+                {
+                    down.set(None);
+                    return;
+                }
                 down.set(
                     weak.upgrade()
-                        .and_then(|p| Some((p.drawn()?, occurrence_at(&strip, x)?))),
+                        .and_then(|p| Some((p.drawn()?, occurrence_at(&strip, y)?))),
                 );
             }
         ));
@@ -207,9 +220,9 @@ impl Picker {
             strip,
             move |drag, x, y| {
                 if let Some((at, reference)) = start.take()
-                    && let Some((from, _)) = drag.start_point()
-                    && y.abs() <= 2. * f64::from(strip.height())
-                    && let Some(target) = occurrence_at(&strip, from + x)
+                    && let Some((_, from)) = drag.start_point()
+                    && x.abs() <= 2. * f64::from(strip.width())
+                    && let Some(target) = occurrence_at(&strip, from + y)
                     && target != reference
                     && let Some(picker) = weak.upgrade()
                 {
@@ -271,11 +284,11 @@ fn focused_index(strip: &gtk::Box) -> Option<usize> {
     std::iter::successors(strip.first_child(), gtk::Widget::next_sibling).position(|child| child == focused)
 }
 
-fn occurrence_at(strip: &gtk::Box, x: f64) -> Option<usize> {
+fn occurrence_at(strip: &gtk::Box, y: f64) -> Option<usize> {
     std::iter::successors(strip.first_child(), gtk::Widget::next_sibling).position(|child| {
         child
             .compute_bounds(strip)
-            .is_some_and(|r| (r.x()..r.x() + r.width()).contains(&(x as f32)))
+            .is_some_and(|r| (r.y()..r.y() + r.height()).contains(&(y as f32)))
     })
 }
 

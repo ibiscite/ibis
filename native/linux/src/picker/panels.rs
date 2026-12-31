@@ -16,9 +16,16 @@ impl Picker {
         let beside = scene.peek.is_some();
         let empty = scene.sections.iter().all(|s| s.rows.is_empty()) && scene.empty.is_some();
         let replacing = panel.is_some() || empty;
-        self.list.set_visible(!replacing);
+        let bare_draft =
+            !scene.searching && scene.citation.is_some() && scene.sections.iter().all(|s| s.rows.is_empty());
+        self.list.set_visible(!replacing && !bare_draft);
         self.panel.set_visible(replacing);
         self.paper.set_visible(beside);
+        if let Some(page) = self.list.parent() {
+            page.set_visible(replacing || beside || !bare_draft);
+        }
+        self.shelf_home
+            .set_visible(!matches!(panel, Some(PickerPanel::Details { .. })));
         let previous = old.and_then(|s| s.panel.as_ref());
         if beside {
             self.draw_paper(scene, old);
@@ -199,6 +206,10 @@ impl Picker {
                     self.panel.set_child(Some(&body));
                     if !self.composing.get() {
                         locator.grab_focus();
+                        if let Some(viewport) = self.panel.child().and_downcast::<gtk::Viewport>() {
+                            viewport.set_scroll_to_focus(true);
+                            viewport.scroll_to(&locator, None);
+                        }
                     }
                     return;
                 }
@@ -626,6 +637,9 @@ impl Picker {
                     if row.upcast_ref::<gtk::Widget>() == &current {
                         if let Some(target) = next() {
                             target.grab_focus();
+                            if let Some(viewport) = picker.panel.child().and_downcast::<gtk::Viewport>() {
+                                viewport.scroll_to(&target, None);
+                            }
                         } else {
                             picker.search.grab_focus_without_selecting();
                         }
