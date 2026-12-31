@@ -172,6 +172,15 @@ private struct HomeRoot: View {
     /// The same items on every page from the first moment, and only their state changes. Items that come and go
     /// while the window is on screen can send AppKit's layout round in circles until it stops Ibis.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(id: "ibis.check-back", placement: .navigation) {
+            let back = SettingsDeclaration.text("home-local-back")
+            Button(back, systemImage: "chevron.backward") { store.leaveLibraryCheck(restoreFocus: true) }
+                .labelStyle(.iconOnly)
+                .help(back)
+                .keyboardShortcut(.cancelAction)
+                .disabled(!store.showingLibraryCheck)
+        }
+        .hidden(!store.showingLibraryCheck)
         // Keep the search field mounted so returning to the Library preserves its query and focus target.
         ToolbarItem(placement: .principal) {
             NativeTextField(text: store.libraryFilters.query, placeholder: PickerWords.text(.search),
@@ -212,6 +221,7 @@ private struct HomeRoot: View {
             }
         }
         .visibilityPriority(.high)
+        .hidden(store.showingLibraryCheck)
         ToolbarItem(id: "ibis.filter", placement: .primaryAction) {
             let filtering = store.section == .library
             let label = filtering ? SettingsDeclaration.text("home-local-filter") : SettingsDeclaration.text("home-export-references")
@@ -231,9 +241,10 @@ private struct HomeRoot: View {
             .menuIndicator(.hidden)
             .accessibilityLabel(Text(label))
             .accessibilityValue(Text(filtering ? store.filterValue : ""))
-            .disabled(filtering ? !browsingLibrary || store.library == nil : store.busy || tools?.exports.isEmpty != false)
+            .disabled(filtering ? store.library == nil : store.busy || tools?.exports.isEmpty != false)
         }
         .visibilityPriority(.high)
+        .hidden(store.showingLibraryCheck)
         ToolbarItem(id: "ibis.add", placement: .primaryAction) {
             ZStack {
                 if store.section == .thisDocument {
@@ -247,12 +258,15 @@ private struct HomeRoot: View {
             .labelStyle(.iconOnly)
         }
         .visibilityPriority(.high)
+        .hidden(store.showingLibraryCheck)
         ToolbarSpacer(.fixed, placement: .primaryAction)
+            .hidden(store.showingLibraryCheck)
         ToolbarItem(placement: .primaryAction) {
             Button(SettingsDeclaration.text("home-share-action"), systemImage: "square.and.arrow.up", action: store.shareShown)
                 .help(SettingsDeclaration.text("home-share-action"))
-                .disabled(store.showingLibraryCheck || !store.canShareShown)
+                .disabled(!store.canShareShown)
         }
+        .hidden(store.showingLibraryCheck)
         ToolbarItem(placement: .primaryAction) {
             let library = store.section == .library
             let label = library ? SettingsDeclaration.text("home-local-cite") : SettingsDeclaration.text("session-copy")
@@ -261,9 +275,10 @@ private struct HomeRoot: View {
                 else { store.copyBibliography() }
             }
             .help(label)
-            .disabled(store.showingLibraryCheck || store.busy || (library ? store.chosen.isEmpty || store.libraryLoading
+            .disabled(store.busy || (library ? store.chosen.isEmpty || store.libraryLoading
                 || store.libraryReadError != nil : store.bibliography == nil))
         }
+        .hidden(store.showingLibraryCheck)
         ToolbarItem(id: "ibis.inspect", placement: .primaryAction) {
             ZStack {
                 if let check = document?.checkAction {
@@ -272,12 +287,13 @@ private struct HomeRoot: View {
                     Button(SettingsDeclaration.text("home-local-details"), systemImage: "sidebar.right", action: store.toggleReferencePane)
                         .symbolVariant(store.libraryPane == nil ? .none : .fill)
                         .help(SettingsDeclaration.text("home-local-details"))
-                        .disabled(!browsingLibrary || (store.librarySelection == nil && store.libraryPane == nil))
+                        .disabled(store.section != .library || (store.librarySelection == nil && store.libraryPane == nil))
                 }
             }
             .labelStyle(.iconOnly)
         }
         .visibilityPriority(.high)
+        .hidden(store.showingLibraryCheck)
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 if let document, store.model != nil {
@@ -291,9 +307,10 @@ private struct HomeRoot: View {
             .menuIndicator(.hidden)
             .accessibilityLabel(Text(PickerWords.text(.actionsTitle)))
             .help(PickerWords.text(.actionsTitle))
-            .disabled(store.busy || (document == nil && (!browsingLibrary || store.library == nil)))
+            .disabled(store.busy || (document == nil && (store.section != .library || store.library == nil)))
         }
         .visibilityPriority(.high)
+        .hidden(store.showingLibraryCheck)
     }
 
     private var libraryAdd: some View {
@@ -309,7 +326,7 @@ private struct HomeRoot: View {
             Label(PickerWords.text(.verifyAdd), systemImage: "plus")
         }
         .help(PickerWords.text(.verifyAdd))
-        .disabled(!browsingLibrary || store.library == nil || store.busy
+        .disabled(store.library == nil || store.busy
                   || store.libraryLoading || store.libraryReadError != nil)
     }
 }

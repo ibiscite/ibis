@@ -70,10 +70,19 @@ final class HomeWindowTests: XCTestCase {
         }
         let toolbar = try XCTUnwrap(window.toolbar)
         let visible = try XCTUnwrap(toolbar.visibleItems)
-        // AppKit can hide the divider when the sidebar is collapsed.
+        // Only the report's Back button and a collapsed sidebar divider may be hidden.
         let hidden = toolbar.items.filter { !visible.contains($0) && !($0 is NSTrackingSeparatorToolbarItem) }
-        XCTAssertTrue(hidden.isEmpty, "Hidden controls: \(hidden)")
+        XCTAssertEqual(hidden.map(\.itemIdentifier.rawValue), ["ibis.check-back"])
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.librarySearch).frame.width, 110)
+        func visibleIDs() -> Set<String> {
+            Set((toolbar.visibleItems ?? []).map(\.itemIdentifier.rawValue).filter { $0.hasPrefix("ibis.") })
+        }
+        let browsing = visibleIDs()
+        XCTAssertTrue(browsing.contains("ibis.filter"))
+        store.showLibraryCheck()
+        try await eventually { visibleIDs() == ["ibis.check-back"] }
+        store.leaveLibraryCheck(restoreFocus: true)
+        try await eventually { visibleIDs() == browsing && store.librarySearch != nil }
         let sections = try XCTUnwrap(store.model?.sections)
         XCTAssertEqual(sections.first?.section, .library)
         let library = try XCTUnwrap(store.overview?.name)

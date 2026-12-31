@@ -425,45 +425,38 @@ struct HomeCheckResults: View {
     @ObservedObject var store: HomeStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button(SettingsDeclaration.text("home-local-back"), systemImage: "chevron.backward") {
-                store.leaveLibraryCheck(restoreFocus: true)
+        Form {
+            if let message = store.messages[.library] {
+                Text(message).textSelection(.enabled)
             }
-            .keyboardShortcut(.cancelAction)
-            .padding()
-            Form {
-                if let message = store.messages[.library] {
-                    Text(message).textSelection(.enabled)
+            if let report = store.reports[.library] {
+                Section {
+                    VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                        Text(report.message).macTextStyle(.headline).textSelection(.enabled)
+                        if let note = report.note {
+                            Text(note).macTextStyle(.callout).foregroundStyle(supportingInk)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, DesignTokens.gapTight)
                 }
-                if let report = store.reports[.library] {
+                if let review = store.inlineReview() {
                     Section {
-                        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
-                            Text(report.message).macTextStyle(.headline).textSelection(.enabled)
-                            if let note = report.note {
-                                Text(note).macTextStyle(.callout).foregroundStyle(supportingInk)
-                            }
-                        }
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, DesignTokens.gapTight)
+                        ReviewChangesView(store: store, review: review).id(review.id)
                     }
-                    if let review = store.inlineReview() {
-                        Section {
-                            ReviewChangesView(store: store, review: review).id(review.id)
-                        }
-                    }
-                    if !report.findings.isEmpty {
-                        Section(SettingsDeclaration.text("home-needs-attention")) {
-                            ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in
-                                HomeFindingRow(store: store, index: index, finding: finding)
-                            }
-                        }
-                    }
-                } else if store.messages[.library] == nil {
-                    ProgressView()
                 }
+                if !report.findings.isEmpty {
+                    Section(SettingsDeclaration.text("home-needs-attention")) {
+                        ForEach(Array(report.findings.enumerated()), id: \.offset) { index, finding in
+                            HomeFindingRow(store: store, index: index, finding: finding)
+                        }
+                    }
+                }
+            } else if store.messages[.library] == nil {
+                ProgressView()
             }
-            .formStyle(.grouped)
         }
+        .formStyle(.grouped)
     }
 }
 
