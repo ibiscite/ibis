@@ -784,7 +784,7 @@ pub(super) fn contents(scroll: &gtk::ScrolledWindow) -> Option<gtk::Box> {
     scroll.child().and_downcast::<gtk::Viewport>()?.child().and_downcast()
 }
 
-fn format_menu(panel: Option<&PickerPanel>) -> bool {
+pub(super) fn format_menu(panel: Option<&PickerPanel>) -> bool {
     matches!(panel, Some(PickerPanel::Menu { title, .. }) if title == &word("picker-format-label"))
 }
 

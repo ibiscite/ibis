@@ -130,6 +130,7 @@ impl Picker {
         if !old.is_some_and(|s| {
             s.format == scene.format
                 && s.format_button == scene.format_button
+                && panels::format_menu(s.panel.as_ref()) == panels::format_menu(scene.panel.as_ref())
                 && s.main == scene.main
                 && s.footer == scene.footer
                 && same_buttons(
@@ -634,13 +635,29 @@ impl Picker {
     }
 
     fn draw_footer(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
+        let formats = panels::format_menu(scene.panel.as_ref());
         let format = self.footer.first_child().and_downcast::<gtk::Box>().unwrap_or_else(|| {
             let slot = bar();
             slot.set_hexpand(true);
             self.footer.prepend(&slot);
             slot
         });
-        if let Some(id) = &scene.format_button
+        if formats {
+            let mut last = None;
+            for id in &scene.footer {
+                if let Some(button) = self.place_button(&format, last.as_ref(), scene, id, None, old) {
+                    button.add_css_class("flat");
+                    last = Some(button.upcast::<gtk::Widget>());
+                }
+            }
+            let mut extra = last
+                .as_ref()
+                .map_or_else(|| format.first_child(), gtk::Widget::next_sibling);
+            while let Some(widget) = extra {
+                extra = widget.next_sibling();
+                format.remove(&widget);
+            }
+        } else if let Some(id) = &scene.format_button
             && let Some(button) = self.place_button(&format, None, scene, id, None, old)
         {
             button.add_css_class("flat");
@@ -663,7 +680,7 @@ impl Picker {
             }
         }
         let mut last: gtk::Widget = format.upcast();
-        for id in scene.footer.iter().chain(&scene.main) {
+        for id in scene.footer.iter().filter(|_| !formats).chain(&scene.main) {
             if let Some(button) = self.place_button(&self.footer, Some(&last), scene, id, None, old) {
                 if scene.main.as_ref() == Some(id) {
                     button.add_css_class("suggested-action");

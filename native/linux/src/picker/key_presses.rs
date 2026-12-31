@@ -220,8 +220,23 @@ impl Picker {
                 .as_ref()
                 .filter(|f| f.is_ancestor(&self.panel) && f.is::<gtk::Button>())
                 .map(|f| f.widget_name());
+            // Arrow keys move among the styles. Tab reaches the persistent
+            // actions without walking through the whole format list.
+            if key == gdk::Key::Tab
+                && panels::format_menu(scene.panel.as_ref())
+                && focus
+                    .as_ref()
+                    .is_some_and(|f| f == &self.filter || f.is_ancestor(&self.filter) || f.is_ancestor(&self.panel))
+                && self.footer.child_focus(gtk::DirectionType::TabForward)
+            {
+                return Stop;
+            }
             if is_return(key) {
-                if !repeat && let Some(id) = focused.as_deref().or(scene.main.as_deref()) {
+                let footer = focus
+                    .as_ref()
+                    .filter(|f| f.is_ancestor(&self.footer) && f.is::<gtk::Button>())
+                    .map(|f| f.widget_name());
+                if !repeat && let Some(id) = focused.as_deref().or(footer.as_deref()).or(scene.main.as_deref()) {
                     if waiting {
                         if let Some(button) = scene.buttons.iter().find(|button| button.id == id) {
                             self.menu_return.replace(Some(MenuReturn {
@@ -264,7 +279,8 @@ impl Picker {
                 }
                 return Stop;
             }
-            if focused.is_some() && (key.to_unicode().is_some() || key == gdk::Key::BackSpace) {
+            if focused.is_some() && (key.to_unicode().is_some_and(|ch| !ch.is_control()) || key == gdk::Key::BackSpace)
+            {
                 self.filter.grab_focus_without_selecting();
             }
         }
