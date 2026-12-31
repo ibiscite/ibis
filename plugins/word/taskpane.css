@@ -26,7 +26,15 @@ ul { padding: 0; list-style: none; }
   min-block-size: 0;
   min-inline-size: 0;
 }
-#tabs { overflow-x: auto; flex: none; padding-inline: 12px; border-block-end: 1px solid var(--colorNeutralStroke2); }
+#tabs {
+  overflow-x: auto;
+  flex: none;
+  padding-inline: 12px;
+  background: var(--colorNeutralBackground1);
+  border-block-end: 1px solid var(--colorNeutralStroke2);
+  scrollbar-color: var(--colorNeutralStroke1) var(--colorNeutralBackground1);
+  scrollbar-width: thin;
+}
 .scroller {
   flex: 1;
   min-block-size: 0;
@@ -37,7 +45,7 @@ ul { padding: 0; list-style: none; }
 .query { inline-size: 100%; }
 .symbols { position: absolute; inline-size: 0; block-size: 0; }
 .icon { display: block; flex: none; inline-size: 16px; block-size: 16px; fill: currentColor; }
-[data-busy] .icon { display: none; }
+fluent-button[aria-busy=true] .icon { display: none; }
 /* Icons that point along the line turn with it in right-to-left languages. */
 [dir="rtl"] .icon:has(use[href="#icon-arrow-left"], use[href="#icon-chevron-right"]) { transform: scaleX(-1); }
 #status { width: auto; margin: 12px 16px 0; }
@@ -156,7 +164,7 @@ kbd {
 }
 .cited { margin-block: 8px 0; }
 /* Finding in a PDF takes the place of the results until it is closed. */
-.scroller:has(#pdf:not([hidden])) > :not(#pdf) { display: none !important; }
+.scroller:has(#pdf:not([hidden])) > :not(#pdf, .citation-fields) { display: none !important; }
 #cite:has(#pdf:not([hidden])) #find-pdf { display: none; }
 .pdf { display: grid; gap: 8px; padding-block: 8px; }
 .pdf-header { display: flex; align-items: center; gap: 4px; }
@@ -199,18 +207,32 @@ kbd {
 .shelf-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .shelf-actions > [appearance="primary"] { margin-inline-start: auto; }
 .shelf-actions > .count { align-self: center; }
-#insert-form, .document-shelf {
+#insert-form {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+/* Use the content's height for short lists. On a shallow pane only the area
+   between Search and delivery scrolls, including the citation fields. */
+#insert-form > .scroller { flex: 0 1 auto; }
+.cite-footer, .document-shelf {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.cite-footer { flex: none; }
+.cite-footer:not(:has(.cite-actions > :not([hidden]), #insert:not([hidden]), #reference-list:not([hidden]))) {
+  display: none;
+}
+.document-shelf {
   max-block-size: 60%;
   min-block-size: 0;
 }
-#insert-form > :not(.citation-fields), .document-shelf > :not(details) { flex: none; }
-.citation-fields, .document-shelf details { overflow: auto; min-block-size: 0; }
+.document-shelf > :not(details) { flex: none; }
+.document-shelf details { overflow: auto; min-block-size: 0; }
 @media (max-height: 400px) {
   .document-shelf { max-block-size: 72%; }
-  #insert-form, .document-shelf { gap: 4px; padding-block: 4px; }
+  .cite-footer, .document-shelf { gap: 4px; padding-block: 4px; }
   .search-band { padding-block: 4px; }
   main > [role="status"] { max-block-size: 20%; overflow: auto; }
 }
@@ -219,6 +241,7 @@ kbd {
 #picker-notes { display: flex; flex-wrap: wrap; align-items: center; }
 .citation-fields:has(#locator[hidden]) #picker-notes { order: 1; }
 .citation-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.citation-fields:has(> :not([hidden])) { margin-block-start: 8px; }
 /* Fluent's dropdown control is never narrower than 160px. */
 .locator { display: grid; grid-template-columns: 160px minmax(56px, 1fr); gap: 8px; align-items: center; }
 @media (max-width: 280px) {

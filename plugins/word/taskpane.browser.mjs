@@ -73,11 +73,14 @@ after(async () => {
   await rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-async function pane(officeTheme) {
+async function pane(officeTheme, host = "Word") {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-US" });
   const page = await context.newPage();
   await page.route("https://appsforoffice.microsoft.com/**", (route) => route.fulfill({
-    contentType: "text/javascript", body: `{${standIn} Office.context.officeTheme = ${JSON.stringify(officeTheme)};}`,
+    contentType: "text/javascript", body: `{${standIn}
+      Office.context.officeTheme = ${JSON.stringify(officeTheme)};
+      Office.onReady = ready => ready({ host: ${JSON.stringify(host)}, platform: "PC" });
+    }`,
   }));
   await page.goto(`https://localhost:37477/taskpane.html?key=${key}`);
   await page.locator("#insert").waitFor();
@@ -87,7 +90,7 @@ async function pane(officeTheme) {
 const texts = (page) => page.evaluate(() => word.texts());
 const status = async (page) => (await page.locator("#status").isVisible())
   ? page.evaluate(() => `${document.querySelector("#status").getAttribute("intent")}: ${document.querySelector("#status-text").textContent}`) : "";
-const idle = (page) => page.waitForFunction(() => !document.querySelector("#views").inert && !document.querySelector("[data-busy]"));
+const idle = (page) => page.waitForFunction(() => !document.querySelector("#views").inert);
 
 // The list that stood there before never counts: Return on it cites nothing.
 async function search(page, query) {
@@ -129,6 +132,26 @@ test("Office colours survive a system change", { skip }, async () => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
+});
+
+test("Excel resets the disabled Insert Citation label after closing Commands", { skip }, async () => {
+  const page = await pane(undefined, "Excel");
+  const query = page.locator("#query input");
+  const insert = page.locator("#insert");
+  await page.waitForFunction(() => document.querySelector("#query").control?.hasAttribute("aria-expanded"));
+  const label = await insert.locator("span").textContent();
+  assert.equal(label, "Insert Citation");
+  assert.ok(await insert.isDisabled());
+  await query.press("Control+k");
+  const commands = page.locator("#library-search > input.query");
+  await commands.fill("Sort by Relevance");
+  await page.waitForFunction(() => document.querySelector("#insert span").textContent.includes("Relevance"));
+  await commands.press("Escape");
+  await commands.waitFor({ state: "hidden" });
+  await insert.waitFor();
+  assert.ok(await insert.isDisabled());
+  assert.equal(await insert.locator("span").textContent(), label);
+  await page.context().close();
 });
 
 test("one Return on a match that stands there cites it once, however early", { skip }, async () => {
@@ -195,9 +218,16 @@ test("the picker names the library and holds the removal receipt under the point
 });
 
 test("a short pane keeps insertion visible with a long citation and open preferences", { skip }, async () => {
-  const page = await pane();
-  await page.setViewportSize({ width: 220, height: 320 });
+  const page = await pane({ bodyBackgroundColor: "#222", bodyForegroundColor: "#eee" });
+  await page.setViewportSize({ width: 320, height: 1100 });
   await search(page, "vale lanterns");
+  await page.locator("#preview").waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+  assert.ok(await page.locator("#tabs").evaluate(tabs => getComputedStyle(tabs).scrollbarColor !== "auto"));
+  const gap = await page.locator(".cite-footer").evaluate(footer =>
+    footer.getBoundingClientRect().top - document.querySelector("#preview").getBoundingClientRect().bottom);
+  assert.ok(gap >= 0 && gap < 100, `the footer should stay close to the preview, got ${gap}px`);
+  await page.setViewportSize({ width: 220, height: 320 });
   await addMatch(page);
   await idle(page);
   await page.locator("#basket-items li").first().evaluate(item => {
@@ -208,7 +238,8 @@ test("a short pane keeps insertion visible with a long citation and open prefere
     return box.height > 0 && box.top >= 0 && box.bottom <= innerHeight;
   });
   const scrolls = (selector) => page.locator(selector).evaluate(node => node.clientHeight > 0 && node.scrollHeight > node.clientHeight);
-  assert.ok(await scrolls(".citation-fields"));
+  assert.ok(await scrolls("#cite .scroller"));
+  assert.equal(await page.locator(".citation-fields").evaluate(node => getComputedStyle(node).overflowY), "visible");
   assert.ok(await inside("#insert"));
   assert.equal(await page.locator("#add").isVisible(), false);
   await page.locator("#tab-document").click();
@@ -292,6 +323,11 @@ test("a quotation is cited to its own paper, whatever the search and the citatio
   };
   await search(page, "vale lanterns");
   await passages();
+  await page.locator("#insert-form").evaluate(form => {
+    form.addEventListener("submit", () => { form.dataset.unexpectedSubmit = "true"; }, { once: true });
+  });
+  await page.locator("#pdf-query input").press("Enter");
+  assert.equal(await page.locator("#insert-form").getAttribute("data-unexpected-submit"), null);
   // Typing closes the old PDF even while its paper is still the marked row.
   let finishTyping;
   const typing = new Promise(resolve => { finishTyping = resolve; });
