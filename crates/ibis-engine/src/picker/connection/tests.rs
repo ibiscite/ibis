@@ -1543,6 +1543,38 @@ fn an_old_place_or_a_partial_selection_never_authorizes_a_replacement() {
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[test]
+fn a_switch_away_from_word_does_not_turn_the_next_opening_into_a_copy() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let word = if cfg!(target_os = "macos") {
+        "com.microsoft.Word"
+    } else {
+        "winword.exe"
+    };
+    let open = json!({"language":"en-US","app":word,"resume":true,"summoned":true,
+        "presentation":{"paste_ready":true,"document":{"kind":"word","style":"apa"}}});
+    let away = json!({"touch":"front","paste_ready":false,"copy":"target-changed"});
+    let first = p.open_with(open.clone());
+    let previous = p.search(first, 1, "atlas");
+    let blocked = p.touch(&previous, away.clone(), 1);
+    let (_, copy) = p.task(&blocked, button("cite"), 2);
+    assert!(handover(&copy).word.is_none());
+    assert_eq!(handover(&copy).action, DeliveryAction::Copy);
+    p.done(
+        &copy,
+        json!({"outcome":"delivered","effect":DeliveryEffect::Copied{reason:None}}),
+    );
+    p.scene();
+
+    let next = p.open_with(open);
+    p.press(&previous, away, 3);
+    let current = p.search(next, 1, "tide");
+    let (_, insert) = p.task(&current, button("cite"), 4);
+    assert!(handover(&insert).word.is_some());
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[test]
 fn summoning_word_on_the_next_line_or_in_another_paper_leaves_the_review_behind() {
     use crate::FieldsApp::Word;
     use crate::word::{Document, Paper};

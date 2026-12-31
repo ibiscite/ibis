@@ -7,6 +7,26 @@ import XCTest
 
 final class PickerTests: XCTestCase {
     @MainActor
+    func testAQueuedActivationCannotTurnANewWordOpeningIntoCopyOnly() {
+        var focus = CitationWindow.TargetFocus()
+        let before = focus.openedAt.advanced(by: .milliseconds(-1))
+        let now = focus.openedAt
+        let word: pid_t = 11, ibis: pid_t = 12, other: pid_t = 13
+        XCTAssertFalse(focus.activated(other, at: before, target: word, ibis: ibis))
+        XCTAssertFalse(focus.activated(ibis, at: before, target: word, ibis: ibis))
+        XCTAssertFalse(focus.changed)
+        XCTAssertFalse(focus.suspended)
+
+        XCTAssertTrue(focus.activated(ibis, at: now, target: word, ibis: ibis))
+        XCTAssertTrue(focus.suspended)
+        XCTAssertTrue(focus.activated(word, at: now, target: word, ibis: ibis))
+        XCTAssertFalse(focus.suspended)
+        XCTAssertTrue(focus.activated(other, at: now, target: word, ibis: ibis))
+        XCTAssertFalse(focus.activated(word, at: now, target: word, ibis: ibis))
+        XCTAssertTrue(focus.changed)
+    }
+
+    @MainActor
     func testWordShortcutClosesUntilFocusLossThenRetakesTheBaseline() {
         var focus = CitationWindow.WordFocus()
         focus.becameKey { XCTFail("The initial offer already took the baseline") }
