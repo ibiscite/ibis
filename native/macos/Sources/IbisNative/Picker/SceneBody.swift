@@ -5,7 +5,7 @@ private extension PickerCitationLine {
 
     // Never hide a reference that needs attention behind the disclosure.
     var canDisclose: Bool {
-        showsPreview && !references.isEmpty && !references.contains { $0.problem != nil }
+        (showsPreview || count != nil) && !references.isEmpty && !references.contains { $0.problem != nil }
     }
 }
 
@@ -417,7 +417,7 @@ struct SceneBody: View {
         let disclose = line.canDisclose
         return VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             if let replaces = line.replaces { Text(verbatim: replaces).foregroundStyle(supportingInk) }
-            if preview {
+            if preview || disclose {
                 HStack(spacing: scale.iconGap) {
                     quote
                     previewText(line, in: scene)
@@ -478,84 +478,80 @@ struct SceneBody: View {
     }
 
     private func references(_ line: PickerCitationLine, in scene: PickerScene, preview: Bool) -> some View {
-        VStack(spacing: scale.tightSpacing) {
+        VStack(alignment: .leading, spacing: scale.tightSpacing) {
             ForEach(line.references.indices, id: \.self) { index in
                 let ref = line.references[index]
+                let spot = PickerSpot.reference(reference: UInt64(index))
                 let label = [ref.label, ref.note].compactMap { $0 }.joined(separator: " · ")
+                let title = VStack(alignment: .leading, spacing: scale.tightSpacing) {
+                    Text(verbatim: label).font(scale.font(preview ? .callout : .title3))
+                        .lineLimit(2).help(label)
+                    if let problem = ref.problem { Text(verbatim: problem).foregroundStyle(.red) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
                 HStack(spacing: scale.iconGap) {
-                    if !preview && index == 0 { quote }
-                    else {
-                        Image(systemName: ref.added ? "checkmark.circle.fill" : "text.document")
-                            .foregroundStyle(ref.added ? Color.accentColor : supportingInk)
-                            .frame(width: scale.iconWidth)
-                            .accessibilityHidden(true)
-                    }
-                    VStack(alignment: .leading, spacing: scale.tightSpacing) {
-                        Text(verbatim: label).font(scale.font(preview ? .callout : .title3))
-                            .lineLimit(2).help(label)
-                            .accessibilityValue(ref.added ? PickerWords.text(.cited) : "")
-                        if let problem = ref.problem { Text(verbatim: problem).foregroundStyle(.red) }
-                    }
-                    .focusable()
-                    .focused($focusedReference, equals: ref.id)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
+                    Image(systemName: ref.added ? "checkmark.circle.fill" : "text.document")
+                        .foregroundStyle(ref.added ? Color.accentColor : supportingInk)
+                        .frame(width: scale.iconWidth)
+                        .accessibilityHidden(true)
+                    if scene.panel == nil {
                         if ref.menu.first?.buttons.contains("details") == true {
-                            activate("details", in: scene, on: .reference(reference: UInt64(index)))
-                        } else { focusedReference = ref.id }
-                    }
-                    .onMoveCommand { direction in
-                        if direction == .left || direction == .right {
-                            let next = index + (direction == .left ? -1 : 1)
-                            if line.references.indices.contains(next) { focusedReference = line.references[next].id }
-                            else if direction == .right { driver.window?.focusSearch() }
-                            return
+                            Button { activate("details", in: scene, on: spot) } label: { title }
+                                .buttonStyle(.plain)
+                                .accessibilityValue(ref.added ? PickerWords.text(.cited) : "")
+                                .help(PickerWords.text(.details))
+                                .focusable()
+                                .focused($focusedReference, equals: ref.id)
+                                .onMoveCommand { direction in
+                                    if direction == .left || direction == .right {
+                                        let next = index + (direction == .left ? -1 : 1)
+                                        if line.references.indices.contains(next) { focusedReference = line.references[next].id }
+                                        else if direction == .right { driver.window?.focusSearch() }
+                                    } else if ref.added, direction == .up || direction == .down {
+                                        driver.press(.reorder(reference: UInt64(index), steps: direction == .up ? -1 : 1), on: scene)
+                                    }
+                                }
+                        } else { title }
+                        Menu { referenceCommands(ref, in: scene, on: spot) } label: {
+                            Image(systemName: "ellipsis").frame(width: DesignTokens.target, height: DesignTokens.target)
                         }
-                        guard ref.added, direction == .up || direction == .down else { return }
-                        driver.press(.reorder(reference: UInt64(index), steps: direction == .up ? -1 : 1), on: scene)
-                    }
-                    Spacer(minLength: 0)
-                    shelfActions(ref, index: index, in: scene)
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .accessibilityLabel(PickerWords.text(.commands))
+                        .help(PickerWords.text(.commands))
+                    } else { title }
                 }
                 .frame(minHeight: scale.bodyPoints * 2 + scale.spacing)
+                .id(ref.id)
                 .contextMenu {
-                    ForEach(ref.menu.indices, id: \.self) { at in
-                        let group = ref.menu[at]
-                        Section {
-                            buttons(group.buttons, in: scene, on: .reference(reference: UInt64(index)))
-                        } header: {
-                            if let label = group.label { Text(verbatim: label) }
-                        }
-                    }
+                    if scene.panel == nil { referenceCommands(ref, in: scene, on: spot) }
+                }
+                if case let .details(close, examples, forms, locators, reference, order) = scene.panel,
+                   reference == UInt64(index) {
+                    DetailFields(driver: driver, scene: scene, ref: ref, index: reference,
+                                 locators: locators, forms: forms, examples: examples, order: order)
+                        .id("details-\(ref.id)")
+                        .formStyle(.columns)
+                        .padding(.leading, scale.iconWidth + scale.iconGap)
+                        .onSubmit { driver.press(.button(id: close, on: nil), on: scene) }
                 }
             }
         }
         .onAppear {
-            if let id = pendingReferenceFocus {
+            if scene.panel == nil, let id = pendingReferenceFocus {
                 pendingReferenceFocus = nil
                 if line.references.contains(where: { $0.id == id }) { focusedReference = id }
             }
         }
     }
 
-    private func shelfActions(_ ref: PickerReference, index: Int, in scene: PickerScene) -> some View {
-        let on = PickerSpot.reference(reference: UInt64(index))
-        let choices = ref.menu.first?.buttons ?? []
-        return HStack(spacing: scale.spacing) {
-            ForEach(choices.filter { $0 != "repeat" }, id: \.self) { id in
-                if (id == "details" || id.hasPrefix("remove:")), let spec = scene.buttons.first(where: { $0.id == id }) {
-                    RowButton(symbol: id == "details" ? "pencil" : "xmark.circle", title: spec.label, key: spec.keys.first) {
-                        activate(id, in: scene, on: on)
-                    }
-                    .foregroundStyle(supportingInk)
-                    .disabled(spec.off != nil)
-                } else {
-                    button(id, in: scene, on: on)
-                }
-            }
+    private func referenceCommands(_ ref: PickerReference, in scene: PickerScene, on spot: PickerSpot) -> some View {
+        ForEach(ref.menu.indices, id: \.self) { at in
+            let group = ref.menu[at]
+            Section { buttons(group.buttons.filter { $0 != "details" }, in: scene, on: spot) }
         }
-        .controlSize(scale.cardControlSize)
     }
 
     @ViewBuilder private func panelView(_ panel: PickerPanel, in scene: PickerScene) -> some View {
@@ -592,29 +588,32 @@ struct SceneBody: View {
                 .padding(.bottom, scale.tightSpacing)
                 .onChange(of: marked) { _, id in if let id { proxy.scrollTo(id) } }
             }
-        case let .details(close, examples, forms, locators, reference, order):
+        case let .details(close, _, _, _, reference, _):
             if let line = scene.citation, reference < UInt64(line.references.count) {
-                let ref = line.references[Int(reference)]
-                DetailFields(driver: driver, scene: scene, ref: ref, index: reference,
-                             locators: locators, forms: forms, examples: examples, order: order)
-                    .id(ref.id)
-                    .formStyle(.grouped)
-                    .scrollContentBackground(.hidden)
-                    .scrollBounceBehavior(.basedOnSize)
-            }
-            HStack(spacing: scale.iconGap) {
-                if let line = scene.citation, let text = line.text {
-                    quote
-                    citationText(line, in: nil)
-                        .lineLimit(2).truncationMode(.middle).help(text)
+                VStack(alignment: .leading, spacing: scale.tightSpacing) {
+                    if line.showsPreview {
+                        HStack(spacing: scale.iconGap) {
+                            quote
+                            citationText(line, in: nil)
+                                .lineLimit(2).truncationMode(.middle).help(line.text ?? "")
+                        }
+                    }
+                    ScrollViewReader { proxy in
+                        ScrollView { references(line, in: scene, preview: line.showsPreview) }
+                            .onAppear { proxy.scrollTo(line.references[Int(reference)].id, anchor: .top) }
+                    }
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, scale.rowPadding)
+                .padding(.vertical, scale.tightSpacing)
+                .background { shelfMaterial }
+            }
+            HStack {
+                Spacer()
                 if close != "escape" { button("escape", in: scene) }
-                button(close, in: scene).primaryActionStyle().layoutPriority(1)
+                button(close, in: scene).primaryActionStyle()
             }
             .buttonBorderShape(.capsule)
-            .padding(scale.rowPadding)
-            .background { shelfMaterial }
+            .padding(.horizontal, scale.spacing)
         case let .ask(ids, changes, sends, text, title):
             if let changes {
                 AdditionReview(title: title, changes: changes, text: text, sends: sends)

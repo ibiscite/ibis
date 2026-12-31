@@ -86,7 +86,6 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     var changedTarget: Bool { focus.changed }
     var suspended: Bool { focus.suspended }
     private var lastSize: PickerSize?
-    private let referenceTitle = NSTextField(labelWithString: "")
     private var closing: AnyCancellable?
     private var screens: AnyCancellable?
     var pickerIsOpen: Bool { isVisible || opening }
@@ -135,10 +134,6 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         minSize = NSSize(width: 480, height: 320)
         search.addArrangedSubview(field)
         search.addArrangedSubview(menuSearch)
-        referenceTitle.isHidden = true
-        referenceTitle.lineBreakMode = .byTruncatingTail
-        referenceTitle.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        search.addArrangedSubview(referenceTitle)
         libraryButton.isBordered = false
         libraryButton.imagePosition = .imageOnly
         libraryButton.target = self
@@ -177,7 +172,8 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         // Results and the citation scroll inside the space left by the search fields.
         // Their changing ideal size must not resize the hosting view.
         bodyView.sizingOptions = []
-        bodyView.widthAnchor.constraint(equalTo: search.widthAnchor).isActive = true
+        // Search leaves the stack while editing. Keep the shelf pinned to the window.
+        bodyView.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -2 * DesignTokens.gapRelated).isActive = true
         bodyView.setContentHuggingPriority(.defaultLow, for: .vertical)
         bodyView.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         contentView = FloatingSurface(content: stack)
@@ -447,7 +443,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
     private var activeSearch: NSSearchField { menuSearch.isHidden ? field : menuSearch }
 
     func focusSearch() {
-        if referenceTitle.isHidden { makeFirstResponder(activeSearch) }
+        if !search.isHidden { makeFirstResponder(activeSearch) }
     }
     func refuse(_ text: String) { NoticeHUD.shared.show(text) }
     func assign(_ text: String, selected: Bool) {
@@ -478,17 +474,13 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         field.font = font
         menuSearch.font = font
         field.setSearchPrompt(scene.field.prompt)
-        let wasEditing = !referenceTitle.isHidden
-        if case let .details(_, _, _, _, index, _) = scene.panel,
-           let refs = scene.citation?.references, index < UInt64(refs.count) {
-            referenceTitle.stringValue = refs[Int(index)].label
-            referenceTitle.toolTip = referenceTitle.stringValue
-            referenceTitle.font = font
-            referenceTitle.isHidden = false
+        let wasEditing = search.isHidden
+        if case .details = scene.panel { search.isHidden = true }
+        else { search.isHidden = false }
+        if search.isHidden {
             field.isHidden = true
             menuSearch.isHidden = true
         } else if case let .menu(_, filter, _, _, _, title) = scene.panel {
-            referenceTitle.isHidden = true
             if menuSearch.isHidden || menuSearch.placeholderAttributedString?.string != title {
                 menuSearch.stringValue = filter
                 field.isHidden = true
@@ -498,12 +490,11 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
             menuSearch.setSearchPrompt(title)
             menuSearch.setAccessibilityLabel(title)
         } else if !menuSearch.isHidden || wasEditing {
-            referenceTitle.isHidden = true
             field.isHidden = false
             menuSearch.isHidden = true
-            focusSearch()
+            if !wasEditing || !store.referencesExpanded { focusSearch() }
         }
-        let active = referenceTitle.isHidden ? activeSearch : referenceTitle
+        let active = activeSearch
         if scene.panel == nil, field.stringValue.isEmpty,
            let button = scene.buttons.first(where: { $0.id == "cmd-ChooseLibrary" }), let symbol = button.symbol {
             libraryButton.image = NSImage(systemSymbolName: symbol, accessibilityDescription: button.label)
@@ -589,7 +580,7 @@ final class CitationWindow: NSPanel, NSWindowDelegate, NSSearchFieldDelegate {
         // A focused control owns Return. Only the active search editor may
         // accept the selected command or deliver a citation.
         if flags.isEmpty, [36, 76].contains(event.keyCode) {
-            guard referenceTitle.isHidden, let editor = activeSearch.currentEditor(), editor === firstResponder else { return false }
+            guard !search.isHidden, let editor = activeSearch.currentEditor(), editor === firstResponder else { return false }
         }
         if event.keyCode == 53 {
             guard !event.isARepeat else { return true }

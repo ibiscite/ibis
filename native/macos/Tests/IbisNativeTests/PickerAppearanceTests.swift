@@ -140,7 +140,7 @@ final class PickerAppearanceTests: XCTestCase {
         store.pressButton("details", on: .reference(reference: 0))
         try await eventually { store.scene?.panel != nil }
         XCTAssertEqual(panel.frame, frame)
-        XCTAssertTrue(panel.field.isHidden, "The paper title replaces Search during editing.")
+        XCTAssertTrue(panel.field.isHidden, "Search is hidden while the paper is open for editing.")
         store.pressButton("escape")
         try await eventually { store.scene?.panel == nil }
         panel.contentView?.layoutSubtreeIfNeeded()
