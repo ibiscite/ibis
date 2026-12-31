@@ -1938,6 +1938,12 @@ impl Session {
             tour_step: None,
             announcement: None,
         };
+        // Its button is grey, and Return does nothing: the reason stands where the matches would.
+        if let Some(why) = self.search_refusal().filter(|_| self.panel.is_none())
+            && let Some(empty) = &mut scene.empty
+        {
+            empty.detail = Some(empty.detail.take().map_or(why.clone(), |old| format!("{why}\n{old}")));
+        }
         if !practice && self.panel.is_none() && self.review.is_none() && self.paper.is_none() && self.reading.is_none()
         {
             self.commands(&screen, &mut scene, &mut bindings);
@@ -1972,6 +1978,12 @@ impl Session {
             bindings.retain(|binding| allowed(&binding.0));
             scene.footer.clear();
             scene.row_menus.clear();
+            // A page is typed and Return ends it, as in any one-line field.
+            if let Some(PickerPanel::Details { close, .. }) = &scene.panel
+                && let Some(done) = scene.buttons.iter_mut().find(|b| b.id == *close)
+            {
+                done.keys.extend(key("Return", vec![]));
+            }
         }
         if !self.embedded() {
             self.shortcuts(

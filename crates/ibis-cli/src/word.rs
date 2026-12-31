@@ -750,6 +750,12 @@ fn edit(
             "bibliography" => "Inserted the bibliography.",
             _ => refreshed(written, restyle, from_library),
         };
+        // The first line is what was done. Every other line is something to settle.
+        let done = std::iter::once(done.to_owned())
+            .chain((restyle && tracked).then(|| "Track Changes doesn't show this.".into()))
+            .chain(style_back)
+            .collect::<Vec<_>>()
+            .join(" ");
         writeln!(output, "{done}").and_then(|()| {
             if outdated {
                 writeln!(
@@ -767,18 +773,12 @@ fn edit(
             if let Some(stale) = stale {
                 writeln!(output, "{stale}")?;
             }
-            if restyle && tracked {
-                writeln!(output, "Track Changes doesn't show this.")?;
-            }
             for message in held_words(&left) {
                 writeln!(output, "{message}")?;
             }
             let kept = kept - held;
             if kept > 0 {
                 writeln!(output, "Left {kept} field(s) as they were: edited by hand.")?;
-            }
-            if let Some(back) = style_back {
-                writeln!(output, "{back}")?;
             }
             Ok(())
         })

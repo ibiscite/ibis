@@ -206,9 +206,11 @@ public sealed partial class PickerWindow
                     return new PickerOutcomeFailed();
                 }
                 var (ok, report) = await WordPane.DocumentAsync(request, target.Window, document?.Identity, closing.Token);
-                // Windows may keep a notification to itself: a refusal is said in the picker.
-                if (!ok && report != SettingsDeclaration.Text("claim-word-unknown"))
-                    return new PickerOutcomeText(report);
+                // Windows may keep a notification to itself: a refusal is said in the picker, and so is
+                // what is left to settle, such as a citation kept in the old style. Each has its own line.
+                string[] said = report.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (ok ? said.Length > 1 : report != SettingsDeclaration.Text("claim-word-unknown"))
+                    return new PickerOutcomeText(string.Join(' ', said));
                 notificationArea?.Notify(report);
                 return ok ? new PickerOutcomeDone() : new PickerOutcomeFailed();
             },

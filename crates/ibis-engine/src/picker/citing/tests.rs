@@ -639,6 +639,20 @@ fn focus_follows_one_occurrence_and_backspace_follows_the_style() {
 }
 
 #[test]
+fn a_page_typed_alone_says_why_return_does_nothing() {
+    let mut desk = Desk::new(LIBRARY);
+    desk.search("atlas");
+    desk.press(Press::Add);
+    desk.search("p. 12");
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    let cite = scene.buttons.iter().find(|b| b.id == "cite").unwrap();
+    let why = cite.off.clone().unwrap();
+    assert_eq!(why, "Clear the search to cite the reference you chose.");
+    let said = scene.empty.unwrap().detail.unwrap();
+    assert!(said.starts_with(&why), "{said}");
+}
+
+#[test]
 fn a_removed_page_stays_off_until_typed_again() {
     let mut desk = Desk::new(LIBRARY);
     desk.search("atlas");
@@ -651,6 +665,17 @@ fn a_removed_page_stays_off_until_typed_again() {
         ibis_core::contract::LocatorTerm::Page,
         PickerDetails::default(),
     ));
+    let scene = desk.session.scene(None, false, "APA", &[]);
+    let Some(ibis_core::contract::picking::PickerPanel::Details { close, .. }) = &scene.panel else {
+        panic!("the details are open")
+    };
+    let done: Vec<_> = scene
+        .buttons
+        .iter()
+        .filter(|b| b.keys.iter().any(|k| k.key == "Return" && k.modifiers.is_empty()))
+        .map(|b| &b.id)
+        .collect();
+    assert_eq!(done, [close]);
     let closed = desk.press(Press::Escape);
     assert_eq!(page(&closed.citation[0]), None);
     assert_eq!(closed.citation[0].details.prefix.as_deref(), Some("see"));
