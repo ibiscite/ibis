@@ -13,6 +13,13 @@ internal sealed class CitationDetailsEditor
     private readonly ComboBox form = new() { DisplayMemberPath = nameof(PickerForm.Name), Visibility = Visibility.Collapsed };
     private readonly TextBox before;
     private readonly TextBox after;
+    private readonly Grid pair = new()
+    {
+        ColumnSpacing = DesignTokens.GapGroup,
+        ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() },
+        RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
+    };
+    private double textScale = 1;
     private readonly Action<PickerDetailControl, LocatorTerm, PickerDetails> changed;
     private PickerDetails details;
     private bool showingForms;
@@ -24,7 +31,7 @@ internal sealed class CitationDetailsEditor
     private LocatorTerm kindTerm;
     internal bool Composing { get; private set; }
     private readonly TextBlock example = Themed.SecondaryText();
-    internal StackPanel Content { get; } = new() { Width = 300, Spacing = DesignTokens.GapRelated };
+    internal StackPanel Content { get; } = new() { Spacing = DesignTokens.GapRelated };
 
     internal CitationDetailsEditor(ulong place, PickerReference reference, PickerRow? row, PickerLocator[] locators,
         bool showItemType, Action<FrameworkElement> trackText, Action<PickerDetailControl, LocatorTerm, PickerDetails> changed, Action composing)
@@ -70,7 +77,10 @@ internal sealed class CitationDetailsEditor
 
         before = TextField("before", "beforeExample", details.Prefix);
         after = TextField("after", "afterExample", details.Suffix);
-        Content.Children.Add(SurroundingText(before, after));
+        Grid.SetColumn(after, 1);
+        pair.Children.Add(before);
+        pair.Children.Add(after);
+        Content.Children.Add(pair);
         form.Header = SettingsDeclaration.Text("showAs");
         AutomationProperties.SetName(form, (string)form.Header);
         example.TextWrapping = TextWrapping.Wrap;
@@ -79,6 +89,8 @@ internal sealed class CitationDetailsEditor
         Content.Children.Add(new PickerFooter { Children = { form, example } });
         foreach (var element in new FrameworkElement[] { title, locatorKind, locatorValue, before, after, form, example })
             trackText(element);
+        before.Loaded += (_, _) => Reflow(textScale);
+        pair.SizeChanged += (_, _) => Reflow(textScale);
 
         locatorKind.SelectionChanged += (_, _) =>
         {
@@ -154,30 +166,20 @@ internal sealed class CitationDetailsEditor
         showingForms = false;
     }
 
-    private static Grid SurroundingText(TextBox before, TextBox after)
+    internal void Reflow(double systemTextScale)
     {
-        var pair = new Grid
-        {
-            ColumnSpacing = DesignTokens.GapGroup,
-            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() },
-            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
-            Children = { before, after },
-        };
-        // Leave room for a short phrase at the chosen text size. Move the same
-        // editors so resizing keeps the caret, composition and engine tab order.
+        textScale = systemTextScale;
+        if (pair.ActualWidth <= 0) return;
+        // FontSize includes the picker preference. WinUI applies Windows text scaling at layout.
         const double fieldWidthInEms = 14;
-        Grid.SetColumn(after, 1);
-        pair.SizeChanged += (_, args) =>
-        {
-            bool stack = args.NewSize.Width < 2 * fieldWidthInEms * before.FontSize + pair.ColumnSpacing;
-            if (stack == (Grid.GetRow(after) == 1)) return;
-            pair.RowSpacing = stack ? DesignTokens.GapRelated : 0;
-            Grid.SetColumnSpan(before, stack ? 2 : 1);
-            Grid.SetColumnSpan(after, stack ? 2 : 1);
-            Grid.SetColumn(after, stack ? 0 : 1);
-            Grid.SetRow(after, stack ? 1 : 0);
-        };
-        return pair;
+        bool stack = pair.ActualWidth < 2 * fieldWidthInEms * before.FontSize * textScale + pair.ColumnSpacing;
+        if (stack == (Grid.GetRow(after) == 1)) return;
+        // Move the same editors to preserve caret, composition and engine tab order.
+        pair.RowSpacing = stack ? DesignTokens.GapRelated : 0;
+        Grid.SetColumnSpan(before, stack ? 2 : 1);
+        Grid.SetColumnSpan(after, stack ? 2 : 1);
+        Grid.SetColumn(after, stack ? 0 : 1);
+        Grid.SetRow(after, stack ? 1 : 0);
     }
 
     private static TextBox TextField(string label, string example, string? text)

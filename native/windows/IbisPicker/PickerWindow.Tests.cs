@@ -403,7 +403,7 @@ public sealed partial class PickerWindow
         ShowDensity(paper, hit);
         ShowRowWords(row, hit);
         if (paper.MinHeight != ReferenceHeight || line.Visibility != Visibility.Visible || about.Visibility != Visibility.Collapsed ||
-            title.MaxLines != (ReadingScale > 1 ? 2 : 1) || row.Children[0] is not StackPanel { VerticalAlignment: VerticalAlignment.Center } words || !words.Children.Contains(title) ||
+            title.MaxLines != PickerResult.TitleLines(density, ReadingScale) || row.Children[0] is not StackPanel { VerticalAlignment: VerticalAlignment.Center } ||
             !hit.ToString().Contains(source.KindLabel))
             throw new InvalidOperationException("Centre a three-line match and keep the type in the spoken label.");
         var plain = new PickerResult(source);
@@ -421,10 +421,16 @@ public sealed partial class PickerWindow
         if (plain.Byline != original || original.Contains("Book") || data.Byline != "\u2068Dataset\u2069 · " + original)
             throw new InvalidOperationException("Switching the type off must restore the byline, and datasets get one type.");
         var previous = density;
+        density = Density.Small;
+        ShowRowWords(row, plain);
+        var metadata = (Grid)row.FindName("RowMetadata");
+        if (Grid.GetRow(metadata) != 0 || Grid.GetColumn(metadata) != 1 || title.MaxLines != 1)
+            throw new InvalidOperationException("Small rows keep the byline alongside the title.");
         density = Density.Large;
         ShowDensity(paper, plain);
         ShowRowWords(row, plain);
-        if (paper.MinHeight != ReferenceHeight || about.Visibility != Visibility.Visible || about.Text != source.About ||
+        if (Grid.GetRow(metadata) != 1 || Grid.GetColumn(metadata) != 0 ||
+            paper.MinHeight != ReferenceHeight || about.Visibility != Visibility.Visible || about.Text != source.About ||
             about.MaxLines != 2 || about.TextWrapping != TextWrapping.Wrap)
             throw new InvalidOperationException("A large row must leave two lines for its abstract.");
         ShowRowWords(row, hit);

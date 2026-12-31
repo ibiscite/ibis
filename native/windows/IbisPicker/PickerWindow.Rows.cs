@@ -193,7 +193,9 @@ public sealed partial class PickerWindow
             buttons.Visibility = Shown(buttons.Children.Count > 0);
         }
         double scale = ReadingScale;
-        title.MaxLines = result.IsCommand ? 0 : scale > 1 ? 2 : 1;
+        if (row.FindName("RowText") is Grid text && row.FindName("RowMetadata") is Grid metadata)
+            PickerResult.ArrangeText(text, metadata, density);
+        title.MaxLines = result.IsCommand ? 0 : PickerResult.TitleLines(density, scale);
         if (result.Row.Citation is { } citation)
             ShowDisplay(title, citation, result.Row.Title, singleLine: true);
         else if (title.Text != result.Row.Title)
@@ -219,7 +221,7 @@ public sealed partial class PickerWindow
             ShowFoundWords(sentence, FromFoundWord(found.Words, scale), found.Place);
             sentence.Visibility = Visibility.Visible;
         }
-        about.Text = !result.IsCommand && density == Density.Large && found is null ? result.Row.About ?? "" : "";
+        about.Text = result.About(density);
         about.Visibility = about.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 

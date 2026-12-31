@@ -118,7 +118,7 @@ public sealed partial class PickerWindow
                         scene.Citation?.References.ElementAtOrDefault((int)current.Reference)?.Id == reference.Id)
                         Press(new PickerTouchDetails(control, details, kind, panel.Reference));
                 }, () => Press(new PickerTouchComposing()));
-            opened.Content.Width = double.NaN;
+            opened.Reflow(appearance.TextScaleFactor);
             opened.Content.Margin = new Thickness(DesignTokens.GapGroup, DesignTokens.GapRelated, DesignTokens.GapGroup, 0);
             // The button at the bottom of the window closes it too. One is enough.
             if (panel.Close != scene?.Main && Named(panel.Close) is { } close)
@@ -201,7 +201,7 @@ public sealed partial class PickerWindow
     private string filter = "";
     private bool filterWaiting;
     private (string Id, Gesture? At)? menuClick;
-    private (string? Label, string? Sample) shownSample;
+    private string? shownSample;
 
     // Letters typed after the keys for Commands or formats, before the menu is drawn. They belong to it, not to the search.
     private string? heldForMenu;
@@ -500,16 +500,14 @@ public sealed partial class PickerWindow
     {
         string? key = preview is null ? null :
             System.Text.Json.JsonSerializer.Serialize(preview, EngineContractJson.Default.PickerFormatPreviewResult);
-        string? label = preview != null && scene?.Panel is PickerPanelMenu menu ? Named(menu.Marked)?.Label : null;
-        if (shownSample == (label, key)) return;
-        shownSample = (label, key);
+        // A command such as Pin can have focus without changing the sample.
+        if (shownSample == key) return;
+        shownSample = key;
         SampleViewport.Visibility = Shown(preview is not null);
         Grid.SetColumnSpan(MenuList, preview is null ? 2 : 1);
         SampleViewport.ChangeView(null, 0, null, true);
         Sample.Children.Clear();
         if (preview is null) return;
-        if (label != null)
-            Sample.Children.Add(PanelText(label, "BodyStrongTextBlockStyle"));
         var sample = preview.Sample;
         if (preview.Citation is { } citation)
         {
