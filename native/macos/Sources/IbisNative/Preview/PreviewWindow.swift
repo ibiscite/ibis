@@ -1043,7 +1043,6 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
         window.reader = reader
         window.keepSize(showing: Self.content(reader))
         window.toolbarStyle = .unified
-        window.titleVisibility = .hidden
         window.contentMinSize = NSSize(width: 580, height: 400)
         window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -1114,7 +1113,8 @@ private struct PreviewRoot: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $reader.columns) {
             sidebar
-                .navigationSplitViewColumnWidth(min: 150, ideal: 210, max: 350)
+                .navigationSplitViewColumnWidth(min: MacLayout.homeSidebarWidth.lowerBound,
+                                                ideal: MacLayout.homeSidebarWidth.upperBound, max: 350)
         } detail: {
             VStack(spacing: 0) {
                 if reader.showFind { findBar }
@@ -1126,6 +1126,7 @@ private struct PreviewRoot: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
             .navigationTitle(reader.title)
+            .navigationSubtitle(detailWidth >= 500 ? byline : "")
         }
         .foldsSidebar($reader.columns, below: 650)
         .sheet(item: $reader.linking, onDismiss: reader.linkClosed) { state in
@@ -1137,21 +1138,6 @@ private struct PreviewRoot: View {
                     .disabled(reader.screen?.back != true)
                 Button(reader.word("forward"), systemImage: "chevron.forward") { reader.history(next: true) }
                     .disabled(reader.screen?.forward != true)
-            }
-            ToolbarItem(placement: .principal) {
-                VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-                    Text(reader.title).font(.headline)
-                    if detailWidth >= 500, !byline.isEmpty {
-                        HStack(spacing: DesignTokens.gapTight) {
-                            if let authors = reader.document?.authors { Text(authors) }
-                            if let year = reader.document?.year {
-                                Text((reader.document?.authors == nil ? "" : "· ") + year).fixedSize()
-                            }
-                        }
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    }
-                }
-                .lineLimit(1).help(byline)
             }
             if reader.isReady {
                 ToolbarItemGroup(placement: .primaryAction) {
@@ -1202,7 +1188,7 @@ private struct PreviewRoot: View {
     }
 
     private var byline: String {
-        [reader.document?.authors, reader.document?.year].compactMap { $0 }.joined(separator: " · ")
+        [reader.document?.authors, reader.document?.year].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func goToPage() {
@@ -1216,7 +1202,7 @@ private struct PreviewRoot: View {
             text.replacingOccurrences(of: "{" + pair.0 + "}", with: pair.1)
         }
         return Button(reader.word("find-count", args), action: goToPage)
-            .monospacedDigit().foregroundStyle(.secondary)
+            .monospacedDigit()
             .accessibilityLabel(spoken).help(reader.word("go-to-page"))
     }
 
@@ -1260,8 +1246,6 @@ private struct PreviewRoot: View {
                             ForEach(Array(reader.outline.enumerated()), id: \.offset) { index, entry in
                                 Text(entry.title)
                                     .fixedSize(horizontal: false, vertical: true)
-                                    .listRowInsets(EdgeInsets(top: DesignTokens.gapTight, leading: DesignTokens.gapSection,
-                                                              bottom: DesignTokens.gapTight, trailing: DesignTokens.gapGroup))
                                     .padding(.leading, CGFloat((Int(entry.level) - 1).clamped(to: 0...7)) * 9)
                                     .tag(index)
                             }
@@ -1276,14 +1260,12 @@ private struct PreviewRoot: View {
                             }
                         case .matches:
                             ForEach(Array(reader.matches.enumerated()), id: \.offset) { index, hit in
-                                Text(hit.snippet).fixedSize(horizontal: false, vertical: true).tag(index)
+                                Text(hit.snippet).fixedSize(horizontal: false, vertical: true)
+                                    .padding(.vertical, DesignTokens.gapTight).tag(index)
                             }
                         }
                     }
-                    .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
-                    .font(.body)
-                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .listStyle(.sidebar)
                     .environment(\.defaultMinListRowHeight, 32)
                     .onChange(of: sidebarSelection.wrappedValue, initial: true) { _, row in
                         if let row { sidebar.scrollTo(row) }
@@ -1364,22 +1346,32 @@ private struct PreviewRoot: View {
     }
 
     private var findBar: some View {
-        HStack {
+        let stacked = detailWidth < 500 || reader.screen?.scans != nil
+        let layout = stacked ? AnyLayout(VStackLayout(spacing: DesignTokens.gapRelated))
+                             : AnyLayout(HStackLayout(spacing: DesignTokens.gapRelated))
+        return layout {
             NativeTextField(text: reader.query, focusOnAttach: true, placeholder: reader.word("find-hint"),
                             label: reader.word("find-hint"), register: { reader.findField = $0 },
                             change: {
                                 reader.query = $0
                                 reader.find($0, moveToFirst: true)
                             })
-            if reader.searching { ProgressView().controlSize(.small) }
-            if let scans = reader.screen?.scans { Button(scans, action: reader.readScans) }
-            Text(reader.matchLabel).monospacedDigit()
-            Button(reader.word("previous-match"), systemImage: "chevron.up") { reader.stepMatch(-1) }
-                .labelStyle(.iconOnly).disabled(reader.screen?.hasHits != true)
-            Button(reader.word("next-match"), systemImage: "chevron.down") { reader.stepMatch(1) }
-                .labelStyle(.iconOnly).disabled(reader.screen?.hasHits != true)
-            Button(PickerWords.text(.readerCloseFind), systemImage: "xmark") { reader.closeFind() }
-                .labelStyle(.iconOnly)
+            HStack(spacing: DesignTokens.gapRelated) {
+                if reader.searching { ProgressView().controlSize(.small) }
+                if let scans = reader.screen?.scans { Button(scans, action: reader.readScans) }
+                Text(reader.matchLabel).monospacedDigit().foregroundStyle(supportingInk)
+                if stacked { Spacer(minLength: 0) }
+                ControlGroup {
+                    Button(reader.word("previous-match"), systemImage: "chevron.up") { reader.stepMatch(-1) }
+                        .help(reader.word("previous-match"))
+                    Button(reader.word("next-match"), systemImage: "chevron.down") { reader.stepMatch(1) }
+                        .help(reader.word("next-match"))
+                }
+                .disabled(reader.screen?.hasHits != true)
+                Button(PickerWords.text(.readerCloseFind), systemImage: "xmark") { reader.closeFind() }
+                    .help(PickerWords.text(.readerCloseFind))
+            }
+            .labelStyle(.iconOnly)
         }
         .padding(DesignTokens.gapRelated)
     }
