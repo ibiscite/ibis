@@ -271,13 +271,15 @@ public sealed partial class SettingsWindow : Window
                 var look = saved.Preferences;
                 var result = new PickerResult(saved.AppearanceSample) { ShowItemType = look.ShowItemType };
                 double scale = PickerWindow.ScaleFor(look.TextSize);
-                var byline = Themed.Note(result.Byline);
+                string summary = look.Density == Density.Large && result.Row.About is { Length: > 0 } about
+                    ? $"{result.Byline}\n{about}" : result.Byline;
+                var byline = Themed.Note(summary);
                 byline.FontSize = DesignTokens.BylineText * scale;
                 var sample = new SettingsCard { MinHeight = PickerWindow.RowHeight(look.Density, scale),
                     Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale,
                         FontWeight = result.TitleWeight, TextWrapping = TextWrapping.Wrap },
                     Description = byline };
-                AutomationProperties.SetName(sample, $"{result.Row.Title} {result.Byline}");
+                AutomationProperties.SetName(sample, $"{result.Row.Title} {summary}");
                 parent.Children.Add(sample);
                 return sample;
             default:

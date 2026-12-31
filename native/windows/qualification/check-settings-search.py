@@ -14,6 +14,7 @@ AUTHORS = "Show authors"
 EMAIL = "Email for Unpaywall"
 WORD_FIELDS = "Editable citations in Word"
 KEY_FORMAT = "Default key format"
+PLACEMENT = "Where Ibis opens"
 NO_MATCH = "zzibisqualificationzz"
 TIPS = "Show tips"
 COPY_CONFIRMATION = "Show copy confirmation"
@@ -73,19 +74,27 @@ def exercise(app, env, module, driver, pictures):
             driver.text(query)
             return start
 
-        def search_for(label):
+        def no_match(query):
+            focus_search()
+            type_query(query)
+            suggestion = f"No settings match ‘\u2068{query}\u2069’"
+            wait(process, lambda: state(suggestion=suggestion).get("suggestion"), f"no Windows Settings result for {query}")
+            press(check.ENTER)
+            wait(process, lambda: not state(suggestion=suggestion).get("suggestion"), "no-match list to close")
+
+        def search_for(label, query=None):
             focus_search()
             # An earlier result list can contain the same label below its first
             # entry. Let it close before using Down on the new query.
             press(check.CTRL, 0x41)
             press(check.BACKSPACE)
             wait(process, lambda: not state(suggestion=label).get("suggestion"), "old search to clear")
-            started = type_query(label.lower())
+            started = type_query(query or label.lower())
             wait(process, lambda: state(suggestion=label).get("suggestion"), label, interval=.01)
             return (monotonic() - started) * 1000
 
-        def find_hit(label):
-            results_ms = search_for(label)
+        def find_hit(label, query=None):
+            results_ms = search_for(label, query)
             started = monotonic()
             press(DOWN)
             press(check.ENTER)
@@ -139,11 +148,7 @@ def exercise(app, env, module, driver, pictures):
             if pictures:
                 capture_window(window, process.pid, pictures / f"{layout}.png")
 
-            focus_search()
-            type_query(NO_MATCH)
-            no_match = f"No settings match ‘\u2068{NO_MATCH}\u2069’"
-            wait(process, lambda: state(suggestion=no_match).get("suggestion"), "the no-matches suggestion")
-            press(check.ENTER)
+            no_match(NO_MATCH)
             if state().get("page") != opened["page"]:
                 raise AssertionError("Submitting a query with no matches changed the Settings page")
 
@@ -236,17 +241,13 @@ def exercise(app, env, module, driver, pictures):
             picker_switch(COPIED_TEXT, "Off")
             change_switch("show_copied_text", True)
 
-            for key in ("picker_placement", "monochrome_menu_bar"):
-                focus_search()
-                type_query(key)
-                no_match = f"No settings match ‘\u2068{key}\u2069’"
-                wait(process, lambda: state(suggestion=no_match).get("suggestion"),
-                     f"no Windows Settings search result for {key}")
-                press(check.ENTER)
+            phase = f"checking {layout} platform-specific settings"
+            find_hit(PLACEMENT, "picker_placement")
+            wait(process, lambda: (s := state()).get("page") == "General" and s.get("focus") == PLACEMENT,
+                 f"General with {PLACEMENT} focused")
+            no_match("monochrome_menu_bar")
 
             phase = f"closing {layout} Settings"
-            # Citing is a top-level page. Back only exists inside a detail.
-            wait(process, lambda: not state(suggestion=no_match).get("suggestion"), "no-match list to close")
             if layout == "narrow" and state().get("searchVisible"):
                 press(check.ESCAPE)
                 wait(process, lambda: not state().get("searchVisible"), "the navigation pane to close")
