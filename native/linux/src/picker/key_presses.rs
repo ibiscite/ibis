@@ -130,9 +130,23 @@ impl Picker {
             return if repeat && is_return(key) { Stop } else { Proceed };
         }
         let mods = mods & gtk::accelerator_get_default_mod_mask();
+        if !repeat {
+            self.commands_on_open.take();
+        }
         if key == gdk::Key::Escape {
             self.escapes.set(self.escapes.get().wrapping_add(1));
             self.menu_return.take();
+        }
+        // The search field can take focus before the new opening has its own
+        // buttons. Only defer Commands. Never replay a citation or a row key.
+        let key = keys::latin(key, code, mods);
+        if let Some(scene) = self.scene.borrow().as_deref()
+            && Some(scene.opening) != self.opening.get()
+            && !repeat
+            && matches!(shortcut(scene, key, mods, false), Some(Shortcut::Button("cmd-Actions")))
+        {
+            self.commands_on_open.set(Some((key, mods)));
+            return Stop;
         }
         // A refused opening has no scene to supply a Close button.
         if self.opening.get().is_none() {
@@ -146,9 +160,11 @@ impl Picker {
             }
             return Proceed;
         }
-        let key = keys::latin(key, code, mods);
         let drawn = self.scene.borrow();
         let Some(scene) = drawn.as_deref() else { return Proceed };
+        if Some(scene.opening) != self.opening.get() {
+            return Proceed;
+        }
         let at = Drawn::new(scene, self);
         let focus = self.search.root().and_then(|root| root.focus());
         let searching = focus
@@ -322,6 +338,26 @@ impl Picker {
             used(button);
         }
         Stop
+    }
+
+    /// Check the new binding before letting the shortcut open Commands.
+    pub(super) fn open_commands_if_requested(self: &Rc<Self>, scene: &PickerScene) {
+        if let Some((key, mods)) = self.commands_on_open.take()
+            && scene.panel.is_none()
+            && !self.composing.get()
+            && self.search.is_mapped()
+            && matches!(shortcut(scene, key, mods, false), Some(Shortcut::Button("cmd-Actions")))
+            && scene.buttons.iter().any(|b| b.id == "cmd-Actions" && b.off.is_none())
+        {
+            self.expect_menu(scene.opening);
+            self.press(
+                Drawn::new(scene, self),
+                PickerTouch::Button {
+                    id: "cmd-Actions".into(),
+                    on: None,
+                },
+            );
+        }
     }
 
     /// A list takes the focus for a row even when the row can't have it, and
