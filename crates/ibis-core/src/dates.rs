@@ -84,7 +84,7 @@ pub fn from_raw(raw: &str) -> Value {
 
 /// "c2017", "cop. 2017", "© 2017" and "[2017]" are how a library writes 2017.
 /// "c. 1850" is about 1850 and stays.
-fn without_copyright(raw: &str) -> &str {
+pub fn without_copyright(raw: &str) -> &str {
     let text = raw.trim();
     let text = text
         .strip_prefix('[')
