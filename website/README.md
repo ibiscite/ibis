@@ -29,10 +29,12 @@ Run the offline build and download tests with `node --test website/tests/*.test.
 They check the Worker with invented release data and inspect the published
 headers, sitemap, canonical URLs and robots rules.
 
-Run the Get page layout and keyboard checks with Playwright's Chromium:
+Run the picker, clipboard, download and keyboard checks in Chromium. CI uses
+the same Playwright package as the editor panes. To use an installed browser,
+set `CHROMIUM` to its executable path and skip the browser install.
 
 ```sh
-npm install --prefix website --no-save --package-lock=false playwright-core@1.61.1
+npm install --prefix website --no-save --package-lock=false playwright-core@1.63.0
 npm exec --prefix website -- playwright-core install chromium
 node website/tests/browser.mjs
 ```
