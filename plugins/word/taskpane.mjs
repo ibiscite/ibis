@@ -814,9 +814,6 @@ export function mountPane(page, office, word, host, platform) {
     row.append(body, actions, preview);
     return row;
   }
-  pdfQuery.addEventListener("keydown", event => {
-    if (event.key === "Enter" && !event.isComposing && event.keyCode !== 229) event.preventDefault();
-  }, { capture: true });
   pdfQuery.addEventListener("input", () => {
     clearTimeout(pdfSearch);
     pdfSearch = undefined;

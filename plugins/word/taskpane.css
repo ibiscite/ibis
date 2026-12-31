@@ -207,14 +207,9 @@ kbd {
 .shelf-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .shelf-actions > [appearance="primary"] { margin-inline-start: auto; }
 .shelf-actions > .count { align-self: center; }
-#insert-form {
-  display: flex;
-  flex-direction: column;
-  min-block-size: 0;
-}
 /* Use the content's height for short lists. On a shallow pane only the area
    between Search and delivery scrolls, including the citation fields. */
-#insert-form > .scroller { flex: 0 1 auto; }
+#cite > .scroller { flex: 0 1 auto; }
 .cite-footer, .document-shelf {
   display: flex;
   flex-direction: column;
@@ -249,7 +244,7 @@ kbd {
   .shelf, .scroller, .search-band { padding: 4px 8px; }
   #tabs { padding-inline: 0; }
   #tabs fluent-tab { padding-inline: 4px; font-size: var(--fontSizeBase200); }
-  #insert-form .citation-fields { gap: 4px; }
+  .citation-fields { gap: 4px; }
   #insert-form .preview { padding: 4px 8px; }
   #basket-items > li { padding: 0; }
   .row-year { font-size: var(--fontSizeBase100); }

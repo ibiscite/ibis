@@ -139,18 +139,18 @@ test("Excel resets the disabled Insert Citation label after closing Commands", {
   const query = page.locator("#query input");
   const insert = page.locator("#insert");
   await page.waitForFunction(() => document.querySelector("#query").control?.hasAttribute("aria-expanded"));
-  const label = await insert.locator("span").textContent();
+  const label = await insert.locator("[data-word=insert]").textContent();
   assert.equal(label, "Insert Citation");
   assert.ok(await insert.isDisabled());
   await query.press("Control+k");
   const commands = page.locator("#library-search > input.query");
   await commands.fill("Sort by Relevance");
-  await page.waitForFunction(() => document.querySelector("#insert span").textContent.includes("Relevance"));
+  await page.waitForFunction(() => document.querySelector("#insert [data-word=insert]").textContent.includes("Relevance"));
   await commands.press("Escape");
   await commands.waitFor({ state: "hidden" });
   await insert.waitFor();
   assert.ok(await insert.isDisabled());
-  assert.equal(await insert.locator("span").textContent(), label);
+  assert.equal(await insert.locator("[data-word=insert]").textContent(), label);
   await page.context().close();
 });
 
@@ -215,6 +215,9 @@ test("the picker names the library and holds the removal receipt under the point
   assert.deepEqual(pauses.map(p => [p.say, p.paused]), [[say, true], [say, false]]);
   await undo.click();
   await page.locator("#basket-items .basket-item").waitFor();
+  await page.locator("#insert").click();
+  await page.waitForFunction(() => word.main.length > 0);
+  assert.deepEqual(await texts(page), ["(Vale, 2024)"]);
 });
 
 test("a short pane keeps insertion visible with a long citation and open preferences", { skip }, async () => {
