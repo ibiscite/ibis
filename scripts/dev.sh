@@ -311,7 +311,10 @@ case "$system:$command" in
     # This provider test runs twice beside its own CLI, profile and mock launcher.
     if [[ $command == check ]]; then bash native/linux/search/check.sh; fi
     app=(off_desktop dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk")
-    if [[ $command == try ]]; then and_files "$(dirname "$gtk")/ibis" "${app[@]}"; else "${app[@]}"; fi ;;
+    if [[ $command == check ]]; then "${app[@]}"; exit; fi
+    app+=(--gen "$(cargo_executable ibis-gen -p ibis -p ibis-gen)")
+    if [[ -n ${1:-} ]]; then "${app[@]}" --only "$1"; exit; fi
+    and_files "$(dirname "$gtk")/ibis" "${app[@]}" ;;
 
   windows:build)
     ibis=$(cargo_executable ibis -p ibis -p ibis-native-ffi -p ibis-gen)
