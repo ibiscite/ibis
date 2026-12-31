@@ -310,8 +310,8 @@ public sealed partial class SettingsWindow : Window
             card.Press = () => Turn(new SettingsActPress(link.Id, number));
             card.Tag = link.Id;
             card.Content = new TextBlock { Text = line.Trailing, MaxWidth = 180, TextWrapping = TextWrapping.Wrap };
-            AutomationProperties.SetItemStatus(card, line.Trailing);
-            AutomationProperties.SetAutomationId(card, $"SettingsLink{line.Origin}");
+            AutomationProperties.SetItemStatus(card, line.Selected == true ? description : line.Trailing);
+            AutomationProperties.SetAutomationId(card, line.Origin == null ? $"SettingsDetail/{line.Id}" : $"SettingsLink{line.Origin}");
             return card;
         }
         var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };

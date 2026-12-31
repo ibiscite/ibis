@@ -301,8 +301,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                 return @{ backFocused = $back.Current.HasKeyboardFocus }
             }
             if ($ReviewQuery.detailChoice) {
-                $name = "Select $([char]0xB7) $($ReviewQuery.detailChoice)"
-                $choice = Find-Named $name ([System.Windows.Automation.ControlType]::Button)
+                # Format choices are whole, invokable Settings cards.
+                $choice = Find-Named $ReviewQuery.detailChoice
+                if ($choice -and -not $choice.GetCurrentPropertyValue($a::IsInvokePatternAvailableProperty)) {
+                    return @{ detailChoiceVisible = $false; reason = 'Choice is not invokable' }
+                }
                 $layout = Find-Id 'Layout'
                 if (-not $choice -or -not $layout) { return @{ detailChoiceVisible = $false } }
                 $bounds = $choice.Current.BoundingRectangle

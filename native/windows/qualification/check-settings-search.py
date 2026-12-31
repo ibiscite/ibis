@@ -200,10 +200,10 @@ def exercise(app, env, module, driver, pictures):
                 return detail.get("detailChoiceVisible")
 
             try:
-                wait(process, choice_visible, "Suggested format's Select button in the detail viewport")
+                wait(process, choice_visible, "the Suggested format row in the detail viewport")
             except AssertionError as error:
-                raise AssertionError(f"{error}; last button and viewport: {detail}") from error
-            print(f"{layout}: the key format detail's Select button is fully visible", flush=True)
+                raise AssertionError(f"{error}; last row and viewport: {detail}") from error
+            print(f"{layout}: the key format detail's Suggested format row is fully visible", flush=True)
 
             phase = f"checking {layout} Picker controls and their dependency"
             picker_switch(TIPS, "On")
