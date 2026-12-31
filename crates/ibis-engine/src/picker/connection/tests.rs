@@ -1672,7 +1672,10 @@ fn restyling_word_only_offers_document_styles_and_names_the_actual_style() {
         "document":{"kind":"word","style":"ieee"}}}));
     let original = p.search(opening, 1, "atlas");
     let menu = p.touch(&original, button("cmd-WordRestyle"), 1);
-    assert_eq!(json!(menu.panel)["about"], "Restyle Document · Now IEEE");
+    assert_eq!(
+        json!(menu.panel)["about"],
+        "Restyle Document · Now \u{2068}IEEE\u{2069}"
+    );
     assert!(menu.buttons.iter().any(|b| b.id == "style-apa"));
     assert!(
         !menu
