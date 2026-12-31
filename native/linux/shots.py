@@ -795,6 +795,11 @@ def capture(binary, scenario, appearance, out):
                         settle()
                         if scenario["id"] == "settings-libraries":
                             check_online_grant(settings)
+                        elif scenario["id"] == "settings-picker":
+                            check.wait(lambda: any("Shorelines in Motion" in check.plain(node.name)
+                                                   and node.getState().contains(pyatspi.STATE_SHOWING)
+                                                   for node in check.walk(settings)),
+                                       "Picker settings did not show the live reference sample")
                 if scenario["id"] == "welcome":
                     capture_welcome(desktop, app.pid, out, appearance, opened)
                     return
