@@ -15,7 +15,7 @@ namespace IbisPicker;
 
 public sealed partial class SettingsWindow : Window
 {
-    private readonly Func<string, Task<SettingsHit[]?>> search;
+    private readonly Func<string, Func<bool>, Task<SettingsHit[]?>> search;
     private readonly Func<Task<bool>> copyDiagnostics;
     private readonly Action<SettingsResult> confirmSaved;
     private readonly Dictionary<SettingsPageId, NavigationViewItem> pages = [];
@@ -24,8 +24,6 @@ public sealed partial class SettingsWindow : Window
     private readonly CancellationTokenSource closing = new();
     private readonly Dictionary<string, string> drafts = [], unsubmitted = [];
     private readonly TextBox filter = new();
-    private readonly StackPanel content = new() { Spacing = DesignTokens.GapTight,
-        Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage) };
     private PickerEngine? engine;
     private SettingsScreen? screen;
     private SettingsRowId? returnRow;
@@ -40,7 +38,7 @@ public sealed partial class SettingsWindow : Window
     internal bool ShowsLibrarySetup => screen?.Open == SettingsPageId.Libraries;
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId?> chooseFile,
-        Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
+        Action reloadLibrary, OpeningShortcutHost opening, Func<string, Func<bool>, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
         Func<Task<bool>> copyDiagnostics, Action<SettingsResult> confirmSaved, Action reviewAiAdditions)
     {
         InitializeComponent();
@@ -57,7 +55,8 @@ public sealed partial class SettingsWindow : Window
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile);
         Rows.ZoteroWeb = () => ShowDetailWhenReady(SettingsPageId.Libraries, new SettingsDetailTargetZoteroWeb());
         Rows.OnSaved = () => { if (!active && Rows.Saved != null) Turn(new SettingsActRefresh()); };
-        Layout.Content = content;
+        content.Spacing = DesignTokens.GapTight;
+        content.Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage);
         filter.TextChanged += async (_, _) =>
         {
             if (drawing || filter.Text == filterQuery || filter.Parent == null) return;
@@ -202,7 +201,13 @@ public sealed partial class SettingsWindow : Window
                 AutomationProperties.SetName(fold, group.Title);
                 content.Children.Add(fold);
             }
-            else if (group.Title != null) panel.Children.Add(Themed.Heading(group.Title));
+            else if (group.Title != null)
+            {
+                var heading = Themed.Heading(group.Title);
+                // The page title already provides the first section's top inset.
+                if (panel.Children.Count == 0) heading.Margin = new Thickness(0, 0, 0, DesignTokens.GapTight);
+                panel.Children.Add(heading);
+            }
             foreach (var row in group.Rows)
             {
                 Control? control = row.Parts is [SettingsPartNative native] ? Native(panel, row, native.Slot, updates)
@@ -245,8 +250,8 @@ public sealed partial class SettingsWindow : Window
 
         void Show()
         {
-            if (!Rows.IsClosed && next == screen)
-                target!.StartBringIntoView(new() { AnimationDesired = false, VerticalAlignmentRatio = .5 });
+            if (!Rows.IsClosed && next == screen && target!.IsLoaded)
+                VisibleRow(target).StartBringIntoView(new() { AnimationDesired = false, VerticalAlignmentRatio = .5 });
         }
 
         void Left(object sender, RoutedEventArgs args)
@@ -254,6 +259,23 @@ public sealed partial class SettingsWindow : Window
             content.SizeChanged -= Follow;
             target!.LostFocus -= Left;
         }
+    }
+
+    // Keep the description with the focused editor. A tall card must still let
+    // the individual fields scroll into view on a short screen.
+    private FrameworkElement VisibleRow(FrameworkElement editor)
+    {
+        for (DependencyObject? node = editor; node != null && node != content;
+             node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
+            if (node is SettingsCard card && card.ActualHeight <= Layout.ViewportHeight) return card;
+        return editor;
+    }
+
+    private void RowFocused(object sender, RoutedEventArgs args)
+    {
+        if (args.OriginalSource is not Control { FocusState: FocusState.Keyboard } editor) return;
+        var row = VisibleRow(editor);
+        if (row != editor) row.StartBringIntoView(new() { AnimationDesired = false });
     }
 
     private Control? Native(Panel parent, SettingsLine line, SettingsSlot slot, SettingsUpdates updates)
@@ -523,8 +545,9 @@ public sealed partial class SettingsWindow : Window
         // Don't let Down and Return choose a result from the previous query.
         sender.Header = sender.ItemsSource = null;
         if (query.Length == 0) return null;
-        var hits = await search(query);
-        if (Rows.IsClosed || revision != searchRevision) return null;
+        bool Current() => !Rows.IsClosed && revision == searchRevision;
+        var hits = await search(query, Current);
+        if (!Current()) return null;
         sender.Header = SettingsDeclaration.Text("settings-matching", query);
         sender.ItemsSource = hits switch
         {

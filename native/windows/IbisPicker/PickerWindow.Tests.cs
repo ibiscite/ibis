@@ -126,8 +126,8 @@ public sealed partial class PickerWindow
             double edge = picker.SearchArea.Padding.Left + picker.SearchMarkSlot.Width +
                 picker.SearchMarkSlot.Margin.Right + picker.Search.Padding.Left;
             if (picker.SearchArea.BorderThickness.Bottom != 0 || edge != picker.EmptySearchKeys.Margin.Left ||
-                edge != picker.PreviewStrip.Padding.Left || edge != picker.CitationFooter.Padding.Left)
-                throw new InvalidOperationException("Search, paper and citation must share a leading edge without a search divider.");
+                edge != picker.PreviewStrip.Padding.Left || picker.CitationFooter.Padding.Left != picker.CitationFooter.Padding.Right)
+                throw new InvalidOperationException("Align Search and citation text. Keep the actions inset equally on both sides.");
             picker.CheckPaperRows(edge);
             var sentence = new TextBlock();
             PreviewWireWords[] words = [new(false, new string('x', 72)), new(true, "lantern")];
@@ -269,6 +269,21 @@ public sealed partial class PickerWindow
         if (menuMark is not null || menuReturn is not null)
             throw new InvalidOperationException("Changing the action while its mark is pending must cancel Return.");
 
+        var work = new PickerReference(true, new(), "first", new("vale", "test"), "Shore", LocatorTerm.Page, []);
+        var shelf = Scene(citation: new([work], false, Text: "(Vale, 2026)"));
+        Search.Text = "";
+        Draw(shelf);
+        if (referencesOpen || PanelArea.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Adding a reference must leave the shelf folded.");
+        ToggleReferences();
+        if (!referencesOpen || Grid.GetRow(PreviewStrip) >= Grid.GetRow(PanelArea) ||
+            SuggestionArea.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("The shelf must head its references.");
+        ToggleReferences();
+        Draw(shelf);
+        if (referencesOpen || Grid.GetRow(PreviewStrip) <= Grid.GetRow(Results))
+            throw new InvalidOperationException("A refreshed preview must stay below the results after collapse.");
+
         Draw(Scene(stays: true));
         if (MenuArea.Visibility != Visibility.Collapsed || Results.Visibility != Visibility.Visible ||
             AppWindow.Presenter is not OverlappedPresenter { IsAlwaysOnTop: true })
@@ -406,6 +421,13 @@ public sealed partial class PickerWindow
         ShowRowWords(row, hit);
         if (about.Visibility != Visibility.Collapsed || line.Visibility != Visibility.Visible)
             throw new InvalidOperationException("A matching sentence replaces the abstract.");
+        var highlight = line.Inlines.Last();
+        ShowRowWords(row, hit);
+        if (!ReferenceEquals(line.Inlines.Last(), highlight))
+            throw new InvalidOperationException("Moving the selection must keep an unchanged match's formatted runs.");
+        ShowRowWords(row, new PickerResult(source with { Sentence = new("In the PDF", [new(true, "shore")]) }));
+        if (line.Inlines.Last() is not Run { Text: "shore" })
+            throw new InvalidOperationException("A recycled match must show the new search hit.");
         density = previous;
         ShowDensity(paper, plain);
         ShowRowWords(row, plain);

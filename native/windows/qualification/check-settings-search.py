@@ -160,6 +160,19 @@ def exercise(app, env, module, driver, pictures):
                                          s.get("targetFocused") else None),
                        "exact Show authors toggle focus on Ibis Picker", interval=.01)
             focus_ms = (monotonic() - started) * 1000
+            if layout == "narrow":
+                previous = driver.resize(window, 360, 420)
+                try:
+                    wait(process, lambda: state(target=AUTHORS, checkRow=True).get("rowVisible"),
+                         "the focused switch and its entire card after shrinking Settings")
+                    if pictures:
+                        capture_window(window, process.pid, pictures / "compact-focus.png")
+                    for keys, label in (((check.TAB,), "Show year"), ((check.SHIFT, check.TAB), AUTHORS)):
+                        press(*keys)
+                        wait(process, lambda: state(target=label, checkRow=True).get("rowVisible"),
+                             f"the whole {label} card after keyboard navigation")
+                finally:
+                    driver.resize(window, *previous)
             print(f"{layout}: no matches kept {opened['page']}; Show authors focused its toggle; "
                   f"typing to result {results_ms:.0f} ms, Down/Enter to focus {focus_ms:.0f} ms, "
                   f"one UIA snapshot {uia_ms:.0f} ms", flush=True)

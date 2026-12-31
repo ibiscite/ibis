@@ -6,12 +6,6 @@
     <Grid x:Name="Layout" PreviewKeyDown="PickerKeyDown" PreviewKeyUp="PickerKeyUp" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
           AllowDrop="True" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
         <Grid.Resources>
-            <!-- Only the search area exposes the popup backdrop. -->
-            <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
-            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
-            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
-            <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="Transparent" />
-            <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
             <Style x:Key="PeekSurface" TargetType="Border">
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorFlyoutBrush}" />
@@ -26,10 +20,19 @@
         </Grid.RowDefinitions>
         <!-- Text starts at 48: 16 + 24 mark + 8 gap, 28 + 20 for rows, 28 + 4 + 16 for headings. -->
         <Grid x:Name="SearchArea" Padding="{StaticResource PickerSearchAreaInset}" Background="Transparent">
+            <!-- Only the search field blends into the backdrop. Editors need native field and focus chrome. -->
+            <Grid.Resources>
+                <SolidColorBrush x:Key="TextControlBackground" Color="Transparent" />
+                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent" />
+                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent" />
+                <SolidColorBrush x:Key="TextControlBackgroundDisabled" Color="Transparent" />
+                <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+            </Grid.Resources>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="2*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <TextBox x:Name="Search" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Grid.Column="1"
                      FontSize="{StaticResource SearchText}"
@@ -41,24 +44,39 @@
                      TextChanging="QueryChanged" BeforeTextChanging="HoldForMenu"
                      TextCompositionStarted="CompositionStarted"
                      TextCompositionEnded="CompositionEnded" />
-            <TextBox x:Name="MenuFilter" Grid.Column="1" Visibility="Collapsed" FontSize="{StaticResource SearchText}"
+            <TextBox x:Name="MenuFilter" Grid.Column="1" Grid.ColumnSpan="3" Visibility="Collapsed" FontSize="{StaticResource SearchText}"
                      Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Padding="{StaticResource PickerSearchTextInset}"
                      IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" BorderThickness="0"
                      TextChanging="FilterChanged" TextCompositionStarted="CompositionStarted" TextCompositionEnded="CompositionEnded" />
             <ProgressRing x:Name="Searching" Grid.Column="2" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
+            <Grid x:Name="LibraryLine" Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center"
+                  Visibility="Collapsed" ColumnSpacing="{StaticResource GapRelated}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <FontIcon x:Name="LibraryIcon" Glyph="&#xE8F1;" FontSize="14" VerticalAlignment="Center"
+                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
+                <StackPanel Grid.Column="1">
+                    <TextBlock x:Name="LibraryName" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                               TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryCaptionTextBlockStyle}" />
+                    <TextBlock x:Name="ResultCount" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                               TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryCaptionTextBlockStyle}" />
+                </StackPanel>
+            </Grid>
             <!-- Keep the query on the title column even with no mark. -->
             <Grid x:Name="SearchMarkSlot" Width="24" Margin="{StaticResource GapRelatedRightInset}"
                   VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
                 <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
-                            ShowAsMonochrome="True" Height="24" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            ShowAsMonochrome="True" Height="24" Foreground="{ThemeResource PickerMarkBrush}"
                             AutomationProperties.AccessibilityView="Raw" />
                 <SymbolIcon x:Name="MagnifierMark" Symbol="Find" Visibility="Collapsed"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
             </Grid>
         </Grid>
         <!-- When even one row and the wrapped actions exceed the work area, scroll below Search. -->
-        <ScrollViewer x:Name="BodyViewport" Grid.Row="1" HorizontalScrollMode="Disabled" Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                      HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch">
+        <ScrollViewer x:Name="BodyViewport" Grid.Row="1" HorizontalScrollMode="Disabled" Background="{ThemeResource LayerFillColorDefaultBrush}"
+                      HorizontalScrollBarVisibility="Disabled" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Top">
             <Grid x:Name="PickerBody">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -68,16 +86,6 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <StackPanel x:Name="SuggestionArea">
-                    <Grid x:Name="LibraryLine" Visibility="Collapsed" ColumnSpacing="{StaticResource GapRelated}">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="LibraryName" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" TextTrimming="CharacterEllipsis"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
-                        <TextBlock x:Name="ResultCount" Grid.Column="1" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
-                    </Grid>
                     <local:PickerFooter x:Name="SearchTools" Margin="{StaticResource PickerGroupHeadingInset}" Visibility="Collapsed" />
                     <ScrollViewer x:Name="FilterRow" Visibility="Collapsed" HorizontalScrollMode="Auto"
                                   HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" VerticalScrollBarVisibility="Disabled">
@@ -130,7 +138,8 @@
                             </GroupStyle.HeaderContainerStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate x:DataType="local:PickerResultGroup">
-                                    <Grid Margin="{StaticResource PickerGroupHeadingInset}" ColumnSpacing="{StaticResource GapGroup}">
+                                    <Grid Visibility="{x:Bind CaptionVisibility, Mode=OneWay}"
+                                          Margin="{StaticResource PickerGroupHeadingInset}" ColumnSpacing="{StaticResource GapGroup}">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
@@ -225,28 +234,31 @@
                 <!-- What lies over the list: the references of the citation, the fields of one, or a question. -->
                 <ScrollViewer x:Name="PanelArea" Padding="{StaticResource PickerDetailsInset}" Visibility="Collapsed"
                               HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                    <StackPanel Spacing="{StaticResource GapTight}">
-                        <TextBlock x:Name="ExpandedCitation" Visibility="Collapsed" FontSize="16" TextWrapping="Wrap"
-                                   IsTextSelectionEnabled="True" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
-                        <StackPanel x:Name="PanelContent" Spacing="{StaticResource GapTight}" />
-                    </StackPanel>
+                    <StackPanel x:Name="PanelContent" Spacing="{StaticResource GapTight}" />
                 </ScrollViewer>
                 <!-- Commands, formats or files to choose from. Search filters them. -->
                 <Grid x:Name="MenuArea" Visibility="Collapsed">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition x:Name="SampleColumn" Width="0" />
+                    </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
+                        <RowDefinition x:Name="SampleRow" Height="0" />
                     </Grid.RowDefinitions>
-                    <StackPanel x:Name="MenuHeading" Margin="{StaticResource PickerGroupHeadingInset}">
+                    <StackPanel x:Name="MenuHeading" Grid.ColumnSpan="2" Margin="{StaticResource PickerFormatsInset}">
                         <TextBlock x:Name="MenuTitle" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                    AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <TextBlock x:Name="MenuAbout" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Visibility="Collapsed"
-                                   TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    Style="{StaticResource CaptionTextBlockStyle}" />
                     </StackPanel>
-                    <ScrollViewer x:Name="SampleViewport" Grid.Row="2" MaxHeight="156" Visibility="Collapsed">
-                        <StackPanel x:Name="Sample" Margin="{StaticResource PickerGroupHeadingInset}" Spacing="{StaticResource GapTight}" />
+                    <ScrollViewer x:Name="SampleViewport" Grid.Row="2" Visibility="Collapsed"
+                                  Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                                  CornerRadius="{StaticResource RadiusCard}" Margin="{StaticResource PickerFormatsInset}">
+                        <StackPanel x:Name="Sample" Padding="{StaticResource GapSectionInset}" Spacing="{StaticResource GapGroup}" />
                     </ScrollViewer>
                     <ListView x:Name="MenuList" Grid.Row="1" Padding="{StaticResource PickerResultsInset}" SelectionMode="Single"
                               IsItemClickEnabled="True" SingleSelectionFollowsFocus="False" ItemClick="MenuClicked">
@@ -262,12 +274,11 @@
                                Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
                                TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Grid x:Name="CitationLine" Padding="{StaticResource GapTightHorizontalInset}"
+                    <Grid x:Name="CitationLine"
                           Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                           BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                           CornerRadius="{StaticResource RadiusCard}">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
@@ -277,50 +288,38 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <Grid Grid.Row="1" Width="{StaticResource IconLead}" Margin="{StaticResource GapRelatedRightInset}"
-                              VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                            <Image x:Name="CitationQuote" Height="18" AutomationProperties.AccessibilityView="Raw">
-                                <Image.Source>
-                                    <SvgImageSource UriSource="ms-appx:///Assets/QuoteBeak.svg" />
-                                </Image.Source>
-                            </Image>
-                            <TextBlock x:Name="ContrastQuote" Text="“" Visibility="Collapsed" HorizontalAlignment="Center"
-                                       Style="{StaticResource TitleTextBlockStyle}" AutomationProperties.AccessibilityView="Raw" />
-                            <ProgressRing x:Name="CitationWriting" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
-                        </Grid>
-                        <TextBlock x:Name="Replaces" Grid.Column="1" Grid.ColumnSpan="2" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                        <TextBlock x:Name="Replaces" Grid.ColumnSpan="2" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                    Style="{StaticResource SecondaryCaptionTextBlockStyle}" Padding="{StaticResource GapTightVerticalInset}"
                                    TextWrapping="Wrap" Visibility="Collapsed" />
-                        <TextBlock x:Name="PagePreview" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Visibility="Collapsed"
+                        <TextBlock x:Name="PagePreview" Grid.Row="1" VerticalAlignment="Center" Visibility="Collapsed"
                                    FontSize="16" TextWrapping="Wrap" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" />
-                        <TextBlock x:Name="LeftOut" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                        <TextBlock x:Name="LeftOut" Grid.Row="2" Grid.ColumnSpan="2" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                    Style="{StaticResource SecondaryCaptionTextBlockStyle}" Padding="{StaticResource GapTightVerticalInset}"
                                    TextWrapping="Wrap" Visibility="Collapsed" />
-                        <TextBlock x:Name="CitationProblems" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                        <TextBlock x:Name="CitationProblems" Grid.Row="3" Grid.ColumnSpan="2" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                    Style="{StaticResource CitationProblemStyle}" Margin="{StaticResource GapTightBottomInset}"
                                    TextWrapping="Wrap" Visibility="Collapsed" />
-                        <Button x:Name="CitationPreviewButton" Grid.Row="1" Visibility="Collapsed" Padding="{StaticResource GapTightVerticalInset}"
+                        <Button x:Name="CitationPreviewButton" Grid.Row="1" Visibility="Collapsed" Padding="{StaticResource PickerCardInset}"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" VerticalAlignment="Center"
                                 Style="{StaticResource SubtleButtonStyle}" Click="CitationPreviewClicked">
                             <Grid ColumnSpacing="{StaticResource GapRelated}">
                                 <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock x:Name="Preview" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                <Image x:Name="CitationQuote" Width="16" Height="16" AutomationProperties.AccessibilityView="Raw">
+                                    <Image.Source><SvgImageSource UriSource="ms-appx:///Assets/QuoteBeak.svg" /></Image.Source>
+                                </Image>
+                                <ProgressRing x:Name="CitationWriting" Width="16" Height="16" IsActive="False" Visibility="Collapsed" />
+                                <TextBlock x:Name="Preview" Grid.Column="1" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                            VerticalAlignment="Center" FontSize="16" MaxLines="2"
                                            TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
-                                <Border x:Name="ReferencesBadge" Grid.Column="1" Visibility="Collapsed" VerticalAlignment="Center"
-                                        MinWidth="24" MinHeight="24" Padding="{StaticResource GapRelatedHorizontalInset}"
-                                        Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                                        BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" BorderThickness="1"
-                                        AutomationProperties.AccessibilityView="Raw">
-                                    <TextBlock x:Name="ReferencesLabel" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
-                                               Style="{StaticResource CaptionTextBlockStyle}" FontWeight="SemiBold"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
-                                </Border>
-                                <FontIcon x:Name="ShelfChevron" Grid.Column="2" Glyph="&#xE70D;" FontSize="12"
+                                <TextBlock x:Name="ReferencesLabel" Grid.Column="2" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                           Style="{StaticResource SecondaryCaptionTextBlockStyle}" VerticalAlignment="Center"
+                                           Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw" />
+                                <FontIcon x:Name="ShelfChevron" Grid.Column="3" Glyph="&#xE70D;" FontSize="12"
                                           VerticalAlignment="Center" Margin="{StaticResource GapTightHorizontalInset}"
                                           AutomationProperties.AccessibilityView="Raw" />
                             </Grid>
@@ -349,10 +348,14 @@
                          Margin="{StaticResource PickerNoticeInset}" Visibility="Collapsed" AutomationProperties.AutomationId="PickerNotice"
                          IsClosable="False" IsTabStop="False" />
                 <!-- One footer: the scene's buttons, the format, and the one accented button at the end. -->
-                <Border x:Name="CitationFooter" Padding="{StaticResource PickerFooterInset}"
+                <Border x:Name="CitationFooter" Padding="{StaticResource PickerFormatsInset}"
+                        BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0"
                         Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}">
                     <local:PickerFooter>
-                        <local:PickerFooter x:Name="FormatAction" />
+                        <DropDownButton x:Name="FormatChooser" VerticalAlignment="Center">
+                            <TextBlock x:Name="FormatName" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                       TextTrimming="CharacterEllipsis" />
+                        </DropDownButton>
                         <local:PickerFooter x:Name="FooterButtons" VerticalAlignment="Center" />
                         <TextBlock x:Name="FormatLabel" VerticalAlignment="Center" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                    TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

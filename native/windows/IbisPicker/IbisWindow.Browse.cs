@@ -290,6 +290,22 @@ public sealed partial class IbisWindow
     {
         bool open = libraryPane != LibraryPaneKind.None;
         bool alone = open && NarrowLibrary;
+        // Capture focus before collapsing the list or swapping Close and Back.
+        // Resizing must leave a search or an inspector editor uninterrupted.
+        Button? restoreFocus = null;
+        if (open && LibraryPane.Visibility == Visibility.Visible &&
+            alone != (LibraryBack.Visibility == Visibility.Visible) && LibraryBrowser.XamlRoot is { } root)
+        {
+            for (var node = FocusManager.GetFocusedElement(root) as DependencyObject; node != null && node != LibraryBody;
+                 node = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(node))
+            {
+                if (alone && (node == LibraryRows || node == LibraryEmpty || node == LibraryPaneClose))
+                    restoreFocus = LibraryBack;
+                else if (!alone && node == LibraryBack)
+                    restoreFocus = LibraryPaneClose;
+                if (restoreFocus != null) break;
+            }
+        }
         double width = LibraryBrowser.ActualWidth;
         // Give the command bar a finite width so its overflow menu can protect the search field.
         LibraryCommands.MaxWidth = Math.Max(48, width - LibraryHeader.ColumnDefinitions[0].MaxWidth
@@ -308,7 +324,7 @@ public sealed partial class IbisWindow
         LibraryCard.Visibility = libraryPane == LibraryPaneKind.Card ? Visibility.Visible : Visibility.Collapsed;
         LibraryReport.Visibility = libraryPane == LibraryPaneKind.Check ? Visibility.Visible : Visibility.Collapsed;
         LibraryPaneTitle.Text = libraryPane == LibraryPaneKind.Card ? "" : libraryPane == LibraryPaneKind.Check ? libraryReportTitle : libraryView is null ? "" : SettingsDeclaration.Text("home-local-details");
-
+        restoreFocus?.Focus(FocusState.Programmatic);
     }
 
     /// <summary>What an ability shows, whichever it is.</summary>

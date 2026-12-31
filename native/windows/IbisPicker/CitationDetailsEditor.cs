@@ -23,7 +23,7 @@ internal sealed class CitationDetailsEditor
     private readonly List<(PickerDetails Details, LocatorTerm Kind)> pending;
     private LocatorTerm kindTerm;
     internal bool Composing { get; private set; }
-    private readonly TextBlock example = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock example = Themed.SecondaryText();
     internal StackPanel Content { get; } = new() { Width = 300, Spacing = DesignTokens.GapRelated };
 
     internal CitationDetailsEditor(ulong place, PickerReference reference, PickerRow? row, PickerLocator[] locators,
@@ -36,8 +36,11 @@ internal sealed class CitationDetailsEditor
         pending = [(details, kindTerm)];
         this.changed = changed;
 
-        var title = new TextBlock { Text = reference.Label, TextWrapping = TextWrapping.Wrap, MaxLines = 2 };
+        var title = new TextBlock { Text = reference.Label, TextWrapping = TextWrapping.Wrap, MaxLines = 2,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] };
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
+        ToolTipService.SetToolTip(title, reference.Label);
         Content.Children.Add(title);
         if (row is not null)
         {
@@ -67,12 +70,13 @@ internal sealed class CitationDetailsEditor
 
         before = TextField("before", "beforeExample", details.Prefix);
         after = TextField("after", "afterExample", details.Suffix);
-        Content.Children.Add(before);
-        Content.Children.Add(after);
+        Content.Children.Add(SurroundingText(before, after));
         form.Header = SettingsDeclaration.Text("showAs");
         AutomationProperties.SetName(form, (string)form.Header);
-        Content.Children.Add(form);
-        Content.Children.Add(example);
+        example.TextWrapping = TextWrapping.Wrap;
+        example.VerticalAlignment = VerticalAlignment.Bottom;
+        example.Margin = new Thickness(0, 0, 0, DesignTokens.GapTight);
+        Content.Children.Add(new PickerFooter { Children = { form, example } });
         foreach (var element in new FrameworkElement[] { title, locatorKind, locatorValue, before, after, form, example })
             trackText(element);
 
@@ -127,7 +131,12 @@ internal sealed class CitationDetailsEditor
         return next < 0 || next >= fields.Length ? close() : fields[next].Focus(FocusState.Keyboard);
     }
 
-    internal void FocusLocator() => locatorValue.Focus(FocusState.Programmatic);
+    internal void FocusLocator()
+    {
+        // At the end of a long citation, reveal the other fields along with the caret.
+        if (locatorValue.Focus(FocusState.Programmatic))
+            Content.StartBringIntoView(new() { AnimationDesired = false });
+    }
 
     internal void ShowForms(PickerForm[] choices, FormDetails? examples)
     {
@@ -143,6 +152,32 @@ internal sealed class CitationDetailsEditor
             FocusLocator();
         form.Visibility = choices.Length > 1 ? Visibility.Visible : Visibility.Collapsed;
         showingForms = false;
+    }
+
+    private static Grid SurroundingText(TextBox before, TextBox after)
+    {
+        var pair = new Grid
+        {
+            ColumnSpacing = DesignTokens.GapGroup,
+            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() },
+            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition { Height = GridLength.Auto } },
+            Children = { before, after },
+        };
+        // Leave room for a short phrase at the chosen text size. Move the same
+        // editors so resizing keeps the caret, composition and engine tab order.
+        const double fieldWidthInEms = 14;
+        Grid.SetColumn(after, 1);
+        pair.SizeChanged += (_, args) =>
+        {
+            bool stack = args.NewSize.Width < 2 * fieldWidthInEms * before.FontSize + pair.ColumnSpacing;
+            if (stack == (Grid.GetRow(after) == 1)) return;
+            pair.RowSpacing = stack ? DesignTokens.GapRelated : 0;
+            Grid.SetColumnSpan(before, stack ? 2 : 1);
+            Grid.SetColumnSpan(after, stack ? 2 : 1);
+            Grid.SetColumn(after, stack ? 0 : 1);
+            Grid.SetRow(after, stack ? 1 : 0);
+        };
+        return pair;
     }
 
     private static TextBox TextField(string label, string example, string? text)

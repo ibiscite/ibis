@@ -502,6 +502,10 @@ enum Found {
 }
 
 impl Found {
+    fn connected(&self) -> bool {
+        matches!(self, Self::Connected(_) | Self::Plugin)
+    }
+
     fn entry(&self) -> Option<&Value> {
         match self {
             Self::Connected(entry) | Self::Stale(entry) | Self::Different(entry) => Some(entry),
@@ -1129,7 +1133,7 @@ fn settings_app(home: &Home, app: &AgentApp) -> SettingsAiApp {
             Some((Connect, "ai-apps-replace")),
         ),
     };
-    let connected = matches!(app.state, Connected | Plugin);
+    let connected = app.planned.connected();
     let request = |operation, label| SettingsAiAction {
         label: crate::catalogue::say(None, label, &[]),
         request: SettingsAiChangeRequest {
@@ -1177,7 +1181,14 @@ fn visible(app: &AgentApp) -> bool {
 
 /// Whether pausing AI access would stop anything: an app here has Ibis set up.
 pub(crate) fn any_connected() -> bool {
-    Home::here().is_some_and(|home| settings(&home).apps.iter().any(|app| app.connected))
+    Home::here().is_some_and(|home| home.any_connected())
+}
+
+impl Home {
+    // Checking visibility needs neither installation discovery nor a proposed setup command.
+    pub(crate) fn any_connected(&self) -> bool {
+        CLIENTS.iter().any(|client| state(client, self).connected())
+    }
 }
 
 pub(crate) fn settings(home: &Home) -> SettingsAiResult {

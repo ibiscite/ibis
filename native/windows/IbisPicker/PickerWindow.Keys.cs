@@ -123,16 +123,14 @@ public sealed partial class PickerWindow
         if (pressed == "Control+c" && (focused is TextBlock { SelectedText.Length: > 0 } ||
             focused is TextBox { SelectionLength: > 0 } box && !(searchSelectionIsSeeded && box == Search)))
             return false;
-        // Automatic rows are ordinary content. Only an explicitly opened
-        // disclosure consumes Escape and blocks Return from Search.
-        if (pressed == "Escape" && referenceChoice is true)
+        if (pressed == "Escape" && referencesOpen)
         {
             if (!repeat)
                 ToggleReferences();
             return true;
         }
-        if (referenceChoice is true && pressed == "Return") return true;
-        if (focused is Button part && PanelContent.Children.IndexOf(part) is >= 0 and var place && MovePart(place, pressed, repeat))
+        if (referencesOpen && pressed == "Return") return true;
+        if (referencesOpen && focused is Button { Parent: Grid line } && PanelContent.Children.IndexOf(line) is >= 0 and var place && MovePart(place, pressed, repeat))
             return true;
         // The menu is on its way. Return must not cite from the list it covers.
         if (heldForMenu is not null && shown.Panel is not PickerPanelMenu && pressed is "Return" or "Up" or "Down")

@@ -128,7 +128,7 @@ pub(crate) fn read(
         Target::RememberedApp { app } => remembered(saved, Some(app))?,
         Target::AppFormat { app } => app_formats(saved, app, query.clone())?,
         Target::Assistants {} => assistant_list(assistants()?, false, engine),
-        Target::AssistantGrants {} => assistant_list(assistants()?, true, engine),
+        Target::AssistantGrants {} => assistant_grants(assistants()?, engine),
         Target::Assistant { id } => assistant(assistants()?, &id, saved.preferences.online_actions)?,
         Target::Import {} => backup(true),
         Target::ImportPreflight { file } => {
@@ -1248,6 +1248,10 @@ fn remembered(saved: &SettingsResult, target: Option<AppId>) -> Result<Page, Eng
     Ok(Page::new("settings-remembered", rows).search("settings-list-search"))
 }
 
+pub(crate) fn assistant_grants(result: SettingsAiResult, engine: &crate::Engine) -> Page {
+    assistant_list(result, true, engine)
+}
+
 fn assistant_list(result: SettingsAiResult, grants_only: bool, engine: &crate::Engine) -> Page {
     let mut rows = Vec::new();
     for app in &result.apps {
@@ -1906,6 +1910,13 @@ fn licence(id: Option<String>) -> Result<Page, EngineError> {
 }
 
 impl Page {
+    pub(crate) fn has_grants(&self) -> bool {
+        self.groups
+            .iter()
+            .flat_map(|group| &group.rows)
+            .any(|row| row.id != "empty")
+    }
+
     pub(crate) fn new(title: &str, rows: Vec<Row>) -> Self {
         Self {
             title: crate::catalogue::say(None, title, &[]),

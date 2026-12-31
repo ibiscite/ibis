@@ -24,6 +24,7 @@ public sealed partial class PickerWindow
         EnableDrag(PagePreview);
         Search.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => searchSelectionIsSeeded = false), true);
         TrackFlyout(rowMenu);
+        BindButton(FormatChooser, () => scene?.FormatButton);
         BindButton(MainButton, () => MainButton.Tag as string);
         var closeNotice = TrackGesture(NoticeBar, () => scene?.Says.FirstOrDefault()?.Close);
         NoticeBar.CloseButtonClick += (_, _) => closeNotice();
@@ -50,7 +51,11 @@ public sealed partial class PickerWindow
     {
         bool cited = scene?.Citation?.Text != next.Citation?.Text || scene?.Format != next.Format;
         TellOutside(next);
-        if (scene?.Field.Typed != next.Field.Typed) referenceChoice = null;
+        if (scene?.Field.Typed != next.Field.Typed)
+        {
+            referencesOpen = false;
+            detailsOrigin = null;
+        }
         scene = next;
         ApplyLook(density);
         demo?.Observe(next);
@@ -95,7 +100,11 @@ public sealed partial class PickerWindow
         ShowProgress();
         LibraryName.Text = shown?.Library ?? "";
         ResultCount.Text = shown?.Count ?? "";
-        LibraryLine.Visibility = Shown(LibraryName.Text.Length > 0 || ResultCount.Text.Length > 0);
+        LibraryIcon.Visibility = LibraryName.Visibility = Shown(LibraryName.Text.Length > 0);
+        ResultCount.Visibility = Shown(ResultCount.Text.Length > 0);
+        LibraryLine.Visibility = Shown(shown?.Panel == null && (LibraryName.Text.Length > 0 || ResultCount.Text.Length > 0));
+        ToolTipService.SetToolTip(LibraryLine, LibraryName.Text.Length == 0 ? null :
+            $"{SettingsDeclaration.Text("picker-library-region")} · {LibraryName.Text}");
         ShowButtons(SearchTools, Named(shown?.SearchTools));
         SearchTools.Visibility = Shown(SearchTools.Children.Count > 0);
         ShowFilters(shown?.Filters ?? []);
@@ -237,6 +246,8 @@ public sealed partial class PickerWindow
         }
         if (accent)
             made.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+        else if (icons || keys)
+            made.Style = (Style)Application.Current.Resources["SubtleButtonStyle"];
         if (keys && key.Length > 0)
         {
             var cap = new TextBlock { Text = key, VerticalAlignment = VerticalAlignment.Center, Opacity = accessibility.HighContrast ? 1 : 0.7 };
@@ -289,10 +300,10 @@ public sealed partial class PickerWindow
         ShowButtons(FooterButtons, Named(shown?.Footer.Where(id => id != shown.Main)), keys: true);
         FormatLabel.Text = shown?.Format ?? "";
         var format = Named(shown?.FormatButton);
-        ShowButtons(FormatAction, format is null ? [] : [format with { Short = shown!.Format }]);
-        if (FormatAction.Children.FirstOrDefault() is Button chooser)
-            AutomationProperties.SetAutomationId(chooser, "FormatChooser");
-        FormatAction.Visibility = Shown(format is not null);
+        FormatChooser.Visibility = Shown(format is not null);
+        FormatName.Text = FormatLabel.Text;
+        if (format != null)
+            Describe(FormatChooser, format with { Short = shown!.Format }, format.Keys.FirstOrDefault() is { } chord ? PickerKeys.Shown(chord) : "");
         FormatLabel.Visibility = Shown(format is null && FormatLabel.Text.Length > 0);
         ToolTipService.SetToolTip(FormatLabel, FormatLabel.Text);
         var main = Named(shown?.Main);
@@ -417,6 +428,7 @@ public sealed partial class PickerWindow
         Grid.SetRow(NoticeBar, Results.Visibility == Visibility.Visible ? Grid.GetRow(Results) : FooterRow(PickerFooterBand.Notice));
         ShowHint();
         ShowStatusLine();
+        FitBody();
     }
 
     /// <summary>The keys for an empty search, over the first group, or alone where no group carries them.</summary>
@@ -436,7 +448,9 @@ public sealed partial class PickerWindow
     /// </summary>
     private void ShowStatusLine()
     {
-        bool citation = CitationPreviewButton.Visibility == Visibility.Visible;
+        // The format sample already shows the proposed citation. The old style's
+        // shelf is not actionable while a menu owns the list.
+        bool citation = scene?.Panel is not PickerPanelMenu && CitationPreviewButton.Visibility == Visibility.Visible;
         string text = remark ?? "";
         bool said = remark is not null && Status.Text != text;
         Status.Text = text;

@@ -104,18 +104,21 @@ public sealed partial class PickerWindow
         rowDown = null;
         var at = down?.At ?? Drawn();
         if (down is { } hit && (hit.Row != result || at?.Scene != scene.Number)) return;
+        AutomationProperties.SetName(rowMenu, result.Row.Title);
         FillMenu(rowMenu, place.Groups, new PickerSpotRow(row), at);
         rowMenu.ShowAt(Results.ContainerFromItem(result) as FrameworkElement ?? Search);
     }
 
     /// <summary>A group with a name is a menu of its own.</summary>
-    private void FillMenu(MenuFlyout menu, PickerButtonGroup[] groups, PickerSpot spot, Gesture? start)
+    private void FillMenu(MenuFlyout menu, PickerButtonGroup[] groups, PickerSpot spot, Gesture? start, string? referenceId = null)
     {
         menu.Items.Clear();
         foreach (var group in groups)
         {
             var items = menu.Items;
-            if (group.Label is { } label)
+            // A result's sole group names the paper anchoring the flyout.
+            // Its actions belong one key away, without a title-only submenu.
+            if (group.Label is { } label && !(spot is PickerSpotRow && groups.Length == 1))
             {
                 var submenu = new MenuFlyoutSubItem { Text = label };
                 menu.Items.Add(submenu);
@@ -134,7 +137,12 @@ public sealed partial class PickerWindow
                 AutomationProperties.SetHelpText(item, button.Off ?? button.Description ?? "");
                 if (button.Off is { } reason)
                     ToolTipService.SetToolTip(item, reason);
-                item.Click += (_, _) => Press(start, new PickerTouchButton(button.Id, spot));
+                item.Click += (_, _) =>
+                {
+                    // A flyout can close before the Details scene reaches the window.
+                    if (button.Id == "details") detailsOrigin = referenceId;
+                    Press(start, new PickerTouchButton(button.Id, spot));
+                };
                 items.Add(item);
             }
         }
@@ -157,6 +165,8 @@ public sealed partial class PickerWindow
             target.Inlines.Add(run);
         }
     }
+
+    private sealed record ShownMatch(PickerSentence Sentence, double Scale);
 
     private void ShowRowWords(DependencyObject? root, PickerResult? result)
     {
@@ -182,7 +192,8 @@ public sealed partial class PickerWindow
             ShowButtons(buttons, Named(inline), on: new PickerSpotRow(index), icons: true);
             buttons.Visibility = Shown(buttons.Children.Count > 0);
         }
-        title.MaxLines = result.IsCommand ? 0 : ReadingScale > 1 ? 2 : 1;
+        double scale = ReadingScale;
+        title.MaxLines = result.IsCommand ? 0 : scale > 1 ? 2 : 1;
         if (result.Row.Citation is { } citation)
             ShowDisplay(title, citation, result.Row.Title, singleLine: true);
         else if (title.Text != result.Row.Title)
@@ -193,11 +204,21 @@ public sealed partial class PickerWindow
         }
         ToolTipService.SetToolTip(title, result.Row.Title);
         var found = !result.IsCommand ? result.Row.Sentence : null;
-        sentence.Visibility = found is null ? Visibility.Collapsed : Visibility.Visible;
-        if (found is null)
+        // Moving the selection refreshes every realized row. Keep its formatted
+        // runs until WinUI recycles the row or the text scale changes the excerpt.
+        var shown = sentence.Tag as ShownMatch;
+        if (found is null && shown is not null)
+        {
+            sentence.Tag = null;
             sentence.Inlines.Clear();
-        else
-            ShowFoundWords(sentence, FromFoundWord(found.Words, ReadingScale), found.Place);
+            sentence.Visibility = Visibility.Collapsed;
+        }
+        else if (found is not null && (shown is null || !ReferenceEquals(shown.Sentence, found) || shown.Scale != scale))
+        {
+            sentence.Tag = new ShownMatch(found, scale);
+            ShowFoundWords(sentence, FromFoundWord(found.Words, scale), found.Place);
+            sentence.Visibility = Visibility.Visible;
+        }
         about.Text = !result.IsCommand && density == Density.Large && found is null ? result.Row.About ?? "" : "";
         about.Visibility = about.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }

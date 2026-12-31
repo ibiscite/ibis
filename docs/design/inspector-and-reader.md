@@ -8,12 +8,12 @@ Details belong to this citation and are forgotten after delivery: the locator,
 text before, text after and **Show as** (parenthetical, in the sentence, author
 only, year only and so on).
 
-The citation card opens in place. The citation stays on top, its references sit
-below as rows, and the open one has its editor beneath it. One reference opens
-with its fields visible. Arrows reach each reference, Return opens it, Delete
-removes it, and moving one changes the order (⌥← and ⌥→ on the Mac). **Page**
-(⌘L or Ctrl+L) goes straight to the locator. Undo stays available. A reference
-shows only its own warnings.
+Select a chosen title to edit its fields beneath it. Keep the citation
+visible and hide Search while editing. Leave less frequent actions in
+the row menu. **Page** (⌘L or Ctrl+L) goes straight to the locator.
+Closing Details returns to the chosen reference
+that opened it, even if the same paper occurs twice. From Search, return
+to Search. Undo stays available. Each reference shows only its own warnings.
 
 ## Peek
 
