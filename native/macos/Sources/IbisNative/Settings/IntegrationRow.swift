@@ -19,7 +19,7 @@ struct IntegrationRow: View {
             let help = SettingsDeclaration.text(row.helpLine)
             Text(help).macTextStyle(.subheadline).foregroundStyle(supportingInk)
             if let status = pane.progress ?? pane.result?.status, !status.isEmpty, status != help {
-                Text(status).macTextStyle(.callout)
+                Text(status).macTextStyle(.callout).foregroundStyle(supportingInk)
             }
             if let problem = pane.failure ?? pane.result?.problem {
                 SettingsWarning(message: problem)
@@ -41,7 +41,7 @@ struct IntegrationRow: View {
             } label: {
                 Text(vault.name).macTextStyle(.body)
                 Text(vault.path).macTextStyle(.subheadline).foregroundStyle(supportingInk)
-                Text(vault.status).macTextStyle(.callout)
+                Text(vault.status).macTextStyle(.callout).foregroundStyle(supportingInk)
             }
             .disabled(pane.busy)
             .help(vault.path)
