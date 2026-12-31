@@ -28,6 +28,7 @@ public sealed partial class SettingsWindow : Window
         Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage) };
     private PickerEngine? engine;
     private SettingsScreen? screen;
+    private SettingsRowId? returnRow;
     private bool drawing, active, closePending;
     private string? filterQuery;
     private long searchRevision;
@@ -127,6 +128,13 @@ public sealed partial class SettingsWindow : Window
                 if (!ok) closePending = false;
             }
             if (Rows.IsClosed) return;
+            // Returning from a detail should put the keyboard back at the row that opened it.
+            if (input is SettingsActShow) returnRow = null;
+            else if (input is SettingsActPress press && screen is { Back: false } page && next.Back)
+                returnRow = page.Body.SelectMany(group => group.Rows)
+                    .FirstOrDefault(row => row.Parts.OfType<SettingsPartButton>().Any(button => button.Id == press.Id))?.Origin;
+            else if (screen is { Back: true } detail && !next.Back && next.Open == detail.Open)
+                reveal ??= returnRow;
             Draw(next, reveal, input is not (SettingsActShow or SettingsActBack) && next.Open == screen?.Open && next.Title == screen.Title);
         }
         catch (Exception error) when (PickerWindow.IsShellError(error))
@@ -265,9 +273,12 @@ public sealed partial class SettingsWindow : Window
                 var look = saved.Preferences;
                 var result = new PickerResult(saved.AppearanceSample) { ShowItemType = look.ShowItemType };
                 double scale = PickerWindow.ScaleFor(look.TextSize);
+                var byline = Themed.Note(result.Byline);
+                byline.FontSize = DesignTokens.BylineText * scale;
                 var sample = new SettingsCard { MinHeight = PickerWindow.RowHeight(look.Density, scale),
-                    Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale, TextWrapping = TextWrapping.Wrap },
-                    Description = new TextBlock { Text = result.Byline, FontSize = DesignTokens.BylineText * scale, TextWrapping = TextWrapping.Wrap } };
+                    Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale,
+                        FontWeight = result.TitleWeight, TextWrapping = TextWrapping.Wrap },
+                    Description = byline };
                 AutomationProperties.SetName(sample, $"{result.Row.Title} {result.Byline}");
                 parent.Children.Add(sample);
                 return sample;
@@ -295,6 +306,7 @@ public sealed partial class SettingsWindow : Window
         parent.Children.Add(card);
         if (line.Link && line.Parts is [SettingsPartButton link])
         {
+            if (line.Selected == true) card.HeaderIcon = new SymbolIcon(Symbol.Accept);
             card.Press = () => Turn(new SettingsActPress(link.Id, number));
             card.Tag = link.Id;
             card.Content = new TextBlock { Text = line.Trailing, MaxWidth = 180, TextWrapping = TextWrapping.Wrap };
@@ -314,8 +326,6 @@ public sealed partial class SettingsWindow : Window
         {
             switch (part)
             {
-                // The card already says that it is the chosen one.
-                case SettingsPartButton when line.Selected == true: break;
                 case SettingsPartButton press:
                     var button = SettingsRows.Button(press.Label, () => Turn(new SettingsActPress(press.Id, number)));
                     if (press.Main) button.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
@@ -462,36 +472,51 @@ public sealed partial class SettingsWindow : Window
     internal void ShowPageWhenReady(SettingsPageId page) => Turn(new SettingsActShow(page));
     internal void ShowDetailWhenReady(SettingsPageId page, SettingsDetailTarget target) => Turn(new SettingsActShow(page, target));
 
-    private sealed record Hit(SettingsHit Target, string Label)
+    private sealed record Hit(SettingsHit Target)
     {
-        public override string ToString() => Label;
+        public override string ToString() => Target.Title;
     }
 
     private async void SearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
+        if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput) await Suggest(sender);
+    }
+
+    private async Task<SettingsHit?> Suggest(AutoSuggestBox sender)
+    {
         long revision = ++searchRevision;
         string query = sender.Text.Trim();
         // Don't let Down and Return choose a result from the previous query.
         sender.Header = sender.ItemsSource = null;
-        if (query.Length == 0) return;
-        var hits = await search(query) ?? [];
-        if (Rows.IsClosed || revision != searchRevision) return;
+        if (query.Length == 0) return null;
+        var hits = await search(query);
+        if (Rows.IsClosed || revision != searchRevision) return null;
         sender.Header = SettingsDeclaration.Text("settings-matching", query);
-        sender.ItemsSource = hits.Length > 0 ? hits.Select(h => new Hit(h, Text(Declared(h.Row).Label))).ToArray()
-            : new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query), Text("settings-clear-query") };
+        sender.ItemsSource = hits switch
+        {
+            null => new[] { Text("requestFailed") },
+            [] => new[] { Text("settingsNoResults").Replace("{IBIS_VALUE}", query), Text("settings-clear-query") },
+            _ => hits.Select(h => new Hit(h)).ToArray(),
+        };
+        return hits?.FirstOrDefault();
     }
-    private void SearchChosen(AutoSuggestBox sender, AutoSuggestBoxSuggestionChosenEventArgs args)
-    {
-        if (args.SelectedItem is not Hit) sender.Text = "";
-    }
+
     private async void SearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        long revision = ++searchRevision;
-        var hit = (args.ChosenSuggestion as Hit)?.Target ?? (await search(args.QueryText))?.FirstOrDefault();
-        if (hit == null || revision != searchRevision || Rows.IsClosed) return;
+        if (args.ChosenSuggestion is string action && action == Text("settings-clear-query"))
+        {
+            ++searchRevision;
+            sender.Text = "";
+            sender.Header = sender.ItemsSource = null;
+            return;
+        }
+        var hit = (args.ChosenSuggestion as Hit)?.Target ?? (sender.ItemsSource as Hit[])?.FirstOrDefault()?.Target
+            ?? await Suggest(sender);
+        if (hit == null || Rows.IsClosed) return;
+        ++searchRevision;
         sender.IsSuggestionListOpen = false;
-        sender.Header = null;
+        sender.Header = sender.ItemsSource = null;
+        if (Navigation.DisplayMode != NavigationViewDisplayMode.Expanded) Navigation.IsPaneOpen = false;
         Turn(new SettingsActShow(hit.Page, hit.Detail), hit.Row);
     }
     // Refresh on opening the menu so a changed library never inherits another's checkmark.

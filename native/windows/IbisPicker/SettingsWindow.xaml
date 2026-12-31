@@ -23,7 +23,7 @@
                     SelectionChanged="PageSelected" Background="Transparent">
         <NavigationView.AutoSuggestBox>
             <AutoSuggestBox x:Name="SearchBox" QueryIcon="Find" TextChanged="SearchChanged"
-                            SuggestionChosen="SearchChosen" QuerySubmitted="SearchSubmitted" />
+                            UpdateTextOnSelect="False" QuerySubmitted="SearchSubmitted" />
         </NavigationView.AutoSuggestBox>
         <Grid Background="{ThemeResource SolidBackgroundFillColorBaseBrush}">
             <Grid.RowDefinitions>
