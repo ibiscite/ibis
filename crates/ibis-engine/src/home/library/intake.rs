@@ -1683,8 +1683,9 @@ impl Proposal {
     /// What it takes to read this review again without losing a decision.
     fn again(&self) -> (Inputs, Decisions) {
         let rows = &self.review.rows;
-        let ticked = self.picked();
-        let ticked = ticked.iter().filter_map(|&pick| self.candidates.get(pick));
+        // The row for the rest only counts them, so none of theirs is sent.
+        let ticked = self.picked().into_iter().filter(|&pick| pick < self.listed);
+        let ticked = ticked.filter_map(|pick| self.candidates.get(pick));
         let inputs = Inputs {
             ticked: Some(ticked.flat_map(Candidate::leads).collect()),
             ..self.inputs.clone()

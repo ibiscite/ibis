@@ -862,6 +862,21 @@ fn without_history_the_undo_of_an_addition_ends_with_ibis() {
     }
 }
 
+/// An entry that somebody gave another key is there still, so Undo never says that nothing is left.
+#[test]
+fn an_addition_under_another_key_is_changed_not_gone() {
+    let p = Project::new();
+    fs::remove_file(&p.path).unwrap();
+    let step = bib::step(&p.path, None, OAK).unwrap();
+    let change = Change::by_person("add", "Add".into(), vec![step]).unwrap();
+    let made = p.book.make(&p.files.lock().unwrap(), change, &|| Ok(())).unwrap();
+    let renamed = OAK.replacen("oak", "elder", 1);
+    assert_ne!(renamed, OAK);
+    fs::write(&p.path, &renamed).unwrap();
+    assert!(!matches!(p.undo(&made.change), Ok(Became::Gone | Became::TakenBack)));
+    assert_eq!(p.list(), renamed);
+}
+
 #[test]
 fn an_old_copy_written_over_an_addition_leaves_it_gone_not_changed() {
     const ELM: &str = "@book{elm,title={Lamps}}\n";

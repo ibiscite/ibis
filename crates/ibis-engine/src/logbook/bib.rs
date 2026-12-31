@@ -3,7 +3,7 @@
 use super::{Carrier, Document, Edit, Move, Now, Order, Review, Seen, Staged, Step, Text, Why, file, needed};
 use crate::write::{self, Locked, Proposals, Target, WriteError, WriteProblem};
 use ibis_core::contract::Fingerprint;
-use ibis_sources::bibtex_edit::{BibFile, EditProblem, Name, Piece};
+use ibis_sources::bibtex_edit::{BibFile, EditProblem, Entry, Name, Piece};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
@@ -641,8 +641,13 @@ impl Carrier for Bib<'_> {
                 let ours = edit.after.as_ref().and_then(|after| after.text.as_deref());
                 let ours = ours.and_then(|text| BibFile::for_adding(text).ok());
                 let gone = ours.is_some_and(|ours| {
+                    // Under another key it is there still.
+                    let body = |entry: &Entry<'_>| entry.rekeyed(entry.text(), "");
+                    let bodies: HashSet<_> = ours.entries().iter().map(body).collect();
                     let ours = ours.pieces();
-                    !ours.is_empty() && ours.iter().all(|piece| matches!(list.at(&spot(piece)), Ok(None)))
+                    !ours.is_empty()
+                        && ours.iter().all(|piece| matches!(list.at(&spot(piece)), Ok(None)))
+                        && !list.file.entries().iter().any(|entry| bodies.contains(&body(entry)))
                 });
                 return Ok(Seen {
                     now: vec![if gone { Now::Gone } else { Now::Changed }],

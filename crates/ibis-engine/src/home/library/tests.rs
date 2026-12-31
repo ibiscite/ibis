@@ -1074,6 +1074,33 @@ fn intake_keeps_the_rest_left_out_when_it_is_read_again() {
     assert!(!left_out(998) && left_out(999) && left_out(1000));
 }
 
+/// The row for the rest only counts them, so Look Up sends nothing of theirs.
+#[test]
+fn look_up_sends_nothing_of_a_work_that_has_no_row() {
+    for (listed, sent) in [(1, true), (1000, false)] {
+        let mut page = Page::new("");
+        let server = crate::online::tests::Server::new();
+        page.work.engine.online_test_http = Some(Arc::new(server.http()));
+        page.settings(json!({"online_actions":true,"online_services":["crossref"]}));
+        read_papers(page.dir.path(), &mut page.work);
+        let list = page.path("whole.bib");
+        let entries: String = (0..listed)
+            .map(|i| format!("@book{{k{i},title={{Invented volume {i}}}}}\n"))
+            .collect();
+        std::fs::write(&list, entries).unwrap();
+        let pdf = PathBuf::from(paper(page.dir.path(), "moon", "Invented moon", "10.5555/moon"));
+        let open = page.files(&[&list, &pdf]);
+        assert!(open.look_up.is_some());
+        page.look_up(&open, &(0..open.rows.len()).collect::<Vec<_>>());
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(
+            requests.iter().any(|request| request.line.contains("moon")),
+            sent,
+            "{listed}"
+        );
+    }
+}
+
 /// Two chapters of one book share its ISBN, and even their title.
 #[test]
 fn intake_keeps_two_chapters_of_one_book_apart() {

@@ -633,6 +633,16 @@ fn a_document_check_sends_only_what_its_report_named() {
         requests.iter().any(|request| request.line.contains("private-words"))
     };
     assert!(!private(&server));
+    // The list says all that the next press sends, not only what is new.
+    let list = more.actions.iter().find(|action| action.label_id == "home-online-list");
+    let HomeTarget::Run { offer, .. } = list.unwrap().target else {
+        panic!("not an offer")
+    };
+    let named = plain(&fixture.report(HomeWork::Offered { offer }));
+    assert!(
+        named.contains("10.5555/lanterns") && named.contains("private-words"),
+        "{named}"
+    );
     fixture.report(check(&path));
     assert!(private(&server));
     sent();

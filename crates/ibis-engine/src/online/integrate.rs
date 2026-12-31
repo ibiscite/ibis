@@ -348,6 +348,10 @@ fn item_field(name: &str) -> String {
 fn the_rest(item: &str, words: &str) -> String {
     let said: Vec<_> = words.split(['\n', '·']).map(str::trim).collect();
     let item: serde_json::Map<String, Value> = serde_json::from_str(item).unwrap_or_default();
+    let named = |field: &str| {
+        let titles = ["title", "publicationTitle", "bookTitle", "proceedingsTitle"];
+        titles.contains(&field) || matches!(field, "date" | "DOI")
+    };
     let mut lines = Vec::new();
     for (name, value) in &item {
         match value {
@@ -359,10 +363,12 @@ fn the_rest(item: &str, words: &str) -> String {
                     lines.push(format!("{}: {}", item_field(role), name.join(", ")));
                 }
             }
-            Value::String(text) if !text.is_empty() && !said.contains(&text.trim()) => {
+            // Words that another field holds too are named for each of them.
+            Value::String(text) if text.is_empty() || named(name) && said.contains(&text.trim()) => {}
+            Value::String(text) => {
                 lines.push(format!("{}: {text}", item_field(name)));
             }
-            Value::String(_) | Value::Array(_) => {}
+            Value::Array(_) => {}
             other => lines.push(format!("{}: {other}", item_field(name))),
         }
     }
@@ -404,6 +410,13 @@ fn a_reference_to_save_to_zotero_is_shown_in_words() {
         assert!(rest.lines().any(|shown| shown == line), "{rest}");
     }
     assert!(!rest.contains("Reed") && !rest.contains("Letters"), "{rest}");
+    // An abstract that repeats the title is sent too.
+    let item = json!({"title":"An invented tide","abstractNote":"An invented tide"});
+    let rest = the_rest(&item.to_string(), &words);
+    assert!(
+        rest.contains("Abstract: An invented tide") && !rest.contains("Title:"),
+        "{rest}"
+    );
 }
 
 fn existing(record: Box<Record>, with_pdf: bool) -> Answer<Added> {

@@ -204,6 +204,7 @@ impl Work {
         let cites_more = links.as_ref().is_some_and(|links| links.cites_more);
         let mut caveat = (!read.complete).then(|| self.words.get("home-incomplete-check"));
         let mut waiting = Outgoing::default();
+        let mut all = Outgoing::default();
         let mut asked = self.asked.take();
         if asked.path != document.path {
             asked = Default::default();
@@ -225,6 +226,8 @@ impl Work {
                 Outgoing::default()
             };
             waiting = asked.shown.without(&send);
+            // The next press sends what was approved before as well.
+            all = asked.shown.clone();
             if !send.is_empty() {
                 self.phase("home-checking-online")?;
                 // Where the document first cites a work.
@@ -463,7 +466,7 @@ impl Work {
                 form: false,
                 writes: false,
                 cancellable: true,
-                run: Arc::new(move |work, _| Ok(work.list_outgoing(&path, &waiting))),
+                run: Arc::new(move |work, _| Ok(work.list_outgoing(&path, &all))),
             })));
         }
         report.actions.extend(find_pdfs);
@@ -480,14 +483,14 @@ impl Work {
     }
 
     /// Every value an online check of this document would send.
-    fn list_outgoing(&self, path: &str, waiting: &Outgoing) -> HomeResult {
+    fn list_outgoing(&self, path: &str, all: &Outgoing) -> HomeResult {
         let mut report = crate::home::document::plain_report(
             self.words
-                .with("home-online-first", &[("what", &self.words.outgoing(waiting))]),
+                .with("home-online-first", &[("what", &self.words.outgoing(all))]),
             Vec::new(),
         );
-        let all = waiting.cases.iter().chain(&waiting.dois).chain(&waiting.urls);
-        report.note = Some(all.map(String::as_str).collect::<Vec<_>>().join("\n"));
+        let each = all.cases.iter().chain(&all.dois).chain(&all.urls);
+        report.note = Some(each.map(String::as_str).collect::<Vec<_>>().join("\n"));
         let path = path.to_owned();
         report.actions.push(self.action(Target::BackToCheck { path }));
         HomeResult::Report { report }

@@ -346,8 +346,16 @@ impl Proposals {
         }
     }
 
-    /// Go on with the replaced files that a process before this one left waiting.
+    /// Go on with the replaced files that a process before this one left waiting,
+    /// and with the words of requests it was letting go of.
     pub fn watch_replaced(&self) {
+        let book = self.logbook();
+        if book.dir().exists()
+            && let Ok(_lock) = self.lock()
+            && let Ok(_turn) = book.turn()
+        {
+            book.let_requests_go();
+        }
         super::file::watch_again(self);
     }
 

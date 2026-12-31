@@ -419,8 +419,13 @@ fn the_words_of_an_addition_go_away_with_its_undo() {
     // Taken back at once.
     let person = add("Hollow lanterns");
     assert!(kept("Hollow lanterns") > 0);
+    let asked = fs::read(store.path(&person.id)).unwrap();
     let undo = |change: &Fingerprint| super::undo::undo(&store, &fixture.bib, change, &Cancellation::default());
     undo(person.change().unwrap()).unwrap();
+    assert_eq!(kept("Hollow lanterns"), 0);
+    // Stopped between the two, the next start finishes it.
+    fs::write(store.path(&person.id), asked).unwrap();
+    store.watch_replaced();
     assert_eq!(kept("Hollow lanterns"), 0);
     let removed = fixture.add("codex", "Quiet signals").unwrap();
     fixture
