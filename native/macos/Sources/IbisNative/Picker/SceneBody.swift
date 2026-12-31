@@ -125,6 +125,8 @@ struct SceneBody: View {
                         Text(verbatim: title ?? spec.short ?? spec.label)
                         if id == scene.formatButton {
                             Image(systemName: "chevron.up.chevron.down").font(scale.labelFont)
+                        } else if scene.filters.contains(where: { $0.button == id }) {
+                            Image(systemName: "xmark").font(scale.labelFont)
                         } else if !footer || id == "cmd-Actions", let key = PickerActionKey(spec.keys.first) {
                             PickerKeycap(glyph: key.glyph)
                         }
@@ -167,6 +169,28 @@ struct SceneBody: View {
         ForEach(ids, id: \.self) { id in button(id, in: scene, on: on) }
     }
 
+    private func searchMessage(_ title: String, detail: String?, actions: [String], in scene: PickerScene) -> some View {
+        VStack(alignment: .leading, spacing: scale.spacing) {
+            Text(verbatim: title).font(scale.font(.headline)).accessibilityAddTraits(.isHeader)
+            if let detail, !detail.isEmpty {
+                Text(verbatim: detail).font(scale.font(.subheadline)).foregroundStyle(supportingInk)
+            }
+            if !actions.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack { buttons(actions, in: scene) }.fixedSize()
+                    VStack(alignment: .leading) { buttons(actions, in: scene) }
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+            }
+        }
+        .padding(.leading, scale.titleInset)
+        .padding(.trailing, scale.rowPadding)
+        .padding(.vertical, scale.spacing)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.fill.tertiary, in: scale.cardShape)
+    }
+
     private func results(_ scene: PickerScene) -> some View {
         let offsets = scene.sections.dropLast().reduce([0]) { $0 + [($0.last ?? 0) + $1.rows.count] }
         return ScrollViewReader { proxy in
@@ -185,29 +209,25 @@ struct SceneBody: View {
                             if let count = scene.count { Text(verbatim: count).fixedSize() }
                         }.pickerHeading(scale)
                     }
-                    if !scene.searchTools.isEmpty { buttons(scene.searchTools, in: scene).padding(.horizontal, scale.rowPadding) }
+                    if !scene.searchTools.isEmpty { buttons(scene.searchTools, in: scene).padding(.leading, scale.titleInset) }
                     if !scene.filters.isEmpty {
                         ScrollView(.horizontal) {
                             HStack(spacing: DesignTokens.gapTight) {
                                 ForEach(scene.filters, id: \.button) { chip in
                                     button(chip.button, in: scene, title: chip.label)
                                 }
-                            }.padding(.horizontal, scale.rowPadding)
+                            }
+                            .buttonBorderShape(.capsule)
+                            .controlSize(scale.chipControlSize)
+                            .padding(.leading, scale.titleInset)
+                            .padding(.trailing, scale.rowPadding)
                         }
                     }
                     if let clue = scene.clue {
-                        Group {
-                            Text(verbatim: clue.title).font(.headline)
-                            Text(verbatim: clue.detail).foregroundStyle(supportingInk)
-                            buttons(clue.buttons, in: scene)
-                        }.padding(.horizontal, scale.rowPadding)
+                        searchMessage(clue.title, detail: clue.detail, actions: clue.buttons, in: scene)
                     }
                     if let empty = scene.empty {
-                        Group {
-                            Text(verbatim: empty.title).font(.headline)
-                            if let detail = empty.detail { Text(verbatim: detail).foregroundStyle(supportingInk) }
-                            buttons(empty.buttons, in: scene)
-                        }.padding(.horizontal, scale.rowPadding)
+                        searchMessage(empty.title, detail: empty.detail, actions: empty.buttons, in: scene)
                     }
                     ForEach(scene.sections.indices, id: \.self) { section in
                         let group = scene.sections[section]
