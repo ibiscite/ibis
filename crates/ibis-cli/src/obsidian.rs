@@ -54,11 +54,15 @@ pub(super) fn run(args: &ArgMatches) -> Result<ibis_engine::DispatchResult, Fail
         .ok_or_else(|| Failure::new(ErrorCode::Usage, "Name what to do."))?;
     let json = args.get_flag("json");
     let invalid = || Failure::new(ErrorCode::BadInput, "A vault's folder name isn’t valid text.");
-    let vaults = match name {
-        "status" => obsidian::status(profile.as_deref()),
-        "update" => obsidian::update(profile.as_deref())?,
+    let mut vaults = Vec::new();
+    let result = match name {
+        "status" => {
+            vaults = obsidian::status(profile.as_deref());
+            Ok(())
+        }
+        "update" => obsidian::update(profile.as_deref(), &mut vaults),
         "setup" | "remove" => {
-            let folders = action.get_many::<PathBuf>("vault").into_iter().flatten();
+            let mut folders = action.get_many::<PathBuf>("vault").into_iter().flatten();
             // A JSON report needs every absolute path as text. Check the whole batch before changing one vault.
             if json
                 && folders
@@ -67,17 +71,27 @@ pub(super) fn run(args: &ArgMatches) -> Result<ibis_engine::DispatchResult, Fail
             {
                 return Err(invalid());
             }
-            folders
-                .map(|folder| obsidian::change(profile.as_deref(), folder, name == "setup"))
-                .collect::<Result<Vec<_>, _>>()?
+            folders.try_for_each(|folder| {
+                vaults.push(obsidian::change(profile.as_deref(), folder, name == "setup")?);
+                Ok(())
+            })
         }
         _ => return Err(Failure::new(ErrorCode::Usage, "Name what to do.")),
     };
-    if json {
-        let vaults = serde_json::to_value(vaults).map_err(|_| invalid())?;
-        return Ok(crate::success(serde_json::json!({"vaults": vaults}), None));
-    }
     let mut lines = Vec::new();
+    let failure = match result {
+        Ok(()) if json => {
+            let vaults = serde_json::to_value(vaults).map_err(|_| invalid())?;
+            return Ok(crate::success(serde_json::json!({"vaults": vaults}), None));
+        }
+        Ok(()) => None,
+        Err(error) if vaults.is_empty() => return Err(error.into()),
+        Err(error) => {
+            lines.push(error.message);
+            lines.push("Ibis already processed these vaults.".to_owned());
+            Some(error.code)
+        }
+    };
     if vaults.is_empty() {
         lines.push(
             match name {
@@ -104,5 +118,10 @@ pub(super) fn run(args: &ArgMatches) -> Result<ibis_engine::DispatchResult, Fail
                 .to_owned(),
         );
     }
-    Ok(crate::success(serde_json::Value::Null, Some(lines.join("\n"))))
+    let text = lines.join("\n");
+    match failure {
+        None => Ok(crate::success(serde_json::Value::Null, Some(text))),
+        // The diagnostic goes to stderr even with --json. Keep paths out of the error envelope.
+        Some(code) => Err(Failure::new(code, text)),
+    }
 }

@@ -108,11 +108,11 @@ pub fn status(profile: Option<&Path>) -> Vec<Vault> {
     vaults
 }
 
-pub fn update(profile: Option<&Path>) -> Result<Vec<Vault>, Error> {
+/// Keep each completed result even if a later vault or the final settings write fails.
+pub fn update(profile: Option<&Path>, vaults: &mut Vec<Vault>) -> Result<(), Error> {
     let listed = listed(profile);
     let chosen = chosen();
     let is_open = |folder: &Path| listed.iter().any(|(path, open)| path == folder && *open);
-    let mut vaults = Vec::new();
     let mut taken_out = Vec::new();
     for path in &chosen {
         // A vault on a drive that is not attached stays chosen for next time.
@@ -134,7 +134,7 @@ pub fn update(profile: Option<&Path>) -> Result<Vec<Vault>, Error> {
     if !taken_out.is_empty() {
         change_chosen(|vaults| vaults.retain(|path| !taken_out.contains(&path)))?;
     }
-    Ok(vaults)
+    Ok(())
 }
 
 pub fn change(profile: Option<&Path>, folder: &Path, setup: bool) -> Result<Vault, Error> {
