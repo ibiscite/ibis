@@ -24,6 +24,8 @@ from native_check import TestProfile, profile_environment
 # round to search again and adds nothing; Shift+Tab from
 # search goes to the citation preview and walks back from there.
 TAB_ORDER = (("Search", "the search field"), ("Results", "the highlighted result"),
+             ("add-row:0", "the highlighted result's Add button"),
+             ("show-paper:0", "the highlighted result's Peek button"),
              ("CitationPreviewButton", "the citation preview button"),
              ("FormatChooser", "the Format button"),
              ("cmd-Actions", "the Actions button"),
@@ -423,7 +425,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
                 raise AssertionError(f"{label} from {name(control)} reached {name(landed)}, not {name(expected)}. "
                                      "If the picker's order changed on purpose, update TAB_ORDER, the "
                                      "known ids in check-picker.ps1 and the README")
-            if expected == "Results" and last.get("selected") != [TITLES[0]]:
+            if expected in ("Results", "add-row:0", "show-paper:0") and last.get("selected") != [TITLES[0]]:
                 raise AssertionError(f"Focusing the results changed the highlighted result: {last}")
         print(f"UIA observed {label}: " + " -> ".join(name(control) for control in order), flush=True)
 
@@ -669,9 +671,9 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
 
         wait(lambda: snapshot(action="EnableKeepOrder").get("chosen"), "Keep My Order in the references menu")
         wait(lambda: snapshot(action="ReadKeepOrder").get("chosen"), "Keep My Order checked in the footer")
-        wait(lambda: focused(snapshot(), "") and last.get("references") == 2 and last.get("preview") == year_only,
-             "Keep My Order to return to search with both references and their locator")
-        print("UIA verified that Keep My Order preserved the citation and returned focus to search", flush=True)
+        wait(lambda: focused(snapshot(), "", "order") and last.get("references") == 2 and last.get("preview") == year_only,
+             "Keep My Order to retain focus, both references and their locator")
+        print("UIA verified that Keep My Order preserved the citation and kept keyboard focus", flush=True)
 
         # Give focus to the same disposable document used by the other desktop journeys.
         from shots import DOCUMENT_TITLE, review_document, show_window
