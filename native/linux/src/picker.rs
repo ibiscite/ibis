@@ -158,6 +158,7 @@ struct Picker {
     above: gtk::Box,
     list: gtk::ScrolledWindow,
     panel: gtk::ScrolledWindow,
+    detail_origin: RefCell<Option<panels::DetailOrigin>>,
     paper: gtk::ScrolledWindow,
     shelf_home: gtk::Box,
     shelf_expanded: Cell<bool>,

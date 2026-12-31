@@ -47,6 +47,7 @@ impl Picker {
             return;
         }
         let old = self.scene.replace(Some(scene.clone()));
+        self.remember_detail_origin(&scene, old.as_deref());
         if old.as_ref().is_some_and(|old| !drag::same_source(old, &scene)) {
             self.cancel_drag();
         }

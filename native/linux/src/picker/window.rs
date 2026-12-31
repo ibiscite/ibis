@@ -128,6 +128,7 @@ impl Picker {
             shelf_home,
             shelf_expanded: Cell::default(),
             panel,
+            detail_origin: RefCell::default(),
             paper,
             footer,
             status,

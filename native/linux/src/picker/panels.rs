@@ -3,6 +3,11 @@ use super::*;
 use ibis_core::contract::citation::{CitationForm, Locator};
 use ibis_core::contract::picker::{PickerDetailControl, PickerLocator};
 
+pub(super) enum DetailOrigin {
+    Citation(String),
+    Control(glib::WeakRef<gtk::Widget>),
+}
+
 pub(super) fn row_popup(row: &gtk::ListBoxRow, x: f64, y: f64) {
     if let Some(pop) = row.last_child().and_downcast::<gtk::Popover>() {
         pop.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
@@ -11,6 +16,29 @@ pub(super) fn row_popup(row: &gtk::ListBoxRow, x: f64, y: f64) {
 }
 
 impl Picker {
+    pub(super) fn remember_detail_origin(&self, scene: &PickerScene, old: Option<&PickerScene>) {
+        let Some(old) = old.filter(|old| old.opening == scene.opening) else {
+            self.detail_origin.take();
+            return;
+        };
+        if matches!(scene.panel, Some(PickerPanel::Details { .. }))
+            && !matches!(old.panel, Some(PickerPanel::Details { .. }))
+        {
+            let origin = if let Some(id) = self.focused_citation(old) {
+                Some(DetailOrigin::Citation(id.into()))
+            } else {
+                self.search.root().and_then(|root| root.focus()).map(|focus| {
+                    let control = focus
+                        .ancestor(gtk::Popover::static_type())
+                        .and_then(|popover| popover.parent())
+                        .unwrap_or(focus);
+                    DetailOrigin::Control(control.downgrade())
+                })
+            };
+            self.detail_origin.replace(origin);
+        }
+    }
+
     pub(super) fn draw_panel(self: &Rc<Self>, scene: &PickerScene, old: Option<&PickerScene>) {
         let panel = scene.panel.as_ref();
         let beside = scene.peek.is_some();
@@ -29,11 +57,23 @@ impl Picker {
         } else if self.paper.child().is_some() {
             self.paper.set_child(gtk::Widget::NONE);
         }
-        if matches!(previous, Some(PickerPanel::Details { .. }))
-            && !matches!(panel, Some(PickerPanel::Details { .. }))
-            && !self.composing.get()
+        if matches!(previous, Some(PickerPanel::Details { .. })) && !matches!(panel, Some(PickerPanel::Details { .. }))
         {
-            self.search.grab_focus_without_selecting();
+            let origin = self.detail_origin.take();
+            if !self.composing.get() {
+                let control = match (panel, origin) {
+                    (None, Some(DetailOrigin::Citation(id))) => scene
+                        .citation
+                        .as_ref()
+                        .and_then(|line| line.references.iter().position(|item| item.id == id))
+                        .and_then(|index| self.citation_chip(index)),
+                    (None, Some(DetailOrigin::Control(control))) => control.upgrade(),
+                    _ => None,
+                };
+                if !control.is_some_and(|control| control.is_mapped() && control.grab_focus()) {
+                    self.search.grab_focus_without_selecting();
+                }
+            }
         }
         if !replacing {
             if self.panel.child().is_some() {
@@ -482,6 +522,17 @@ impl Picker {
         self.set_forms(&form, entry, choices);
         rows.append(&form);
         fields.append(&rows);
+        // GtkViewport follows the focused entry inside an AdwEntryRow. In a
+        // short window its labels and borders can still be clipped.
+        for row in [
+            kind.upcast_ref::<gtk::Widget>(),
+            locator.upcast_ref(),
+            before.upcast_ref(),
+            after.upcast_ref(),
+            form.upcast_ref(),
+        ] {
+            reveal_focused_row(row);
+        }
         self.bind_detail_tabs(&rows);
 
         // A reply for a previous keystroke can still be on screen. Name
@@ -644,6 +695,26 @@ impl Picker {
         ));
         rows.add_controller(keys);
     }
+}
+
+fn reveal_focused_row(row: &gtk::Widget) {
+    let focus = gtk::EventControllerFocus::new();
+    focus.connect_enter(|focus| {
+        let weak = focus.downgrade();
+        // Let the viewport finish following the entry before revealing its row.
+        glib::idle_add_local_once(move || {
+            if let Some(focus) = weak.upgrade()
+                && focus.contains_focus()
+                && let Some(row) = focus.widget()
+                && let Some(viewport) = row
+                    .ancestor(gtk::Viewport::static_type())
+                    .and_downcast::<gtk::Viewport>()
+            {
+                viewport.scroll_to(&row, None);
+            }
+        });
+    });
+    row.add_controller(focus);
 }
 
 fn set_locators(kind: &adw::ComboRow, locator: &adw::EntryRow, item: &PickerReference, locators: &[PickerLocator]) {

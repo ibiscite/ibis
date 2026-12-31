@@ -181,6 +181,15 @@ impl Picker {
         panels::contents(&scroll)
     }
 
+    pub(super) fn focused_citation<'a>(&self, scene: &'a PickerScene) -> Option<&'a str> {
+        let index = focused_index(&self.citation_strip()?)?;
+        Some(&scene.citation.as_ref()?.references.get(index)?.id)
+    }
+
+    pub(super) fn citation_chip(&self, index: usize) -> Option<gtk::Widget> {
+        std::iter::successors(self.citation_strip()?.first_child(), gtk::Widget::next_sibling).nth(index)
+    }
+
     /// Up and Down reorder the focused part. Tab moves between parts.
     pub(super) fn move_chip(&self, scene: &PickerScene, key: gdk::Key) -> Option<PickerTouch> {
         let strip = self.citation_strip()?;

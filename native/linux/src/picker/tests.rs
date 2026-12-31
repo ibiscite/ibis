@@ -997,6 +997,10 @@ fn a_reordered_occurrence_keeps_the_page_field_and_sends_its_new_place() {
     })) if details.locator.as_ref().is_some_and(|l|l.value=="114")));
     show(5, ["b", "a"]);
     assert!(strip.is_visible(), "editing must preserve the expanded shelf");
+    assert!(
+        focus().is_ancestor(&strip) && strip.focus_child() == strip.last_child(),
+        "closing Details returns to the same occurrence"
+    );
     window.destroy();
 }
 
