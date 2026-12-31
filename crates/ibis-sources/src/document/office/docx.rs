@@ -187,6 +187,19 @@ fn walk(
         if plan.is_none() {
             follow(&events, &event, name, parent, frames, &mut fields)?;
         }
+        // The bibliography replaces the whole paragraph. Its visible text can
+        // be just the marker even when it also anchors a note, drawing or field.
+        if swallow.is_some()
+            && matches!(event, Event::Start(_) | Event::Empty(_))
+            && (hidden_run
+                || capture.is_none()
+                    && !matches!(
+                        name,
+                        b"w:pPr" | b"w:r" | b"w:rPr" | b"w:t" | b"w:tab" | b"w:proofErr" | b"w:lastRenderedPageBreak"
+                    ))
+        {
+            return Err(Refusal::Unsupported);
+        }
         // Properties of the current run, or of the paragraph being replaced.
         if let Some((open, paragraph)) = &mut capture
             && !open.take(&event)?
@@ -194,13 +207,7 @@ fn walk(
             let children = std::mem::take(&mut open.children);
             match (swallow.as_mut(), *paragraph) {
                 (Some(swallow), true) => swallow.paragraph = children,
-                (Some(swallow), false) => {
-                    if swallow.run.is_none() {
-                        swallow.run = Some(children.clone());
-                    }
-                    run = children;
-                }
-                (None, _) => run = children,
+                _ => run = children,
             }
             capture = None;
         }
@@ -279,7 +286,11 @@ fn walk(
                         let (Some(plan), Some((_, writer))) = (plan, &mut out) else {
                             continue;
                         };
-                        if swallow.is_some() {
+                        if let Some(replaced) = &mut swallow {
+                            // A plain first run has no rPr. Its formatting still wins.
+                            if replaced.run.is_none() && !text.trim().is_empty() {
+                                replaced.run = Some(run.clone());
+                            }
                             continue;
                         }
                         let Some(segments) = segments else {

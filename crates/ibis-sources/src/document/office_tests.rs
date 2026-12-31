@@ -529,6 +529,36 @@ fn replacing_a_word_bibliography_keeps_its_section_break_once_after_the_entries(
 }
 
 #[test]
+fn word_bibliography_keeps_the_style_where_the_marker_starts() {
+    let original = docx(concat!(
+        "<w:p><w:r><w:t>[@vale2024]</w:t></w:r></w:p>",
+        "<w:p><w:r><w:t>[bibli</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>ography]</w:t></w:r></w:p>",
+    ));
+    let written = write(&original, &[vec![run("(Vale, 2024)")]], &[entry("Lanterns")], true).unwrap();
+    assert_eq!(body(&written)[1], "Vale, A. (2024). Lanterns.");
+    assert!(!part(&written, "word/document.xml").contains("<w:b/>"));
+}
+
+#[test]
+fn word_bibliography_never_discards_other_content_anchored_to_the_marker() {
+    for anchored in [
+        r#"<w:r><w:footnoteReference w:id="1"/></w:r>"#,
+        r#"<w:r><w:drawing/></w:r>"#,
+        r#"<w:r><w:rPr><w:vanish/></w:rPr><w:t>Private note</w:t></w:r>"#,
+        r#"<w:bookmarkStart w:id="3" w:name="sources"/><w:bookmarkEnd w:id="3"/>"#,
+    ] {
+        let original = docx(&format!(
+            "<w:p><w:r><w:t>[@vale2024]</w:t></w:r></w:p><w:p><w:r><w:t>[bibliography]</w:t></w:r>{anchored}</w:p>"
+        ));
+        assert_eq!(
+            write(&original, &[vec![run("(Vale, 2024)")]], &[entry("Lanterns")], true),
+            Err(Refusal::Unsupported),
+            "{anchored}"
+        );
+    }
+}
+
+#[test]
 fn hidden_word_runs_neither_add_citations_nor_change_visible_marker_offsets() {
     for vanish in [
         "<w:vanish/>",
