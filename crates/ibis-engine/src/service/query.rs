@@ -10,7 +10,7 @@ use ibis_core::{
 };
 use ibis_os::sync::MutexExt;
 use ibis_sources::zotero_source::ChildKind;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 impl Engine {
     /// Complete the last scope token against the same snapshot the search uses.
@@ -190,18 +190,14 @@ impl Engine {
                 FilterName::AsTyped
             };
         };
-        FilterName::Named(if qualified_id(&collection.id).eq_ignore_ascii_case(value) {
-            self.collection_label(&state, collection)
-        } else {
-            collection.name.trim().to_owned()
-        })
+        let id = qualified_id(&collection.id);
+        let qualify = id.eq_ignore_ascii_case(value) && unambiguous_name(&state, &collection.name, &id).is_none();
+        FilterName::Named(self.collection_label(&state, collection, qualify))
     }
 
-    fn collection_label(&self, state: &State, collection: &Collection) -> String {
+    fn collection_label(&self, state: &State, collection: &Collection, qualify: bool) -> String {
         let name = collection.name.trim();
-        if unambiguous_name(state, name, &qualified_id(&collection.id)).is_none()
-            && let Some(place) = self.collection_place(state, collection, true)
-        {
+        if qualify && let Some(place) = self.collection_place(state, collection, true) {
             return format!("{name} ({place})");
         }
         name.to_owned()
@@ -230,6 +226,9 @@ impl Engine {
             .filter(|term| !term.negated && matches!(term.field.as_deref(), None | Some("collection")))
             .map(|term| normalize(&term.value))
             .collect();
+        // Count namesakes even when none of their papers made this page of results.
+        let mut counts = HashMap::new();
+        let mut visible = Vec::new();
         for row in state.index.snapshot().objects() {
             let LibraryObject::Collection(collection) = &row.object else {
                 continue;
@@ -238,20 +237,17 @@ impl Engine {
             if !words.iter().any(|word| name.contains(word)) {
                 continue;
             }
-            let mut label = None;
-            for item in &collection.items {
-                if let Some(id) = wanted.take(item) {
-                    found.insert(
-                        id,
-                        label
-                            .get_or_insert_with(|| self.collection_label(&state, collection))
-                            .clone(),
-                    );
-                    if wanted.is_empty() {
-                        return found;
-                    }
+            if !wanted.is_empty() {
+                let rows: Vec<_> = collection.items.iter().filter_map(|item| wanted.take(item)).collect();
+                if !rows.is_empty() {
+                    visible.push((collection, name.clone(), rows));
                 }
             }
+            *counts.entry(name).or_insert(0usize) += 1;
+        }
+        for (collection, name, rows) in visible {
+            let label = self.collection_label(&state, collection, counts[&name] > 1);
+            found.extend(rows.into_iter().map(|id| (id, label.clone())));
         }
         found
     }
