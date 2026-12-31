@@ -8,12 +8,25 @@ struct HomeFindingRow: View {
     var primary = false
 
     var body: some View {
+        let review = store.inlineReview(at: index)
+        if let action = finding.action, review == nil {
+            LabeledContent {
+                let button = HomeActionButton(store: store, action: action, finding: index)
+                if primary { button.primaryActionStyle() } else { button }
+            } label: { details }
+        } else { details }
+        if let review {
+            ReviewChangesView(store: store, review: review).id(review.id)
+        }
+    }
+
+    private var details: some View {
         HStack(alignment: .firstTextBaseline, spacing: DesignTokens.gapRelated) {
             Image(systemName: finding.kind == .newWork ? "doc.text" : finding.kind == .retraction
                   ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
                 .symbolRenderingMode(.multicolor)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                 Text(finding.text).textSelection(.enabled)
                 if let line = finding.action?.line {
                     VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
@@ -26,21 +39,10 @@ struct HomeFindingRow: View {
                 if let location = finding.location {
                     Text(location).macTextStyle(.callout).foregroundStyle(supportingInk)
                 }
-                if let action = finding.action, store.inlineReview(at: index) == nil {
-                    if primary {
-                        HomeActionButton(store: store, action: action, finding: index)
-                            .primaryActionStyle()
-                    } else {
-                        HomeActionButton(store: store, action: action, finding: index)
-                    }
-                }
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, DesignTokens.gapTight)
-        if let review = store.inlineReview(at: index) {
-            ReviewChangesView(store: store, review: review).id(review.id)
-        }
     }
 }

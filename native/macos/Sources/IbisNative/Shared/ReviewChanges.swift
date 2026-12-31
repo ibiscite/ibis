@@ -45,8 +45,9 @@ struct ReviewChangesView: View {
             .frame(maxHeight: MacLayout.sheetSize.height)
             .interactiveDismissDisabled(store.busy)
         case .inline, .diff:
-            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
                 header
+                Divider()
                 if showsDiff || changes.presentation == .diff {
                     UnifiedDiffView(diff: changes.diff)
                         .frame(height: MacLayout.sheetSize.height / 2)
@@ -61,22 +62,24 @@ struct ReviewChangesView: View {
     }
 
     private var header: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                // The end of a path names the file, so a long one loses its middle.
-                Text(changes.file)
-                    .fontWeight(.medium)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(changes.file)
+        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+            // Keep the file name readable even in the narrow Library inspector.
+            Text(verbatim: changes.file)
+                .fontWeight(.medium)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(changes.file)
+                .textSelection(.enabled)
+            HStack(spacing: DesignTokens.gapRelated) {
                 Text(changes.summary).foregroundStyle(supportingInk)
+                Spacer(minLength: 0)
+                if changes.presentation != .diff && !changes.diff.isEmpty {
+                    Toggle(SettingsDeclaration.text("home-show-diff"), isOn: $showsDiff)
+                        .toggleStyle(.checkbox)
+                }
             }
-            Spacer()
-            if changes.presentation != .diff && !changes.diff.isEmpty {
-                // A form would spread a labelled switch across the row.
-                Text(SettingsDeclaration.text("home-show-diff")).accessibilityHidden(true)
-                BareSwitch(SettingsDeclaration.text("home-show-diff"), isOn: $showsDiff).controlSize(.small)
-            }
+            .macTextStyle(.callout)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -124,11 +127,11 @@ struct EntryChangeRow: View {
                      verticalSpacing: DesignTokens.gapTight) {
                     ForEach(entry.fields, id: \.self) { field in
                         GridRow {
-                            Text(field.field).foregroundStyle(.primary)
+                            Text(field.field).foregroundStyle(supportingInk)
                                 .gridColumnAlignment(.trailing)
                             Text(field.comparison)
                         }
-                        .macTextStyle(.subheadline)
+                        .macTextStyle(.callout)
                         .textSelection(.enabled)
                     }
                 }

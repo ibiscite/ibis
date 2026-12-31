@@ -320,11 +320,15 @@ private struct SettingsBody: View {
 
     @ViewBuilder private func sectionHeader(_ section: SettingsSection, rows: [SettingsLine]) -> some View {
         if let title = section.title, rows.count > 1 || rows.first?.label != title {
-            HStack {
-                if let symbol = section.symbol { Image(systemName: symbol).accessibilityHidden(true) }
+            HStack(spacing: DesignTokens.gapRelated) {
+                if let symbol = section.symbol {
+                    Image(systemName: symbol).frame(width: DesignTokens.iconLead).accessibilityHidden(true)
+                }
                 Text(title)
-            }.macTextStyle(.headline)
-            if let caption = section.caption { Text(caption).macTextStyle(.subheadline) }
+            }
+            .macTextStyle(.headline)
+            .accessibilityAddTraits(.isHeader)
+            if let caption = section.caption { Text(caption).macTextStyle(.subheadline).foregroundStyle(supportingInk) }
         }
     }
 
@@ -903,10 +907,14 @@ private struct SettingsStatusLine: View {
     let perform: (SettingsAction) -> Void
 
     var body: some View {
+        let text = SettingsDeclaration.text(state.text, value)
         LabeledContent {
+            if let symbol, state.action == nil {
+                Label(text, systemImage: symbol).macTextStyle(.callout).foregroundStyle(supportingInk)
+            }
             if progress {
                 ProgressView(value: fraction).progressViewStyle(.linear).frame(width: MacLayout.settingsProgressWidth)
-                    .accessibilityLabel(Text(SettingsDeclaration.text(state.text, value)))
+                    .accessibilityLabel(Text(text))
             }
             if let action = state.action {
                 let activate = { perform(action.id) }
@@ -921,9 +929,13 @@ private struct SettingsStatusLine: View {
             } else {
                 Text(title).macTextStyle(.body)
             }
-            let text = SettingsDeclaration.text(state.text, value)
-            if let symbol { Label(text, systemImage: symbol).macTextStyle(.subheadline).foregroundStyle(.primary) }
-            else { Text(text).macTextStyle(.subheadline).foregroundStyle(.primary) }
+            if symbol == nil || state.action != nil {
+                Group {
+                    if let symbol { Label(text, systemImage: symbol) }
+                    else { Text(text) }
+                }
+                .macTextStyle(.subheadline).foregroundStyle(.primary)
+            }
         }
     }
 }
