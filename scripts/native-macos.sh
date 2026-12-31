@@ -448,8 +448,11 @@ if [[ "$mode" == shots ]]; then
         case "$fixture" in
           library)
             args+=(--file "$library")
-            if [[ "$_surface" == picker ]]; then
+            if [[ "$_surface" == picker || "$state" == home-bibliography ]]; then
               IBIS_CONFIG_DIR="$profile" IBIS_TEST_PROFILE=1 "$bundle/Contents/MacOS/ibis" settings set output "$review_format" >/dev/null
+            fi
+            if [[ "$state" == home-bibliography ]]; then
+              IBIS_CONFIG_DIR="$profile" IBIS_TEST_PROFILE=1 python3 "$root/scripts/review_citations.py" "$bundle/Contents/MacOS/ibis" "$library"
             fi
             ;;
           pdf) args+=(--file "$root/fixtures/native-macos/Tidal Notebook.bib");;

@@ -6,7 +6,6 @@ Each state opens in a fresh, invented profile and is saved as OUT_DIR/{light,dar
 The shots profile keeps the update check offline.
 """
 import argparse
-import http.client
 import importlib.util
 import json
 import os
@@ -17,12 +16,12 @@ import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
-from queue import Empty, Queue
-from threading import Thread
 
 spec = importlib.util.spec_from_file_location("check_picker", Path(__file__).with_name("check-picker.py"))
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
+from review_citations import CITED_TITLE, seed_cited
+
 pyatspi = check.pyatspi
 REVIEW = json.loads((check.ROOT / "fixtures/review-scenarios.json").read_text())
 PREVIEW = {"id": "preview"}
@@ -46,7 +45,6 @@ SETTINGS_UPDATES = {"id": "settings-updates", "library": "ready"}
 SETTINGS_APPEARANCE = {"id": "settings-appearance", "library": "ready"}
 SETTINGS_OBSIDIAN = {"id": "settings-obsidian", "library": "ready"}
 SETTINGS_LIBREOFFICE = {"id": "settings-libreoffice", "library": "ready"}
-CITED_TITLE = "Lantern gardens and the rhythm of imaginary cities"
 # One journal spelled two ways and a capital a style would lowercase: Tidy File changes two entries.
 UNTIDY = """@article{vale2024paper,
   author = {Vale, Iris},
@@ -251,71 +249,6 @@ def check_home_document(window, frame, document, out, appearance):
     assert check.named(frame, unreadable.name), "the failed check lost the selected document"
     assert not missing() and not checked_offline(), "the prior report is still visible"
     picture(window, out, appearance, "home-error")
-
-
-def seed_cited(cli, environment, library, app="org.example.WritingDesk", name="Writing Desk"):
-    # The virtual desktop has no target editor. Seed a confirmed delivery for
-    # an invented editor on a private connection before GTK reads the profile.
-    with subprocess.Popen([cli, "__picker_stdio"], env=environment, stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE) as engine:
-        replies = Queue()
-
-        def read_replies():
-            try:
-                while length := http.client.parse_headers(engine.stdout).get("Content-Length"):
-                    replies.put(json.loads(engine.stdout.read(int(length))))
-            finally:
-                replies.put(None)
-
-        Thread(target=read_replies, daemon=True).start()
-
-        def write(value):
-            body = json.dumps(value).encode("utf-8")
-            engine.stdin.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body)
-            engine.stdin.flush()
-
-        def receive():
-            try:
-                frame = replies.get(timeout=10)
-            except Empty:
-                raise AssertionError("timed out preparing citation history") from None
-            assert frame, "the picker connection ended"
-            return frame
-
-        def call(turn, method, **params):
-            write(dict(jsonrpc="2.0", id=turn, method=method, params=params))
-            reply = receive()
-            while reply.get("method") == "ibis/changed":
-                reply = receive()
-            assert reply.get("id") == turn and "result" in reply, f"the cited fixture was refused in {method}"
-            return reply["result"]
-
-        def change(kind):
-            while True:
-                event = receive()["params"]
-                if event["kind"] == kind:
-                    return event[kind]
-
-        try:
-            call(1, "changes/subscribe")
-            opened = call(2, "library/open", app=app, file=str(library), language="en-US", presentation={"target_name": name})
-            opening = opened["revision"]
-            call(3, "picker/typed", opening=opening, number=1, text="lantern gardens")
-            while True:
-                scene = change("scene")
-                if scene["field"]["typed"] == 1 and not scene.get("searching") and scene.get("main"):
-                    break
-            assert scene["citation"]["references"][0]["label"] == CITED_TITLE
-            call(4, "picker/press", opening=opening, scene=scene["number"], what={"touch": "button", "id": "copy"})
-            task = change("task")
-            delivery = task["task"]["delivery"]
-            assert delivery["action"] == "copy" and "Lindqvist" in delivery["text"], "unexpected citation"
-            call(5, "picker/done", id=task["id"], outcome={"outcome": "delivered", "effect": {"outcome": "copied"}})
-            engine.stdin.close()
-            assert engine.wait(timeout=10) == 0, "the cited fixture could not save the delivery"
-        finally:
-            if engine.poll() is None:
-                engine.kill()
 
 
 def show_list(frame, title):
@@ -741,7 +674,7 @@ def capture(binary, scenario, appearance, out):
             # The invented references have no citation keys, which an unlisted app's Pandoc would need.
             settings = next(Path(environment["IBIS_CONFIG_DIR"]).rglob("settings.json"))
             saved = json.loads(settings.read_text())
-            saved["app_outputs"] = [{"app": {"system": "linux", "id": app}, "output": "apa"}
+            saved["app_outputs"] = [{"app": {"system": "linux", "id": app}, "output": REVIEW["format"]}
                                     for app in ("org.example.writingdesk", "org.example.notepad")]
             settings.write_text(json.dumps(saved))
             seed_cited(binary.with_name("ibis"), environment, library[0])
