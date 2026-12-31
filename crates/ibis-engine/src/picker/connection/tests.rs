@@ -1660,6 +1660,32 @@ fn summoning_word_on_the_next_line_or_in_another_paper_leaves_the_review_behind(
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[test]
+fn restyling_word_only_offers_document_styles_and_names_the_actual_style() {
+    let rig = Switching::new();
+    let mut p = editing(&rig);
+    let word = if cfg!(target_os = "macos") {
+        "com.microsoft.Word"
+    } else {
+        "winword.exe"
+    };
+    let opening = p.open_with(json!({"language":"en-US","app":word,"presentation":{"paste_ready":true,
+        "document":{"kind":"word","style":"ieee"}}}));
+    let original = p.search(opening, 1, "atlas");
+    let menu = p.touch(&original, button("cmd-WordRestyle"), 1);
+    assert_eq!(json!(menu.panel)["about"], "Restyle Document · Now IEEE");
+    assert!(menu.buttons.iter().any(|b| b.id == "style-apa"));
+    assert!(
+        !menu
+            .buttons
+            .iter()
+            .any(|b| matches!(b.id.as_str(), "style-pandoc" | "pin" | "alternative"))
+    );
+    let filtered = p.touch(&menu, json!({"touch":"filter","text":"pandoc"}), 1);
+    assert!(!filtered.buttons.iter().any(|b| b.id == "style-pandoc"));
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[test]
 fn the_first_new_word_preview_uses_the_document_style_and_refusal_keeps_the_text() {
     let rig = Switching::new();
     let mut p = editing(&rig);

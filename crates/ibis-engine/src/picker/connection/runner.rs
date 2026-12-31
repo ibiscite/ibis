@@ -501,6 +501,7 @@ impl Runner {
                             cx.format_choices(saved),
                             &self.scope,
                             current,
+                            self.session.restyles(),
                         );
                         let effects = self.session.show_formats(menu, query);
                         self.run(cx, effects);

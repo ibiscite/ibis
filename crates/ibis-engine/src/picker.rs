@@ -332,7 +332,7 @@ fn open_result(
         libraries: library.into_iter().collect(),
         status: problem.into_iter().collect(),
         format_scope,
-        formats: picker_formats(language),
+        formats: picker_formats(language, is_picker_format),
         forms: CitationForm::ALL
             .into_iter()
             .map(|form| PickerForm {
@@ -363,8 +363,8 @@ fn open_result(
     }
 }
 
-fn picker_formats(language: Language) -> Vec<PickerFormat> {
-    let mut formats: Vec<_> = outputs::offered().filter(|entry| is_picker_format(entry)).collect();
+fn picker_formats(language: Language, accepts: impl Fn(&outputs::OutputInfo) -> bool) -> Vec<PickerFormat> {
+    let mut formats: Vec<_> = outputs::offered().filter(|entry| accepts(entry)).collect();
     let group = |entry: &outputs::OutputInfo| {
         if entry.exports_records {
             (2, "picker-share-formats")

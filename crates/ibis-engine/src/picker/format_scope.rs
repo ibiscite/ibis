@@ -109,6 +109,7 @@ fn browsing_a_pin_keeps_the_current_style_first_and_unique() {
         choices,
         &for_destination(&saved, None, None, None),
         Some("apa"),
+        false,
     );
     let ids: Vec<_> = menu
         .groups
@@ -165,10 +166,14 @@ pub(super) fn menu(
     choices: PickerFormatChoices,
     scope: &PickerFormatScope,
     current_format: Option<&str>,
+    restyle: bool,
 ) -> PickerFormatMenu {
     use ibis_core::search::normalize;
     let mut groups: Vec<PickerFormatGroup> = Vec::new();
-    let mut formats = super::picker_formats(language);
+    let accepts = |entry: &outputs::OutputInfo| {
+        is_picker_format(entry) && (!restyle || matches!(entry.output, super::OutputSpec::Csl { .. }))
+    };
+    let mut formats = super::picker_formats(language, accepts);
     for id in choices
         .pinned
         .iter()
@@ -178,7 +183,7 @@ pub(super) fn menu(
         .chain(current_format)
     {
         if !formats.iter().any(|format| format.id == id)
-            && let Some(entry) = outputs::find(id).filter(|entry| is_picker_format(entry))
+            && let Some(entry) = outputs::find(id).filter(|entry| accepts(entry))
         {
             formats.push(ibis_core::contract::picker::PickerFormat {
                 id: id.to_owned(),
@@ -202,7 +207,7 @@ pub(super) fn menu(
         }
     };
     formats.sort_by_key(|format| rank(&format.id));
-    let can_remember_for_app = scope.remembers_for.is_some() && scope.project.is_none();
+    let can_remember_for_app = !restyle && scope.remembers_for.is_some() && scope.project.is_none();
     let terms = normalize(query);
     let bundled: Vec<_> = outputs::search_styles(query).collect();
     let mut seen = BTreeSet::new();
@@ -391,6 +396,7 @@ fn chooser_names_the_app_default_and_one_time_choice() {
             menu_choices(lang, None, None, None, &[], &saved),
             &scope,
             Some("apa"),
+            false,
         )
         .remember_label
     };
@@ -423,6 +429,7 @@ fn chooser_opens_on_the_current_style_before_key_formats() {
         menu_choices(lang, None, None, None, &[], &saved),
         &for_destination(&saved, None, None, None),
         Some("apa"),
+        false,
     );
     assert_eq!(menu.preferred_selection.as_deref(), Some("apa"));
     let position = |label: &str| {
