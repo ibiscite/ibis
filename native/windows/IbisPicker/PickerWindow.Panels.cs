@@ -443,14 +443,16 @@ public sealed partial class PickerWindow
     private ListViewItem MenuRow(PickerButton button)
     {
         var line = new Grid { ColumnSpacing = DesignTokens.GapGroup, Tag = button.Id, Opacity = button.Off is null || accessibility.HighContrast ? 1 : 0.6 };
-        foreach (var width in new[] { new GridLength(16), new GridLength(1, GridUnitType.Star), GridLength.Auto })
+        var icon = Picture(button);
+        foreach (var width in new[] { GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto })
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-        if (Picture(button) is { } icon) line.Children.Add(icon);
+        if (icon is not null) line.Children.Add(icon);
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(PanelText(button.Label));
         if ((button.Off ?? button.Description) is { } more)
             words.Children.Add(PanelText(more, "SecondaryCaptionTextBlockStyle"));
-        Grid.SetColumn(words, 1);
+        if (icon is null) Grid.SetColumnSpan(words, 2);
+        else Grid.SetColumn(words, 1);
         line.Children.Add(words);
         string shortcut = button.Keys.FirstOrDefault() is { } chord ? PickerKeys.Shown(chord) : "";
         if (shortcut.Length > 0)
@@ -494,16 +496,6 @@ public sealed partial class PickerWindow
             Press(hit is { } click ? click.At : Drawn(), new PickerTouchButton(id));
     }
 
-    private void ArrangeSample()
-    {
-        bool show = SampleViewport.Visibility == Visibility.Visible;
-        bool beside = show && MenuArea.ActualWidth >= LayoutTokens.PickerFrame(PickerSize.Compact).Width * ReadingScale;
-        SampleColumn.Width = beside ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        SampleRow.Height = show && !beside ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-        Grid.SetColumn(SampleViewport, beside ? 1 : 0);
-        Grid.SetRow(SampleViewport, beside ? 1 : 2);
-    }
-
     private void ShowSample(PickerFormatPreviewResult? preview)
     {
         string? key = preview is null ? null :
@@ -512,7 +504,8 @@ public sealed partial class PickerWindow
         if (shownSample == (label, key)) return;
         shownSample = (label, key);
         SampleViewport.Visibility = Shown(preview is not null);
-        ArrangeSample();
+        Grid.SetColumnSpan(MenuList, preview is null ? 2 : 1);
+        SampleViewport.ChangeView(null, 0, null, true);
         Sample.Children.Clear();
         if (preview is null) return;
         if (label != null)
