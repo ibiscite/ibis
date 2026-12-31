@@ -335,6 +335,8 @@ test("an empty note left behind is named, and the picked citation can still go i
   const doc = new Doc("Lanterns light the way");
   const { elements, words } = await openedSidebar(doc, picks());
   elements.style.value = "chicago-notes-bibliography";
+  await elements.style.onchange();
+  assert.equal(documentStyle(await doc.adapter().read()), "chicago-notes-bibliography");
   doc.batch = (...args) => { FakeDoc.prototype.batch.apply(doc, args); throw Error("disconnected"); };
   await elements.cite.onclick();
   assert.equal(elements.status.textContent, words.blankNotes);
@@ -680,6 +682,27 @@ test("a cursor inside a citation says so, and the pick waits", async () => {
   assert.equal(doc.line.value, text);
   assert.equal(elements.status.textContent, words.caret);
   assert.equal(elements.again.hidden, false);
+});
+
+test("a picked citation can be retried only in the tab it was picked for", async () => {
+  const doc = new Doc("First.", 5);
+  const { elements, words } = await openedSidebar(doc, picks());
+  const { tab, offset } = doc;
+  doc.offset = null;
+  await elements.cite.onclick();
+  assert.equal(elements.again.hidden, false);
+
+  doc.tab = "copy-of-first";
+  doc.offset = offset;
+  await elements.again.onclick();
+  assert.equal(doc.line.value, "First.");
+  assert.equal(elements.status.textContent, words.actionDocumentChanged);
+  assert.equal(elements.again.hidden, false);
+
+  doc.tab = tab;
+  await elements.again.onclick();
+  assert.equal(doc.line.value, "First (Vale, 2024).");
+  assert.equal(elements.again.hidden, true);
 });
 
 test("a pick stays when Google refuses the change, and goes when nobody knows", async () => {
@@ -1030,6 +1053,36 @@ test("the sidebar can choose a style outside the first hundred", async () => {
   const { total } = await call(binary, [], "styles", { limit: 1 });
   assert.ok(styles.some(s => s.id === "elsevier-harvard"));
   assert.ok(style.options.some(o => o.value === "elsevier-harvard"), `${style.options.length} of ${total} styles can be chosen, up to ${style.options.at(-1).value}`);
+});
+
+test("a pending style is not used for a first citation or applied to another tab", async () => {
+  const doc = new Doc();
+  const { elements, words } = await openedSidebar(doc, picks());
+  const { style, "use-style": useStyle } = elements;
+  const chooseStyle = () => {
+    style.onkeydown({ key: "ArrowDown" });
+    style.value = "ieee";
+    style.onchange();
+    assert.equal(useStyle.hidden, false);
+  };
+  chooseStyle();
+  await elements.cite.onclick();
+  assert.equal(doc.line.value, "(Vale, 2024)", elements.status.textContent);
+  assert.equal(style.value, "apa");
+
+  chooseStyle();
+  const { tab, writes } = doc;
+  doc.tab = "copy-of-first";
+  await useStyle.onclick();
+  assert.equal(doc.writes, writes);
+  assert.equal(doc.line.value, "(Vale, 2024)");
+  assert.equal(elements.status.textContent, words.actionDocumentChanged);
+
+  doc.tab = tab;
+  chooseStyle();
+  await useStyle.onclick();
+  assert.equal(doc.line.value, "[1]", elements.status.textContent);
+  assert.equal(useStyle.hidden, true);
 });
 
 test("a document with too much citation data for one request says so", async () => {

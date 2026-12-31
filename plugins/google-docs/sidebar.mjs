@@ -32,7 +32,7 @@ const element = (tag, text) => {
   el.textContent = text;
   return el;
 };
-let key, token, picked, stopPicking, busy = false, currentStyle, commandNumber = 0;
+let key, token, picked, stopPicking, busy = false, currentStyle, shownTab, commandNumber = 0;
 
 // Ibis keeps this connection until someone disconnects it. The key never leaves
 // this browser: Apps Script properties would send it to Google, and another
@@ -108,7 +108,7 @@ function throughBridge(path, { headers, body, signal }) {
 }
 
 function disconnect() {
-  key = token = currentStyle = null;
+  key = token = currentStyle = shownTab = null;
   keepPicked(null);
   for (const id of ["citations", "entry-editor", "adopt", "plain", "unlink-ask", "style"]) get(id).replaceChildren();
   get("delay-updates").checked = false;
@@ -244,7 +244,7 @@ async function repairPlain(chosen, shown) {
   // Only what the person saw, and only where it still stands.
   adopted.push(...(await plainText(doc)).plain.filter(spot => wanted.has(exact(spot))));
   if (adopted.length !== chosen.length) throw new WordActionError("actionDocumentChanged");
-  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, steps), doc);
+  await listDocument(await write("refresh", {}, doc), doc);
 }
 
 // Google Docs tells a sidebar nothing about what a person types. Look again
@@ -286,10 +286,11 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
   get("import-word").disabled = !!snapshot.prefs;
   get("return-word").hidden = !snapshot.source;
   get("style-comments").textContent = citations.length ? words.styleComments : "";
-  currentStyle = documentStyle(settings);
+  shownTab = { id: shown.id, tab: shown.tab };
+  currentStyle = documentStyle(settings) || words.defaultStyle;
   get("delay-updates").checked = documentOptions(settings).delayUpdates;
   if (currentStyle && ![...styles.options].some(o => o.value === currentStyle)) styles.add(new Option(currentStyle, currentStyle));
-  styles.value = currentStyle || styles.value || words.defaultStyle;
+  styles.value = currentStyle;
   styleWaits(false);
   get("edit-bibliography").hidden = !bibliography;
   get("bibliography").hidden = !!bibliography;
@@ -357,9 +358,9 @@ async function listDocument(result, doc = googleDocument(), late = () => false) 
 
 // Ibis says each step of a change to the document.
 const steps = message => rpc("edit", message);
-const inTab = shown => googleDocument(undefined, rpc, [], shown);
-function write(name, options = {}, doc = inTab(), beginWrite) {
-  return run(name, { defaultStyle: true, style: styles.value, ...options }, doc, steps, beginWrite);
+const inTab = (shown = shownTab) => googleDocument(undefined, rpc, [], shown);
+function write(name, options, doc, beginWrite) {
+  return run(name, { defaultStyle: true, style: currentStyle || words.defaultStyle, ...options }, doc, steps, beginWrite);
 }
 async function command(name, options, shown) {
   const doc = inTab(shown);
@@ -403,7 +404,7 @@ async function pick() {
         started = true;
         clearTimeout(timer);
         if (frame) frame.focus();
-        source.postMessage({id, token, style:currentStyle || styles.value}, ibis);
+        source.postMessage({id, token, style: currentStyle || words.defaultStyle}, ibis);
       } else if (started && !data.ready) finish(data);
     }
     stopPicking = () => finish({});
@@ -421,18 +422,18 @@ async function pick() {
   });
 }
 // A citation that didn't go in, for a cursor in the wrong place, needs no second search.
-function keepPicked(citation) {
-  picked = citation;
-  get("again").hidden = !citation;
+function keepPicked(offer) {
+  picked = offer;
+  get("again").hidden = !offer;
 }
 async function cite() {
   keepPicked(null);
   // The citation goes where the cursor is now, not where it is after the pick.
   const doc = inTab();
-  await doc.held();
+  const { id, tab } = await doc.held();
   const citation = await pick();
   tell("");
-  if (citation) await insert(citation, doc);
+  if (citation) await insert({ citation, target: { id, tab } }, doc);
 }
 // The person says anew which paper stands in this place. A page and words
 // around the same one stay.
@@ -448,11 +449,12 @@ async function chooseAgain(original, index, shown) {
   await command("revise", { original, field: original.id, references: original.items.flatMap((_, at) =>
     at === index ? chosen : [{ kept: { index: at, was: {}, now: {} } }]) }, shown);
 }
-async function insert(citation, doc = inTab()) {
+async function insert(offer, doc = inTab(offer.target)) {
   keepPicked(null);
   let begun = false, result;
   try {
-    result = await write("insert", { ...citationValues(citation), style: styles.value }, doc, () => {
+    const { resolvedReferences } = citationValues(offer.citation);
+    result = await write("insert", { resolvedReferences }, doc, () => {
       begun = true;
       return () => { begun = false; };
     });
@@ -460,7 +462,7 @@ async function insert(citation, doc = inTab()) {
     // Once Google has the change, only its answer proves what happened.
     // Unless it says itself that the citation isn't in.
     if (begun && !/(\(unwritten\)|blankNotes|stripped|nothingCited|actionDocumentChanged)$/.test(error.message)) throw Object.assign(error, { unconfirmed: true });
-    if (token) keepPicked(citation);
+    if (token) keepPicked(offer);
     throw error;
   }
   // The citation is in, whatever happens here: saying it failed would have it cited twice.
@@ -513,15 +515,16 @@ styles.onkeydown = event => {
   styleWaits(false);
 };
 styles.onchange = () => {
-  if (!byKey || !currentStyle) return useStyle();
-  styleWaits(styles.value !== currentStyle);
+  if (!byKey) return useStyle();
+  styleWaits(styles.value !== (currentStyle || words.defaultStyle));
 };
 get("use-style").onclick = () => { styles.focus(); return useStyle(); };
 const useStyle = () => perform(async () => {
   try {
-    if (currentStyle) {
-      const result = await write("refresh", { defaultStyle: false });
-      await listDocument(result);
+    if (shownTab) {
+      const doc = inTab(shownTab);
+      const result = await write("refresh", { style: styles.value, defaultStyle: false }, doc);
+      await listDocument(result, doc);
       if (result.unprinted && !result.kept.length) tell(words.unprinted);
     }
   } finally {
