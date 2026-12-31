@@ -206,7 +206,7 @@ final class WordPane {
             document(command, change: change, format: format, destination: destination) { answer.give($0) }
             Task {
                 try? await Task.sleep(for: limit)
-                if answer.give(false) { NoticeHUD.shared.show(SettingsDeclaration.text("claim-word-unknown")) }
+                if answer.give(false) { NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-still-changing")) }
             }
         }
     }
