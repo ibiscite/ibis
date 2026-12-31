@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 pub(crate) const LIBRARY: &str = "@book{lantern2026, author={Vale, Ada}, title={An Invented Lantern}, year={2026}, publisher={Fictional Press}, doi={not-a-doi}}\n";
 
 pub(crate) struct Fixture {
-    http: Option<Arc<crate::online::http::Http>>,
+    pub(crate) http: Option<Arc<crate::online::http::Http>>,
     /// The port of an invented Zotero.
     pub(crate) zotero: Option<u16>,
     pub(crate) reader: Option<PathBuf>,

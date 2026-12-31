@@ -34,6 +34,11 @@ fn answers(path: &str, headers: &str, body: &[u8]) -> Option<Option<(&'static st
         "/api/deposit/depositions" if by("quiet-token") => {
             created(json!({"id": 79, "links": {"bucket": bucket("zenodo.org", 79)}}))
         }
+        "/api/deposit/depositions" if by("lost-draft") => return Some(None),
+        "/api/deposit/depositions" if by("lost-file") => {
+            created(json!({"id": 80, "links": {"bucket": bucket("zenodo.org", 80)}}))
+        }
+        "/api/files/bucket-80/References.bib" => return Some(None),
         "/api/deposit/depositions" if by("invented-token") => {
             created(json!({"id": 77, "links": {"bucket": bucket("zenodo.org", 77)}}))
         }
@@ -567,6 +572,28 @@ fn send(
         .unwrap()
 }
 
+/// The service can have what its lost answer was about, so Ibis says so and
+/// sends nothing a second time.
+#[test]
+fn a_lost_answer_never_sends_anything_again() {
+    for (to, token, state) in [
+        ("zenodo", "lost-draft", SendState::Unknown),
+        ("zenodo", "lost-file", SendState::Partial),
+        ("gist", "lost-gist", SendState::Unknown),
+    ] {
+        let (server, engine, _folder) = noted_library();
+        let done = send(&engine, review(&engine, to, token), token);
+        assert_eq!(done.state, state, "{token}");
+        assert!(!done.files.iter().any(|name| name == "References.bib"), "{token}");
+        let mut arrived: Vec<_> = server.requests.lock().unwrap().iter().map(|r| r.line.clone()).collect();
+        assert!(!arrived.is_empty());
+        let all = arrived.len();
+        arrived.sort();
+        arrived.dedup();
+        assert_eq!(arrived.len(), all, "{token}: {arrived:?}");
+    }
+}
+
 /// Slow files, and someone who saves meanwhile.
 #[test]
 fn a_slow_upload_is_recorded_and_holds_up_no_other_change() {
@@ -606,4 +633,63 @@ fn a_slow_upload_is_recorded_and_holds_up_no_other_change() {
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
             .any(|name| name.starts_with("uploading-"))
     );
+}
+
+/// One yes in the window is one upload. Pressed again, or after the file
+/// changed, nothing more arrives.
+#[test]
+fn a_yes_in_the_window_uploads_once_and_only_what_was_shown() {
+    use crate::home::tests::{Fixture, LIBRARY};
+    use ibis_core::contract::home::*;
+    use std::fs;
+    crate::service::accounts::IN_TEST
+        .set(("Zenodo", "invented-token"))
+        .unwrap();
+    for changes in [false, true] {
+        let server = Server::answering(answers);
+        let mut fixture = Fixture::new();
+        fixture.http = Some(std::sync::Arc::new(server.http()));
+        fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
+        fs::write(
+            &fixture.library,
+            LIBRARY.replace("doi={not-a-doi}", "file={:local.pdf:PDF}"),
+        )
+        .unwrap();
+        let pdf = fixture.path("local.pdf");
+        fs::write(&pdf, b"%PDF-1.7\ninvented").unwrap();
+        let path = fixture.path("notes.md");
+        fs::write(&path, "Read [@lantern2026].\n").unwrap();
+        fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        let choice = HomeShareChoice {
+            pdfs: true,
+            way: Some(HomeShareAs::Pack),
+            ..Default::default()
+        };
+        let source = HomePackSource::CheckedDocument { path };
+        let mut job = fixture.run(HomeWork::PrepareShare { source, choice });
+        let share = loop {
+            let Some(HomeResult::Share { share }) = job.result else {
+                panic!("{}", job.status)
+            };
+            let Some(revision) = share.acknowledge else { break share };
+            job = fixture.run(HomeWork::AcknowledgeShare { revision });
+        };
+        let sends = &share.handoff.as_ref().unwrap().sends;
+        let yes = sends.iter().find_map(|offer| offer.confirmation.clone()).unwrap();
+        let arrived = || server.requests.lock().unwrap().len();
+        assert_eq!(arrived(), 0);
+        if changes {
+            fs::write(&pdf, b"%PDF-1.7\nsomething private").unwrap();
+        }
+        let first = fixture.run(HomeWork::Send {
+            confirmation: yes.clone(),
+        });
+        assert_eq!(first.result.is_some(), !changes, "{}", first.status);
+        let once = arrived();
+        assert_eq!(once > 0, !changes);
+        let again = fixture.run(HomeWork::Send { confirmation: yes });
+        assert!(again.result.is_none());
+        assert_eq!(again.status, Words(Language::default()).get("send-changed"));
+        assert_eq!(arrived(), once);
+    }
 }

@@ -75,7 +75,15 @@ pub(crate) fn status(saved: Result<bool, EngineError>) -> &'static str {
     }
 }
 
+/// The one account a test has, by the service's name in the password store.
+#[cfg(test)]
+pub(crate) static IN_TEST: std::sync::OnceLock<(&str, &str)> = std::sync::OnceLock::new();
+
 pub(crate) fn read(account: Account) -> Result<Option<String>, EngineError> {
+    #[cfg(test)]
+    if let Some((name, token)) = IN_TEST.get() {
+        return Ok((account.name == *name).then(|| (*token).to_owned()));
+    }
     if cfg!(test) {
         return Ok(None);
     }
