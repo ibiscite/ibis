@@ -286,10 +286,13 @@ impl Browse {
         key.offset = 0;
         key.selected = None;
         key.revision = cache.order.as_ref().and_then(|(last, _, _)| last.revision);
-        if cache
-            .unread
-            .iter()
-            .any(|u| u.reason == crate::UnreadReason::StillReading)
+        // Start a new search on a first-page read so PDF changes can be
+        // picked up even when the library snapshot itself has not changed.
+        if (searching && query.offset == 0)
+            || cache
+                .unread
+                .iter()
+                .any(|u| u.reason == crate::UnreadReason::StillReading)
             || cache
                 .order
                 .as_ref()
@@ -488,10 +491,15 @@ impl Browse {
             _ => None,
         };
         query.selected = selected.as_ref().map(|row| row.item.clone());
-        let (offset, page) = if all { (0, count) } else { (query.offset, PAGE_ROWS) };
+        let page = if all {
+            query.offset = 0;
+            count
+        } else {
+            PAGE_ROWS
+        };
         let rows = order
             .iter()
-            .skip(offset)
+            .skip(query.offset)
             .take(page)
             .map(|&i| row(i, false))
             .collect::<Result<_, _>>()?;

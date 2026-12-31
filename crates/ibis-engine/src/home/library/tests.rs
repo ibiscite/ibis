@@ -633,6 +633,7 @@ fn select_all_crosses_page_boundaries_and_never_silently_truncates() {
         ..Default::default()
     };
     let view = page.browse(query, true, None).unwrap();
+    assert_eq!(view.query.offset, 0);
     assert!(view.limit.is_none());
     assert_eq!(view.selection.len(), PAGE_ROWS + 1);
     let shown: Vec<_> = view.rows.into_iter().map(|row| row.item).collect();
@@ -2684,13 +2685,40 @@ fn mixed_pdf_search_keeps_words_after_scanned_and_broken_pages() {
 }
 
 #[test]
-fn unread_pdf_explains_an_empty_library_search() {
+fn refreshing_a_library_search_picks_up_pdf_text_without_a_new_snapshot() {
     let mut page = Page::new("@book{wharf,title={Quiet harbor},file={wharf.pdf}}");
-    let result = page.read(HomeLibraryQuery {
+    let answer = json!({"read":{"pages":1,"labels":null,"text":["A brass sundial"]}});
+    std::fs::write(page.path("wharf.pdf"), format!("%PDF-1.7\n{answer}\n")).unwrap();
+    let query = HomeLibraryQuery {
         query: "sundial".into(),
         ..Default::default()
-    });
+    };
+    let result = page.read(query);
     assert!(result.matches.contains("reading switched off"), "{}", result.matches);
+    assert!(result.rows.is_empty());
+
+    read_papers(page.dir.path(), &mut page.work);
+    page.session.browse.engine = Some(page.work.engine.clone());
+    // Wait for the text to be published without reopening the bibliography.
+    let request = serde_json::from_value(json!({"query":"sundial"})).unwrap();
+    let found = page
+        .work
+        .engine
+        .command_search(&request, &crate::Cancellation::default())
+        .unwrap();
+    assert_eq!(found.hits.len(), 1);
+
+    let before = result.query.revision;
+    let refreshed = page.read(result.query);
+    assert_eq!(refreshed.rows[0].title, "Quiet harbor");
+    assert_ne!(refreshed.query.revision, before);
+    let after = refreshed.query.revision;
+    let next = page.read(HomeLibraryQuery {
+        offset: PAGE_ROWS,
+        ..refreshed.query
+    });
+    assert!(next.rows.is_empty());
+    assert_eq!(next.query.revision, after);
 }
 
 fn main(card: &HomeCard) -> &CardButton {
