@@ -495,8 +495,10 @@ Guidelines checked online 19 December 2026. The choices above apply them to Ibis
 Consistency that depends on remembering breaks; consistency that a build or a
 test checks lasts. Anything the person sees on more than one system is
 declared once in the engine, and each app only draws it with its own
-controls. Each app handles every declared case without a catch-all, so a new
-case fails to build until all three show it.
+controls. A new case fails to build on the Mac and GNOME until the app shows
+it. C# builds anyway, so on Windows a test in `tests/parity.rs` looks for the
+name of each settings control and action. It can't see whether the code
+behind the name works: try that by hand.
 
 | What | Declared in | Kept honest by |
 | --- | --- | --- |
