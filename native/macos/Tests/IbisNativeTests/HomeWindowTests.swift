@@ -421,6 +421,38 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testRefusedLibraryUndoReadsTheFileAgainAndReportsEachFailure() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.identifyDaemon()
+        let shelf = try fixture.shelf()
+        func replace(_ key: String) throws {
+            try Data("@book{\(key),title={Invented \(key)}}\n".utf8).write(to: shelf, options: .atomic)
+        }
+        try replace("fern")
+        let undo = HomeLibraryChange.undo(change: "0000000000000000")
+        let store = HomeStore(engine: fixture.client(), libraryFile: shelf, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in }, startHome: { request in
+                                  XCTAssertEqual(request.work, .libraryChange(change: undo))
+                                  let job = EngineClient.HomeJobs.makeStream()
+                                  job.continuation.yield(HomeJobState(cancellable: false, id: 42, openedDocument: nil,
+                                                                      result: nil, running: false, status: "Undo refused"))
+                                  job.continuation.finish()
+                                  return job.stream
+                              })
+        defer { store.close() }
+        await store.load()
+        try await eventually { store.libraryRows.first?.key == "fern" }
+        for key in ["moss", "reeds"] {
+            try replace(key)
+            store.changeLibrary(undo)
+            try await eventually { !store.busy && !store.libraryLoading && store.libraryRows.first?.key == key }
+            XCTAssertEqual(store.libraryProblem, "Undo refused")
+            store.dismissLibraryNotice()
+            XCTAssertNil(store.libraryProblem)
+        }
+    }
+
+    @MainActor
     func testLibraryDropWaitsForRunningJobAndKeepsItsDestination() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
