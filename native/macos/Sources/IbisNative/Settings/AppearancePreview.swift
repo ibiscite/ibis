@@ -20,10 +20,6 @@ struct AppearancePreview: View {
                 Text(SettingsDeclaration.text(SettingsDeclaration.onboarding.demo.library))
                     .font(scale.font(.callout).weight(.medium)).foregroundStyle(supportingInk)
                 Spacer(minLength: 0)
-                SettingsDemoButton()
-                    .buttonStyle(.bordered)
-                    .controlSize(scale.cardControlSize)
-                    .foregroundStyle(.primary)
             }
             .padding(.horizontal, scale.inset)
             .padding(.vertical, scale.spacing)
