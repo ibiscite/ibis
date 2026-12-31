@@ -550,11 +550,13 @@ struct SceneBody: View {
                 }
             }
         }
-        .onAppear {
-            if scene.panel == nil, let id = pendingReferenceFocus {
-                pendingReferenceFocus = nil
-                if line.references.contains(where: { $0.id == id }) { focusedReference = id }
-            }
+        .task {
+            guard scene.panel == nil, let id = pendingReferenceFocus else { return }
+            // Let the inline field resign before asking its replacement row for focus.
+            await Task.yield()
+            guard !Task.isCancelled, driver.scene?.panel == nil else { return }
+            pendingReferenceFocus = nil
+            if line.references.contains(where: { $0.id == id }) { focusedReference = id }
         }
     }
 
@@ -569,16 +571,7 @@ struct SceneBody: View {
         switch panel {
         case let .menu(about, _, groups, marked, preview, _):
             if let about { Text(verbatim: about).pickerHeading(scale) }
-            if let page = preview?.sample, let citation = preview?.citation {
-                let sentenceOnly = page.heading == nil && page.noteMark == nil
-                ScrollView {
-                    PickerSamplePage(sample: page, citation: citation, entry: preview?.entry)
-                }.frame(maxHeight: sentenceOnly ? 3 * scale.bodyPoints + scale.spacing : MacLayout.samplePageHeight)
-            } else if let preview {
-                if let citation = preview.citation { Text(verbatim: citation.text) }
-                if let entry = preview.entry { Text(verbatim: entry.text) }
-            }
-            ScrollViewReader { proxy in
+            let choices = ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: scale.tightSpacing) {
                         ForEach(groups.indices, id: \.self) { at in
@@ -599,6 +592,31 @@ struct SceneBody: View {
                 .padding(.bottom, scale.tightSpacing)
                 .onChange(of: marked) { _, id in if let id { proxy.scrollTo(id) } }
             }
+            if let preview {
+                let sample = ScrollView {
+                    if let page = preview.sample, let citation = preview.citation {
+                        PickerSamplePage(sample: page, citation: citation, entry: preview.entry)
+                    } else {
+                        if let citation = preview.citation { Text(verbatim: citation.text) }
+                        if let entry = preview.entry { Text(verbatim: entry.text) }
+                    }
+                }
+                GeometryReader { bounds in
+                    // Keep the sample beside the list at all reading sizes in
+                    // the standard window. Stack them only in a compact window.
+                    if bounds.size.width >= CGFloat(LayoutTokens.pickerCompactMacWidth) {
+                        HStack(alignment: .top, spacing: scale.spacing) {
+                            choices.frame(width: bounds.size.width * 0.45)
+                            sample
+                        }
+                    } else {
+                        VStack(spacing: scale.spacing) {
+                            sample.frame(maxHeight: min(MacLayout.samplePageHeight, bounds.size.height * 0.45))
+                            choices
+                        }
+                    }
+                }
+            } else { choices }
         case let .details(close, _, _, _, reference, _):
             if let line = scene.citation, reference < UInt64(line.references.count) {
                 VStack(alignment: .leading, spacing: scale.tightSpacing) {
