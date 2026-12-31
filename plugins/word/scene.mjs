@@ -366,36 +366,33 @@ export function sceneControls(page, words, servedTerms, fluent = false) {
     return node;
   }
 
+  const vector = tag => page.createElementNS(svgNamespace, tag);
+  function drawGlyph(node, name) {
+    node.setAttribute("viewBox", "0 0 16 16");
+    const path = vector("path");
+    path.setAttribute("d", paths[name] ?? "");
+    node.append(path);
+  }
   function icon(name, slot) {
-    const namespace = svgNamespace;
-    const svg = page.createElementNS(namespace, "svg");
-    const use = page.createElementNS(namespace, "use");
+    const svg = vector("svg");
     svg.setAttribute("class", "icon");
     svg.setAttribute("aria-hidden", "true");
     if (slot) svg.setAttribute("slot", slot);
-    if (!fluent) {
-      svg.setAttribute("viewBox", "0 0 16 16");
-      const path = page.createElementNS(namespace, "path");
-      path.setAttribute("d", paths[name] ?? "");
-      svg.append(path);
-      return svg;
-    }
-    use.setAttribute("href", `#icon-${name}`);
-    svg.append(use);
+    if (fluent) {
+      const use = vector("use");
+      use.setAttribute("href", "#icon-" + name);
+      svg.append(use);
+    } else drawGlyph(svg, name);
     return svg;
   }
-
   if (fluent) {
-    const symbols = page.createElementNS(svgNamespace, "svg");
+    const symbols = vector("svg");
     symbols.setAttribute("class", "symbols");
     symbols.setAttribute("aria-hidden", "true");
-    for (const [name, d] of Object.entries(paths)) {
-      const symbol = page.createElementNS(svgNamespace, "symbol");
+    for (const name of Object.keys(paths)) {
+      const symbol = vector("symbol");
       symbol.id = "icon-" + name;
-      symbol.setAttribute("viewBox", "0 0 16 16");
-      const path = page.createElementNS(svgNamespace, "path");
-      path.setAttribute("d", d);
-      symbol.append(path);
+      drawGlyph(symbol, name);
       symbols.append(symbol);
     }
     page.body.prepend(symbols);
@@ -738,7 +735,7 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
         empty.append(...buttons.flatMap(id => control(next,id)));
       }
       const marked = rows()[scene.marked];
-      shelf?.(scene, marked, catalog);
+      shelf?.(scene);
       shown?.(scene, marked, catalog);
       if (!list.hidden && scene.marked != null) {
         list.querySelectorAll(".choice")[scene.marked]?.scrollIntoView({block:"nearest", inline:"nearest"});
@@ -764,7 +761,7 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
     viewport.addEventListener("scroll", () => { if (numbering) drawNumbers(); });
     input.addEventListener("keyup", event => { if (["Alt","Meta"].includes(event.key)) clearNumbers(); });
     input.addEventListener("blur", clearNumbers);
-    const shelf = choose ? null : citationShelf(input, insert, addButton);
+    const shelf = choose ? null : citationShelf();
     session.watch({
       draw, write, written, task, query: () => queryText(), close, failed:showError,
       opened: result => {
@@ -820,11 +817,10 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
         }
       }
     });
-    return {context, state:()=>scene, highlighted:()=>rows()[scene?.marked],click,press,control,
+    return {context, state:()=>scene, highlighted:()=>rows()[scene?.marked],click,press,
       search(text) { box.value = text; search(); input.focus(); }};
 
-    function citationShelf(query, insert, addButton) {
-      const library = {state:()=>scene, click, press, control};
+    function citationShelf() {
       const options = get("options");
       const form = get("citation-form");
       const citeLocator = locatorControl(null);
@@ -848,10 +844,10 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
           return span;
         });
       }
-      function showCitation(scene, highlighted, catalog) {
+      function showCitation(scene) {
         const line = scene.citation;
         const refs = line?.references ?? [];
-        const action = (id, on, label) => library.control(scene,id,on,label);
+        const action = (id, on, label) => control(scene,id,on,label);
         const focus = page.activeElement?.dataset?.reference;
         const basket = get("basket-items");
         basket.replaceChildren(...refs.map((ref,reference) => {
@@ -866,7 +862,7 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
             if (ref.added) title.addEventListener("keydown", event => {
               if (!["ArrowUp","ArrowDown"].includes(event.key)) return;
               event.preventDefault();
-              void library.press({touch:"reorder",reference,steps:event.key==="ArrowUp"?-1:1},scene);
+              void press({touch:"reorder",reference,steps:event.key==="ArrowUp"?-1:1},scene);
             });
           }
           item.append(title ?? label, ...ref.menu.flatMap(group => group.buttons.flatMap(id => action(id,spot))));
@@ -918,7 +914,7 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
         if (ref && edited !== ref.id) citeLocator.value.focus();
         if (edited && !ref) {
           citeLocator.value.value = "";
-          query.focus();
+          input.focus();
         }
         edited = ref?.id;
         notes.hidden = !notes.childElementCount;
@@ -934,25 +930,24 @@ export function sceneView({page, words, element, button, icon, locatorControl, f
         footerButton(addButton, "add", !scene.footer.includes("add"));
       }
       get("insert-form").addEventListener("keydown", event => {
-        const scene = library.state();
         if (scene?.panel?.panel !== "details" || event.target === form || event.isComposing || event.keyCode === 229) return;
         if (event.target.closest("button, select, a[href], fluent-button, fluent-dropdown")) return;
         if (handlers.key?.(event,scene)) { event.preventDefault(); return; }
         const spec = sceneKey(event, scene.buttons);
-        if (spec && spec.id !== "focus-footer" && spec.id !== "cite-row") { event.preventDefault(); void library.click(spec.id); }
+        if (spec && spec.id !== "focus-footer" && spec.id !== "cite-row") { event.preventDefault(); void click(spec.id); }
       });
       for(const [field,control,event] of [[citeLocator.term,"locator-kind","change"],[citeLocator.value,"locator-value","input"],
         [get("prefix"),"prefix","input"],[get("suffix"),"suffix","input"],[form,"show-as","change"]]){
         field.addEventListener(event,()=>{
-          const panel=library.state()?.panel;
-          if(panel?.panel==="details") void library.press({touch:"details",reference:panel.reference,control,
+          const panel=scene?.panel;
+          if(panel?.panel==="details") void press({touch:"details",reference:panel.reference,control,
             locator_kind:citeLocator.term.value||"page",details:chosenDetails()});
         });
       }
-      addButton.addEventListener("click",()=>library.click("add"));
+      addButton.addEventListener("click",()=>click("add"));
       get("insert-form").addEventListener("submit", (event) => {
         event.preventDefault();
-        if (!insert.disabled) void library.click(library.state()?.main);
+        if (!insert.disabled) void click(scene?.main);
       });
       return showCitation;
     }
