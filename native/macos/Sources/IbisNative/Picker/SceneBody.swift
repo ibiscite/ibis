@@ -1,5 +1,14 @@
 import SwiftUI
 
+private extension PickerCitationLine {
+    var showsPreview: Bool { addPage != nil || display != nil || text != nil }
+
+    func canDisclose(in scene: PickerScene) -> Bool {
+        // Keep chosen works visible while search is empty or a reference needs attention.
+        showsPreview && !scene.sections.isEmpty && !references.contains { $0.problem != nil }
+    }
+}
+
 struct SceneBody: View {
     @ObservedObject var driver: SceneDriver
     var active = false
@@ -62,8 +71,9 @@ struct SceneBody: View {
                                 .anchor(.citation, if: ReviewState.requested != nil)
                         } else { Divider() }
                         let actions = HStack(spacing: DesignTokens.gapTight) {
-                            if let id = scene.formatButton { button(id, in: scene, title: scene.format) }
-                            else { Text(verbatim: scene.format) }
+                            if let id = scene.formatButton {
+                                button(id, in: scene, title: scene.format).focused($footer, equals: id)
+                            } else { Text(verbatim: scene.format) }
                             ForEach(scene.footer, id: \.self) { id in
                                 button(id, in: scene)
                                     .buttonStyle(.accessoryBar)
@@ -87,7 +97,8 @@ struct SceneBody: View {
                         .lineLimit(1)
                         .padding(.horizontal, scale.spacing)
                         .onChange(of: driver.focusFooter) {
-                            footer = scene.main ?? scene.footer.last
+                            footer = scene.citation?.canDisclose(in: scene) == true
+                                ? "citationDisclosure" : scene.footer.last ?? scene.formatButton
                         }
                     }
                 }
@@ -386,9 +397,8 @@ struct SceneBody: View {
     }
 
     private func shelf(_ line: PickerCitationLine, in scene: PickerScene) -> some View {
-        let preview = line.addPage != nil || line.display != nil || line.text != nil
-        // Leave chosen works in reach while the search is empty.
-        let disclose = preview && !scene.sections.isEmpty && !line.references.contains { $0.problem != nil }
+        let preview = line.showsPreview
+        let disclose = line.canDisclose(in: scene)
         return VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
             if let replaces = line.replaces { Text(verbatim: replaces).foregroundStyle(supportingInk) }
             if preview {
@@ -410,6 +420,11 @@ struct SceneBody: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .focused($footer, equals: "citationDisclosure")
+                        .onKeyPress(.return) {
+                            driver.referencesExpanded.toggle()
+                            return .handled
+                        }
                         .accessibilityLabel(line.count ?? PickerWords.text(.chosenReferences))
                         .accessibilityValue(line.text ?? "")
                         .accessibilityAddTraits(driver.referencesExpanded ? .isSelected : [])
