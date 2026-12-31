@@ -161,7 +161,10 @@ impl Settings {
             #[weak(rename_to = s)]
             self,
             move |_, row| {
+                // On a narrow window selection moves the keyboard highlight.
+                // Only activation should replace the sidebar with the page.
                 if !s.drawing.get()
+                    && !s.sidebar.split.is_collapsed()
                     && let Some(row) = row
                     && let Some(page) = s.sidebar.pages.borrow().get(row.index() as usize)
                 {
@@ -172,7 +175,12 @@ impl Settings {
         tabs.connect_row_activated(glib::clone!(
             #[weak(rename_to = s)]
             self,
-            move |_, _| {
+            move |_, row| {
+                if s.sidebar.split.is_collapsed()
+                    && let Some(page) = s.sidebar.pages.borrow().get(row.index() as usize).copied()
+                {
+                    s.open_page(page);
+                }
                 s.sidebar.split.set_show_content(true);
             }
         ));
