@@ -1785,7 +1785,10 @@ fn matching_content(
             .excluded
             .iter()
             .filter(|term| term.fields & field.bit() != 0)
-            .find_map(|term| term.finder.find(text.as_bytes()))
+            .find_map(|term| {
+                let mut at = 0;
+                in_text_at(term, text, |offset| at = offset).then_some(at)
+            })
         {
             if field == MatchField::Attachment
                 && let Some(excluded) = options.excluded
@@ -2357,6 +2360,25 @@ mod tests {
             let typed = search(query);
             assert_eq!(typed.len(), 1, "{query}");
             assert_eq!(typed[0].score, pasted[0].score);
+        }
+    }
+
+    #[test]
+    fn pdf_exclusions_use_the_same_word_boundaries_as_positive_terms() {
+        let book = reference("vale", "Red Moon", "Vale", 2024);
+        let mut content = SearchContent::default();
+        content.add_pdf(book.id.clone(), "paper", &["The winter party"], Some(1), None);
+        let index = build_index(vec![book]);
+        for (words, expected) in [("winter -art", 1), ("winter -par", 0)] {
+            let query = ParsedQuery::parse(words, &|| false).unwrap();
+            let options = SearchOptions {
+                content: Some(&content),
+                ..Default::default()
+            };
+            let (_, count) = index
+                .search_parsed(&query, 1, SearchScope::default(), options, &|| false)
+                .unwrap();
+            assert_eq!(count, expected, "{words}");
         }
     }
 
