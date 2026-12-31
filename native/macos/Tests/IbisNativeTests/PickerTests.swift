@@ -148,7 +148,7 @@ final class PickerTests: XCTestCase {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let hotKey = HotKey {}
-        let first = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
+        let first = try OpeningShortcut.parse("Control+Alt+Shift+Command+F20")
         let next = try OpeningShortcut.parse("Control+Alt+Shift+Command+F19")
         guard hotKey.register(first) else { throw XCTSkip("The fixture shortcut is already in use.") }
         XCTAssertTrue(hotKey.reserve(next))
@@ -171,7 +171,7 @@ final class PickerTests: XCTestCase {
         let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem()) { _ in }
         let window = try XCTUnwrap(settings.window)
         let flags: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
-        let old = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
+        let old = try OpeningShortcut.parse("Control+Alt+Shift+Command+F20")
         let writ = try await engine.setShortcut(old.savedValue)
         shortcuts.restore(writ.shortcut)
         guard shortcuts.active == old else { throw XCTSkip("The fixture shortcut is already in use.") }

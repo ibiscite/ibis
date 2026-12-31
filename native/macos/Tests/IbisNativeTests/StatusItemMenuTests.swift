@@ -198,7 +198,7 @@ final class StatusItemMenuTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let working = try OpeningShortcut.parse("Control+Alt+Shift+Command+F17")
+        let working = try OpeningShortcut.parse("Control+Alt+Shift+Command+F20")
         let saved = try await engine.setShortcut(working.savedValue)
         shortcuts.restore(saved.shortcut)
         guard shortcuts.active == working else { throw XCTSkip("The fixture shortcut is already in use.") }
@@ -233,13 +233,13 @@ final class StatusItemMenuTests: XCTestCase {
         let key = working.menuKey
         let open = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: working.modifiers, timestamp: 0, windowNumber: 0, context: nil,
-            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(kVK_F17)
+            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: working.resolvedCode()
         ))
         XCTAssertTrue(menu.performKeyEquivalent(with: open))
         XCTAssertEqual(selected, [.open])
 
         let other = HotKey {}
-        let conflicting = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
+        let conflicting = try OpeningShortcut.parse("Control+Alt+Shift+Command+F19")
         guard other.register(conflicting) else { throw XCTSkip("The fixture conflict shortcut is already in use.") }
         let blocked = try await engine.setShortcut(conflicting.savedValue)
         shortcuts.restore(blocked.shortcut)
