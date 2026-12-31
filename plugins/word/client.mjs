@@ -290,12 +290,14 @@ export function referenceDetails(item, terms) {
   };
 }
 
-/** A citation's references as they are, with this place in the source for one of them. */
-export function located({ items }, index, locator) {
-  const was = referenceDetails(items[index]);
-  return items.map((_, at) => ({ kept: at === index
-    ? { index: at, was, now: { ...was, locator } }
-    : { index: at, was: {}, now: {} } }));
+/** Apply the citation's locator edits together. Undefined keeps a place, null clears it. */
+export function located({ items }, locators) {
+  return items.map((item, index) => {
+    const locator = locators[index];
+    if (locator === undefined) return { kept: { index, was: {}, now: {} } };
+    const was = referenceDetails(item);
+    return { kept: { index, was, now: { ...was, locator } } };
+  });
 }
 
 function listCitations(fields) {

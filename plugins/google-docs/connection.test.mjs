@@ -183,9 +183,11 @@ test("a paper picked in Ibis becomes a real field, and the sidebar reaches nothi
   await cite.onclick();
   assert.equal(doc.line.value, "(Vale, 2024)", status.textContent);
   assert.deepEqual(events, ["readDocument", "applyEdits", "readDocument", "findPlain"]);
-  const [page, save] = citations.children[0].children[1].children.find(el => el.className === "page").children;
+  const card = citations.children[0].children[1];
+  const [page] = card.children.find(el => el.className === "page").children;
   page.value = "7";
-  await save.onclick();
+  card.oninput();
+  await card.children.at(-1).onclick();
   assert.equal(doc.line.value, "(Vale, 2024, p. 7)", status.textContent);
   doc.offset = doc.line.value.length;
   await bibliography.onclick();

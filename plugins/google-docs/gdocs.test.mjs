@@ -122,6 +122,15 @@ test("spaces, neighbours and hand-edited wording come through a note style and b
   assert.equal(doc.data.notes[second], " (Fen, 2023) See also the maps.\n");
 });
 
+function oakAndReed() {
+  return ["Oak", "Reed"].map((family, i) => {
+    const identity = "urn:ibis:" + String(i).repeat(64);
+    const item_data = JSON.stringify({ id: identity, type: "book", title: "Invented " + family,
+      author: [{ family }], issued: { "date-parts": [[2020]] } });
+    return { identity, item_data };
+  });
+}
+
 test("three Ibis Undos return a Chicago note and a pair to the original words", async () => {
   const doc = await Doc.cited("Atlas");
   const read = async () => {
@@ -129,12 +138,7 @@ test("three Ibis Undos return a Chicago note and a pair to the original words", 
     return { prefs, fields, text: doc.data.text, notes: doc.data.notes };
   };
   const one = await read();
-  const resolvedReferences = ["Oak", "Reed"].map((family, i) => {
-    const identity = "urn:ibis:" + String(i).repeat(64);
-    const item_data = JSON.stringify({ id: identity, type: "book", title: "Invented " + family,
-      author: [{ family }], issued: { "date-parts": [[2020]] } });
-    return { identity, item_data };
-  });
+  const resolvedReferences = oakAndReed();
   const inserted = await doc.command("insert", { resolvedReferences });
   assert.equal(inserted.claims[0].is, "done");
   const two = await read();
@@ -404,7 +408,7 @@ for (const name of ["ibis-apa", "notes"]) {
     if (name !== "notes") doc.undo(); // The separate blank-reference batch.
     assert.deepEqual(await doc.adapter().read(), before);
     const [, second] = await citations(doc.adapter());
-    await doc.command("revise", { original: second, field: second.id, references: located(second, 0, { term: "page", value: "41" }) });
+    await doc.command("revise", { original: second, field: second.id, references: located(second, [{ term: "page", value: "41" }]) });
     const returned = await doc.adapter().read();
     let result;
     const word = {
@@ -448,7 +452,7 @@ test("paragraph and child offsets survive split text, a page edit and a fresh re
   doc.offset = doc.line.value.indexOf("2024") + 2;
   await assert.rejects(doc.insert(), /caret/);
   doc.offset = 0;
-  await doc.command("revise", { original, field: original.id, references: located(original, 0, { term: "page", value: "9" }) });
+  await doc.command("revise", { original, field: original.id, references: located(original, [{ term: "page", value: "9" }]) });
   assert.equal(doc.line.value, "📚 Notes (Vale, 2024, p. 9) end.");
   assert.ok(doc.batches.at(-1).every(r => !r.updateTextStyle ||
     r.updateTextStyle.range.endIndex <= doc.line.value.indexOf(" end.") + 1));
@@ -464,7 +468,7 @@ test("two citations, zero edits on refresh, then a page edit keeps the other ran
   assert.deepEqual(await doc.command("refresh"), { written: 0, kept: [] });
   assert.equal(doc.writes, 2);
   const [original] = await citations(doc.adapter());
-  await doc.command("revise", { original, field: original.id, references: located(original, 0, { term: "page", value: "41" }) });
+  await doc.command("revise", { original, field: original.id, references: located(original, [{ term: "page", value: "41" }]) });
   assert.equal(doc.line.value, "(Vale, 2024, p. 41) (Fen, 2023)");
   assert.equal(doc.writes, 3);
   const [first, second] = await citations(doc.adapter());
@@ -476,7 +480,7 @@ test("two citations, zero edits on refresh, then a page edit keeps the other ran
 test("a CSL sub verbo locator reopens with its picker term", async () => {
   const doc = await Doc.cited();
   const [first] = await citations(doc.adapter());
-  await doc.command("revise", { original: first, field: first.id, references: located(first, 0, { term: "sub-verbo", value: "fog" }) });
+  await doc.command("revise", { original: first, field: first.id, references: located(first, [{ term: "sub-verbo", value: "fog" }]) });
   const [original] = await citations(doc.adapter());
   assert.equal(original.items[0].label, "sub-verbo");
 });
@@ -721,11 +725,11 @@ test("the paper of a citation can be chosen again, and the page stays with the s
   const doc = new Doc("First.", 5);
   await doc.insert("fen2023", "7");
   const { elements } = await openedSidebar(doc, picks());
-  const choose = () => pageRow(elements).children[2].onclick();
+  const choose = () => pageRow(elements).children[1].onclick();
   await choose();
   assert.equal(doc.line.value, "First (Vale, 2024).", elements.status.textContent);
   const [first] = await citations(doc.adapter());
-  await doc.command("revise", { original: first, field: first.id, references: located(first, 0, { term: "page", value: "3" }) });
+  await doc.command("revise", { original: first, field: first.id, references: located(first, [{ term: "page", value: "3" }]) });
   await elements.refresh.onclick();
   await choose();
   assert.equal(doc.line.value, "First (Vale, 2024, p. 3).", elements.status.textContent);
@@ -753,7 +757,8 @@ test("what is chosen in one tab never changes another, even its copy", async () 
   const { elements } = await openedSidebar(doc);
   const here = doc.tab, before = structuredClone(doc.data);
   await elements.unlink.onclick();
-  const [page, save] = pageRow(elements).children;
+  const [page] = pageRow(elements).children;
+  const save = citationBody(elements).children.at(-1);
   page.value = "7";
   doc.tab = "another";
   await save.onclick();
@@ -819,7 +824,8 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
 
 // The packaged sidebar over an invented Doc. The engine answers fields,
 // placement and styles; only the pick and the pairing are played here.
-const pageRow = ({ citations }) => citations.children[0].children[1].children.find(el => el.className === "page");
+const citationBody = ({ citations }) => citations.children[0].children[1];
+const pageRow = elements => citationBody(elements).children.find(el => el.className === "page");
 let built;
 function sidebar() {
   if (built) return built;
@@ -1309,7 +1315,7 @@ test("a long document writes only what changed, and Undo takes it back at once",
   const before = structuredClone(doc.data);
   const listed = await citations(doc.adapter());
   const original = listed[3];
-  await doc.command("revise", { original, field: original.id, references: located(original, 0, { term: "page", value: "8" }) });
+  await doc.command("revise", { original, field: original.id, references: located(original, [{ term: "page", value: "8" }]) });
   const batch = doc.batches.at(-1);
   assert.equal(batch.filter(r => r.insertText).length, 1);
   assert.equal(new Set(batch.filter(r => r.createNamedRange).map(r => r.createNamedRange.name.split(".")[0])).size, 1);
@@ -1404,10 +1410,31 @@ test("a repair is refused when the words moved since the person saw them", async
   assert.deepEqual(doc.data.names, {});
 });
 
+test("one Save preserves both pages of a grouped citation and Undo restores both", async () => {
+  const doc = new Doc("Atlas");
+  await doc.command("insert", { resolvedReferences: oakAndReed() });
+  const { elements } = await openedSidebar(doc);
+  const body = citationBody(elements);
+  const rows = body.children.filter(el => el.className === "page");
+  const [oak, reed] = rows.map(row => row.children[0]);
+  oak.value = "17";
+  reed.value = "41";
+  const save = body.children.at(-1);
+  assert.equal(save.disabled, true);
+  body.oninput();
+  assert.equal(save.disabled, false);
+  assert.ok(rows.every(row => row.children.length === 2 && row.children[1].disabled));
+  await save.onclick();
+  assert.match(doc.line.value, /Oak, 2020, p. 17; Reed, 2020, p. 41/, elements.status.textContent);
+  await doc.command("undo");
+  assert.match(doc.line.value, /Oak, 2020; Reed, 2020/);
+});
+
 test("the list follows what a person changed in the text, but keeps a page being typed", async () => {
   const doc = await Doc.cited("Maps");
   const { elements, document } = await openedSidebar(doc);
-  const [page, save] = pageRow(elements).children;
+  const [page] = pageRow(elements).children;
+  const save = citationBody(elements).children.at(-1);
   assert.equal(elements.citations.children[0].children[0].textContent, "(Vale, 2024)");
   doc.offset = doc.line.value.length;
   await doc.insert("fen2023");
