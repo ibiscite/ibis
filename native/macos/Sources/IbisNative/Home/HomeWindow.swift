@@ -117,8 +117,7 @@ final class HomeKeyWindow: NSWindow {
 }
 
 /// The Ibis window: the sidebar, the selected document or list, and the
-/// toolbar. The window title names what is shown, once; the subtitle says
-/// how it stands.
+/// toolbar. Each list shows its own count and filters beside the rows.
 private struct HomeRoot: View {
     @State private var choosingStyle = false
     @State private var addingRecord = false
@@ -134,14 +133,13 @@ private struct HomeRoot: View {
         } detail: {
             HomeContent(store: store)
                 .navigationTitle(title)
-                .navigationSubtitle(subtitle)
         }
         .foldsSidebar($columns, below: MacLayout.homeSidebarWidth.lowerBound + MacLayout.homeListMinimum
             + (store.section == .library && store.libraryPane != nil ? MacLayout.homeDetailsMinimum : 0))
         .dynamicTypeSize(store.readingSize.dynamicTypeSize)
         .toolbar { toolbar }
-        .onChange(of: resultAnnouncement) {
-            if !resultAnnouncement.isEmpty { NoticeHUD.announce(resultAnnouncement) }
+        .onChange(of: store.librarySummary) { _, summary in
+            if store.section == .library, !summary.isEmpty { NoticeHUD.announce(summary) }
         }
         .onChange(of: store.libraryAnnouncement) {
             if store.section == .library, let message = store.libraryAnnouncement { NoticeHUD.announce(message) }
@@ -157,21 +155,6 @@ private struct HomeRoot: View {
         }
         if let name = store.overview?.name, store.overview?.kind.isEmpty == false { return name }
         return store.model?.sections.first { $0.section == store.section }?.title ?? PickerWords.text(.app)
-    }
-
-    /// Empty results are shown in the body, but focus stays in the search field.
-    private var resultAnnouncement: String {
-        guard store.section == .library, let library = store.library else { return "" }
-        return store.libraryRows.isEmpty ? library.matches : subtitle
-    }
-
-    private var subtitle: String {
-        if store.section == .library, let library = store.library {
-            let count = store.chosen.isEmpty ? (store.libraryRows.isEmpty ? "" : library.matches) :
-                library.selectionLabel.replacingOccurrences(of: "%n", with: String(store.chosen.count))
-            return [count, library.scope, library.note ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-        }
-        return ""
     }
 
     private var document: HomeDocument? { store.section == .thisDocument ? store.document : nil }

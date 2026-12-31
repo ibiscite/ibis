@@ -1,5 +1,15 @@
 import SwiftUI
 
+extension HomeStore {
+    var librarySummary: String {
+        guard let library else { return "" }
+        guard !libraryRows.isEmpty else { return library.matches }
+        let count = chosen.isEmpty ? library.matches :
+            library.selectionLabel.replacingOccurrences(of: "%n", with: String(chosen.count))
+        return [count, library.scope, library.note ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
 /// The Library: one list that fills the window. A reference's details, or what
 /// Check Library found, stand beside it while they are wanted.
 struct HomeLibraryBrowser: View {
@@ -223,6 +233,20 @@ struct HomeLibraryBrowser: View {
             }
         }
         .listStyle(.inset)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Text(store.librarySummary).macTextStyle(.callout).foregroundStyle(supportingInk)
+                    .lineLimit(2).help(store.librarySummary)
+                Spacer()
+                if !store.filterValue.isEmpty {
+                    Button(SettingsDeclaration.text("home-local-clear-filters"), action: store.clearFilters)
+                        .buttonStyle(.borderless)
+                }
+            }
+            .padding(.horizontal, DesignTokens.gapSection)
+            .padding(.vertical, DesignTokens.gapRelated)
+            .background(.bar)
+        }
         .contentMargins(.bottom, noticeHeight, for: .scrollContent)
         .focused($listFocused)
         .onExitCommand {
