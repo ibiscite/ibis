@@ -7,34 +7,37 @@ import { after, before, test } from "node:test";
 
 import { build } from "../build.mjs";
 
-const { chromium } = createRequire(import.meta.url)("playwright-core");
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT || "playwright-core");
 const work = await mkdtemp(join(tmpdir(), "ibis-layout-"));
 const output = join(work, "dist");
 const origin = "https://ibis.test";
 let browser;
 before(async () => {
   await build(output);
-  browser = await chromium.launch();
+  browser = await chromium.launch({ executablePath: process.env.CHROMIUM });
 });
 after(async () => {
   await browser?.close();
   await rm(work, { recursive: true, force: true });
 });
 
+async function sitePage(width, options = {}) {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce", ...options });
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    const path = url.pathname.endsWith("/") ? url.pathname + "index.html" : url.pathname;
+    return route.fulfill({ path: join(output, path) });
+  });
+  return page;
+}
+
 for (const [width, colorScheme, javaScriptEnabled] of [
   [320, "light", false], [390, "dark", true], [768, "light", true], [1440, "dark", true],
 ]) {
   test(`Get at ${width}px in ${colorScheme}${javaScriptEnabled ? "" : " without JavaScript"}`, async () => {
-    const page = await browser.newPage({
-      viewport: { width, height: 900 }, colorScheme, javaScriptEnabled, reducedMotion: "reduce",
-    });
+    const page = await sitePage(width, { colorScheme, javaScriptEnabled });
     try {
-      await page.route("**/*", route => {
-        const url = new URL(route.request().url());
-        if (url.origin !== origin) return route.abort();
-        const path = url.pathname.endsWith("/") ? url.pathname + "index.html" : url.pathname;
-        return route.fulfill({ path: join(output, path) });
-      });
       await page.goto(origin + "/get/");
       assert.equal(await page.locator(".index-content nav a").count(), 6);
       assert.equal(await page.locator(".index-content [aria-current=page]").getAttribute("href"), "/get/");
@@ -98,3 +101,89 @@ for (const [width, colorScheme, javaScriptEnabled] of [
     }
   });
 }
+
+async function pickerPage(t, width) {
+  const page = await sitePage(width);
+  t.after(() => page.close());
+  await page.goto(origin + "/#try");
+  await page.locator(".picker input").focus();
+  return page;
+}
+
+test("Escape from Clear search returns to search, then closes and reopens the picker", async t => {
+  const page = await pickerPage(t, 390);
+  const input = page.getByRole("combobox", { name: "Search the sample library" });
+  await input.fill("no matching paper");
+  const status = page.locator("[data-picker]").getByRole("status");
+  assert.equal(await status.filter({ hasText: "No matching references" }).count(), 1);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.locator(":focus").textContent(), "Clear search");
+  await page.keyboard.press("Escape");
+  assert.equal(await input.inputValue(), "");
+  assert.equal(await status.filter({ hasText: "3 results" }).count(), 1);
+  assert.ok(await input.evaluate(node => node === document.activeElement));
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator(":focus").textContent(), "Open the picker again");
+  await page.keyboard.press("Enter");
+  assert.ok(await input.evaluate(node => node === document.activeElement));
+});
+
+test("holding Return to copy does not paste until the next press", async t => {
+  const page = await pickerPage(t, 320);
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  assert.equal(await page.locator(".paste-slot:focus").count(), 1);
+  await page.keyboard.press("Enter");
+  assert.equal(await page.locator("[data-result] code").textContent(), "[@watson1953molecular]");
+});
+
+test("a citation of all three references fits in the draft at every width", async t => {
+  const page = await pickerPage(t, 480);
+  await page.locator(".picker select").selectOption("parencite");
+  await page.locator(".picker input").focus();
+  for (const key of ["Shift+Enter", "ArrowDown", "Shift+Enter", "ArrowDown", "Shift+Enter", "Enter", "Enter"]) {
+    await page.keyboard.press(key);
+  }
+  const draft = page.locator("[data-result]");
+  assert.equal(await draft.locator("code").textContent(), "\\parencites{watson1953molecular}{darwin1859origin}{vaswani2017attention}");
+  for (const width of [480, 320, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.ok(await draft.evaluate(node => node.scrollWidth <= node.clientWidth), `draft fits at ${width}px`);
+  }
+});
+
+test("a refused clipboard write gives visible guidance that clears on retry", async t => {
+  const page = await sitePage(320);
+  t.after(() => page.close());
+  await page.addInitScript(() => {
+    let refused = true;
+    Object.defineProperty(navigator, "clipboard", { value: {
+      async writeText(command) {
+        if (refused) { refused = false; throw new Error("Clipboard unavailable"); }
+        window.copied = command;
+      },
+    } });
+  });
+  await page.goto(origin + "/cli/");
+  const install = page.locator("#install");
+  const copy = install.getByRole("button", { name: "Copy", exact: true });
+  await copy.click();
+  const status = install.getByRole("status");
+  assert.equal(await status.count(), 1);
+  assert.match(await status.textContent(), /select the command/i);
+  assert.ok(await status.isVisible());
+  assert.ok(await install.evaluate(node => node.scrollWidth <= node.clientWidth));
+  await copy.click();
+  assert.equal(await page.evaluate(() => window.copied), "brew install ibiscite/tap/ibis");
+  assert.equal(await status.textContent(), "Copied");
+});
+
+test("commands are readable without inert copy buttons when JavaScript is off", async t => {
+  const page = await sitePage(390, { javaScriptEnabled: false });
+  t.after(() => page.close());
+  await page.goto(origin + "/cli/");
+  assert.equal(await page.locator("#install pre").textContent(), "brew install ibiscite/tap/ibis");
+  assert.equal(await page.locator(".copy:visible").count(), 0);
+});
