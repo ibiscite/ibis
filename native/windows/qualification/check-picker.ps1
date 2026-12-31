@@ -244,6 +244,14 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             $highlight = if ($choice -and $choice.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$selection) -and
                              $selection.Current.IsSelected) { $choice.Current.Name }
             $page = Find-Id 'SampleViewport'
+            $list = Find-Id 'MenuList'
+            $beside = if ($page -and $list) {
+                $aRect = $list.Current.BoundingRectangle
+                $bRect = $page.Current.BoundingRectangle
+                -not $aRect.IsEmpty -and -not $bRect.IsEmpty -and
+                    ($aRect.Right -le $bRect.Left -or $bRect.Right -le $aRect.Left) -and
+                    $aRect.Top -lt $bRect.Bottom -and $bRect.Top -lt $aRect.Bottom
+            }
             $scroll = $null
             $scrollPercent = if ($page -and $page.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$scroll)) {
                 $scroll.Current.VerticalScrollPercent
@@ -264,7 +272,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                     $preview[$part] = $item.Current.Name
                 }
             }
-            return @{ open = $true; format = $format.Current.Name; highlight = $highlight; preview = $preview
+            return @{ open = $true; format = $format.Current.Name; highlight = $highlight; preview = $preview; beside = [bool]$beside
                       query = $value.Current.Value; searchFocused = $filter.Current.HasKeyboardFocus
                       choiceStatus = $(if ($choice) { $choice.Current.ItemStatus })
                       pageFocused = [bool]($page -and $page.Current.HasKeyboardFocus); scrollPercent = $scrollPercent

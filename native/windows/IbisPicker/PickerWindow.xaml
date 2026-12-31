@@ -240,12 +240,11 @@
                 <Grid x:Name="MenuArea" Visibility="Collapsed">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition x:Name="SampleColumn" Width="0" />
+                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                        <RowDefinition x:Name="SampleRow" Height="0" />
                     </Grid.RowDefinitions>
                     <StackPanel x:Name="MenuHeading" Grid.ColumnSpan="2" Margin="{StaticResource PickerFormatsInset}">
                         <TextBlock x:Name="MenuTitle" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
@@ -254,13 +253,13 @@
                                    TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    Style="{StaticResource CaptionTextBlockStyle}" />
                     </StackPanel>
-                    <ScrollViewer x:Name="SampleViewport" Grid.Row="2" Visibility="Collapsed"
+                    <ScrollViewer x:Name="SampleViewport" Grid.Row="1" Grid.Column="1" Visibility="Collapsed"
                                   Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                                   BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                                   CornerRadius="{StaticResource RadiusCard}" Margin="{StaticResource PickerFormatsInset}">
                         <StackPanel x:Name="Sample" Padding="{StaticResource GapSectionInset}" Spacing="{StaticResource GapGroup}" />
                     </ScrollViewer>
-                    <ListView x:Name="MenuList" Grid.Row="1" Padding="{StaticResource PickerResultsInset}" SelectionMode="Single"
+                    <ListView x:Name="MenuList" Grid.Row="1" Grid.ColumnSpan="2" Padding="{StaticResource PickerResultsInset}" SelectionMode="Single"
                               IsItemClickEnabled="True" SingleSelectionFollowsFocus="False" ItemClick="MenuClicked">
                         <ListView.ItemContainerTransitions>
                             <TransitionCollection />
@@ -372,7 +371,7 @@
                                 </Grid>
                                 <Border x:Name="MainCap" VerticalAlignment="Center" CornerRadius="{StaticResource RadiusSmall}" Padding="{StaticResource GapTightHorizontalInset}"
                                         BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorOnAccentDefaultBrush}" Background="Transparent">
-                                    <TextBlock Text="&#xE751;" FontFamily="{ThemeResource SymbolThemeFontFamily}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" VerticalAlignment="Center"
+                                    <TextBlock Text="&#xE751;" FontFamily="{ThemeResource SymbolThemeFontFamily}" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"
                                                Foreground="{ThemeResource TextOnAccentFillColorSecondaryBrush}" FlowDirection="LeftToRight"
                                                AutomationProperties.AccessibilityView="Raw" />
                                 </Border>

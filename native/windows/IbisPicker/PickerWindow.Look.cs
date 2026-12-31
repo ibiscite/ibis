@@ -104,7 +104,6 @@ public sealed partial class PickerWindow
         PanelContent.SizeChanged += FitBody;
         SearchArea.SizeChanged += FitBody;
         MenuHeading.SizeChanged += FitBody;
-        MenuArea.SizeChanged += (_, _) => ArrangeSample();
         foreach (var band in PickerBody.Children.OfType<FrameworkElement>())
             band.SizeChanged += FitBody;
         Results.ContainerContentChanging += (_, args) =>
@@ -130,7 +129,7 @@ public sealed partial class PickerWindow
         MainButton.MaxWidth = width;
     }
 
-    private double ReferenceHeight => RowHeight(density, ReadingScale);
+    private double ReferenceHeight => RowHeight(density);
 
     private void ReflowRows()
     {
@@ -164,13 +163,14 @@ public sealed partial class PickerWindow
         container.Height = double.NaN;
     }
 
-    // Large rows also have room for two lines of abstract.
-    internal static double RowHeight(Density density, double scale) => Math.Ceiling(scale * (density switch
+    // Density sets a floor in effective pixels. WinUI measures the actual
+    // scaled lines, leaving padding and pointer targets independent of text.
+    internal static double RowHeight(Density density) => density switch
     {
         Density.Small => 56,
         Density.Large => 92,
         _ => 64,
-    }));
+    };
 
     private readonly Dictionary<FrameworkElement, double> pickerText = [];
 

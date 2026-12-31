@@ -359,8 +359,8 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     press(check.CTRL, 0x41)
                     send(lambda: driver.text(scenario["formatQuery"]))
                     wait(process, lambda: (state := format_state()).get("query") == scenario["formatQuery"]
-                         and state.get("highlight") and state.get("preview", {}).get("Sentence"),
-                         "the Chicago sample")
+                         and state.get("highlight") and state.get("preview", {}).get("Sentence") and state.get("beside"),
+                         "the Chicago sample beside the format list")
                 if "actionQuery" in scenario:
                     press(check.CTRL, 0x4B)
                     wait(process, lambda: search_is(""), "the Commands search")

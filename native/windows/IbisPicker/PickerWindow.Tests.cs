@@ -219,7 +219,7 @@ public sealed partial class PickerWindow
             off = new("format", [], "Format", false, Off: "Nothing to format");
         Draw(Scene(buttons: [cite, more, off], main: "cite", footer: ["more", "format"],
             citation: new([], false, Text: "(Vale, 2026)"), count: "3 results") with { TextSize = TextSize.Larger, Library = "Invented Papers" });
-        if (ReferenceHeight <= height || !Equals(ToolTipService.GetToolTip(MainButton), cite.Description))
+        if (ReferenceHeight != height || TextFactor <= 1 || !Equals(ToolTipService.GetToolTip(MainButton), cite.Description))
             throw new InvalidOperationException("Use the scene's text size and complete delivery hint.");
         if (MainButton.Visibility != Visibility.Visible || MainCap.Visibility != Visibility.Visible || FooterButtons.Children.Count != 2 ||
             FooterButtons.Children[1] is not Button { IsEnabled: true } format || AutomationProperties.GetHelpText(format) != "Nothing to format" ||
@@ -256,7 +256,16 @@ public sealed partial class PickerWindow
             throw new InvalidOperationException("The choices lie over the list, with the engine's mark.");
         var commands = new PickerPanelMenu("", [new(["more", "format", "cite"])], "Actions", Marked: "more");
         var choices = Scene(buttons: [more, off, cite], panel: commands, main: "more");
+        foreach (var size in new[] { TextSize.Smaller, TextSize.Default, TextSize.Larger })
+        {
+            Draw(choices with { TextSize = size, Panel = commands with { Preview = new(null, null, null) } });
+            if (Grid.GetColumnSpan(MenuList) != 1 || Grid.GetColumn(SampleViewport) != 1 ||
+                Grid.GetRow(SampleViewport) != Grid.GetRow(MenuList))
+                throw new InvalidOperationException("Keep the sample beside the choices at every text size.");
+        }
         Draw(choices);
+        if (Grid.GetColumnSpan(MenuList) != 2)
+            throw new InvalidOperationException("Menus without a sample use the whole width.");
         MenuFilter.Text = "c";
         SendFilter();
         menuSteps.Add(1);
@@ -372,8 +381,8 @@ public sealed partial class PickerWindow
             throw new InvalidOperationException("Trim the keys between the heading and the Paste edge without announcing them twice.");
 
         foreach (var (size, height) in new[] { (Density.Small, 56), (Density.Medium, 64), (Density.Large, 92) })
-            if (RowHeight(size, 1) != height || RowHeight(size, 2.25) != height * 2.25)
-                throw new InvalidOperationException("Scale the entire reference row with the text.");
+            if (RowHeight(size) != height)
+                throw new InvalidOperationException("Density sets a minimum independent of text scaling.");
 
         var title = (TextBlock)row.FindName("RowTitle");
         var line = (TextBlock)row.FindName("RowSentence");

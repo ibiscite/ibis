@@ -300,7 +300,7 @@ public sealed partial class SettingsWindow : Window
                     ? $"{result.Byline}\n{about}" : result.Byline;
                 var byline = Themed.Note(summary);
                 byline.FontSize = DesignTokens.BylineText * scale;
-                var sample = new SettingsCard { MinHeight = PickerWindow.RowHeight(look.Density, scale),
+                var sample = new SettingsCard { MinHeight = PickerWindow.RowHeight(look.Density),
                     Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale,
                         FontWeight = result.TitleWeight, TextWrapping = TextWrapping.Wrap },
                     Description = byline, IsTabStop = false };

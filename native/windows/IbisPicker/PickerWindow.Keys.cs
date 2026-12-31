@@ -222,7 +222,9 @@ public sealed partial class PickerWindow
     }
 
     /// <summary>The rows a page holds, less one that stays in view.</summary>
-    private long PageRows => Math.Max(1, (long)(Results.ActualHeight / ReferenceHeight) - 1);
+    // Wrapped titles and larger text change how many rows actually fit.
+    private long PageRows => (MenuArea.Visibility == Visibility.Visible ? MenuList : Results).ItemsPanelRoot
+        is ItemsStackPanel panel ? Math.Max(1, panel.LastVisibleIndex - panel.FirstVisibleIndex) : 1;
 
     private void TrackFlyout(FlyoutBase flyout)
     {
