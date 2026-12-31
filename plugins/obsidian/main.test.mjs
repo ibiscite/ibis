@@ -786,6 +786,43 @@ test("a citation is edited in one Obsidian transaction, keeping its pages and su
   }
 });
 
+test("Obsidian refuses to edit a citation when the picker did not restore all of its words", async (t) => {
+  const { plugin } = await modal({ command: "" });
+  const text = "See [compare @dale2025].";
+  const item = { library: "invented", key: "dale2025" };
+  const fingerprint = "invented citation fingerprint";
+  const record = { id: item, citation_keys: [{ value: "dale2025" }], csl: { title: "Invented paper" } };
+  plugin.engine.call = async method => {
+    if (method === "show") return { object: { data: record }, fingerprints: { cite: fingerprint } };
+    assert.equal(method, "check");
+    return { outcome: "checked", cited: [{
+      place: { line: 1, column: 5 }, end: { line: 1, column: text.length },
+      cites: [{ key: "dale2025", prefix: "compare" }],
+    }] };
+  };
+  const editor = editorWith(text, { line: 0, ch: text.indexOf("@dale") + 1 });
+  let opened;
+  t.mock.method(Modal.prototype, "open", function () { opened = this; });
+  await IbisPlugin.editCitation(plugin, editor);
+  assert.ok(opened, notices.at(-1));
+  assert.equal(opened.originals[0].prefix, "compare");
+  const found = { field: { typed: 1 }, sections: [{ rows: [{ id: item, cite: fingerprint }] }], marked: 0 };
+  const shelf = { citation: { references: [{ item, added: true, details: {} }] } };
+  opened.session = {
+    type: async () => {}, typed: () => 1,
+    waitFor: async check => { assert.ok(check(found)); return found; },
+    async act(scene, what) {
+      if (what.id === "add" || what.id === "escape") return shelf;
+      if (what.id === "details") return { ...shelf, panel: { panel: "details", reference: 0 } };
+      assert.equal(what.control, "prefix");
+      return scene; // A settled drawing that kept the older field.
+    },
+  };
+  await assert.rejects(opened.restore(), /no citation/);
+  assert.equal(editor.value, text);
+  assert.equal(editor.transactions.length, 0);
+});
+
 test("typing @ suggests references and writes the key", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { plugin } = await modal({ file: references });
   const [suggest] = plugin.suggests;

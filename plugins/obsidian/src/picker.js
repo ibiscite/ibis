@@ -33,6 +33,7 @@ async function recentRows(plugin) {
 // each Add, then address Details by occurrence.
 async function restoreCitation(session, originals, focus) {
   let scene;
+  const form = item => item.suppress ? "year-only" : item.narrative ? "narrative" : null;
   const button = async (id, index) => {
     scene = await session.act(scene, onReference(id, index));
   };
@@ -51,7 +52,7 @@ async function restoreCitation(session, originals, focus) {
       await button("details",index);
       if (scene.panel?.reference !== index) throw refuse();
       const details = {locator:item.locator, prefix:item.prefix, suffix:item.suffix,
-        form:item.suppress ? "year-only" : item.narrative ? "narrative" : null};
+        form:form(item)};
       // Each Details press only changes the one named field.
       for (const [control, value] of [["locator-kind",item.locator], ["locator-value",item.locator],
         ["prefix",item.prefix], ["suffix",item.suffix], ["show-as",details.form]]) {
@@ -64,6 +65,21 @@ async function restoreCitation(session, originals, focus) {
   }
   const index = originals.findIndex(item => item.key === focus);
   if (index >= 0) await button("details",index);
+
+  // A command can settle without applying an edit. Never let a later change
+  // replace the original citation until every occurrence has been restored.
+  const refs = scene.citation?.references;
+  if (refs?.length !== originals.length || originals.some((item, i) => {
+    const ref = refs[i], details = ref.details;
+    return !ref.added || !sameItem(ref.item,item.id)
+      || (details.locator?.term ?? null) !== (item.locator?.term ?? null)
+      || (details.locator?.value ?? null) !== (item.locator?.value ?? null)
+      || (details.prefix || "") !== item.prefix || (details.suffix || "") !== item.suffix
+      || (details.form === "normal" ? null : details.form ?? null) !== form(item);
+  }) || index >= 0 && (scene.panel?.panel !== "details" || scene.panel.reference !== index)) {
+    throw Error(word("noCitation"));
+  }
+  return scene;
 }
 
 class CitationWindow extends Modal {
@@ -83,8 +99,7 @@ class CitationWindow extends Modal {
   connect() { return noteSession(this.plugin); }
   async restore() {
     if (!this.originals.length) return;
-    await restoreCitation(this.session, this.originals, this.focusKey);
-    this.initial = this.signature();
+    this.initial = this.signature(await restoreCitation(this.session, this.originals, this.focusKey));
   }
 
   signature(scene = this.scene) {
