@@ -265,14 +265,14 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   connected app has closed, when Ibis updates or the computer restarts, or
   after a crash. For a command that ran without the background process it is
   gone when the command ends. Ibis then no longer offers that Undo.
+  A record that Ibis can no longer read stays in the folder as it is, until you
+  delete it. The folder never leaves this computer and is not part of a settings
+  backup.
 - **Copies of your `.bib`:** while Citation history is on, Ibis copies a `.bib`
   before it changes it, and keeps the last 20 copies of each file in the
   `library-backups` folder beside `settings.json`. You can delete that folder at
   any time. Turning Citation history off removes these copies, and Ibis makes no
-  more while it is off.
-  A record that Ibis can no longer read stays in the folder as it is, until you
-  delete it. The folder never leaves this computer and is not part of a settings
-  backup.
+  more while it is off. They never leave this computer.
 - **A file just replaced on a Mac:** the text from before a change can wait beside
   the new file, under a name that starts with `.ibis-`, also while Citation
   history is off. Another program could still save into it at that moment, and
@@ -415,7 +415,7 @@ time.
 | Find a copy at a library | Ibis suggests a library locally from Zotero’s OpenURL preferences or a domain you enter. The domain and decision stay on this computer. After confirmation Ibis offers a library link. WorldCat is also available. Only opening a link sends the DOI through your browser. Ibis never handles a library login. |
 | Check a quotation against a free copy | After you confirm in Check Document or on the command line, Ibis sends the displayed DOI and email address to Unpaywall. It requests the PDF from the host Unpaywall names and may follow redirects. Each host receives the request URL and your IP address. The manuscript and quotation stay on this computer. Ibis checks the PDF in memory and discards it without adding it to your library or search index. |
 | Author names | With ORCID on, each DOI goes to ORCID's public search (`pub.orcid.org`) to find the people who list it. Suggestions are returned, never written. |
-| Link checks | Each public HTTP or HTTPS URL goes to its host. Ibis follows public redirects and reports the final URL, if reached. URL query parameters are part of the request. |
+| Link checks | Each public HTTP or HTTPS URL goes to its host. Ibis follows public redirects and reports the final URL, if reached. URL query parameters are part of the request. In the Ibis window, a document’s report first says how many DOIs, cases and web addresses Check Document sends, and **See What Is Sent** lists each one. Only those go; what you add later is named first too. |
 | Wayback snapshots | The link goes to `archive.org` to check for a snapshot, also for each dead link a link check finds while Wayback is on. Only an explicit save request sends it to `web.archive.org` to create a public snapshot. |
 | Create a Zotero collection from citations | On request, Ibis checks item keys in the chosen local or online Zotero library. Confirmation sends the manuscript filename without its extension as the collection name and updates membership for the reviewed items. The manuscript text stays on this computer. |
 | Add a looked-up reference | After confirmation, Ibis appends the entry to the chosen BibTeX file or sends the reviewed fields and any dropped PDF to the authorized Zotero desktop API at `127.0.0.1:23119`. Imported reference text is read on this computer. Undo moves an unchanged Zotero item and its PDF to Trash. |
