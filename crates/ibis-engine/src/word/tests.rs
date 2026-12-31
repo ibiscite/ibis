@@ -877,6 +877,9 @@ fn a_bibliography_lists_what_the_document_cites() {
     assert_eq!(paper.headings, ["References"]);
     assert!(paper.fields[1].0.contains("ZOTERO_BIBL"));
     assert!(paper.fields[1].1.contains("Lanterns"), "{}", paper.fields[1].1);
+    let second = run(&mut paper, Command::Bibliography, None, false, &mut ask(&engine)).unwrap_err();
+    assert_eq!(second, Problem::Refused("second-bibliography".into()));
+    assert!(second.sentence().contains("already has a bibliography"));
     let again = run(&mut paper, Command::Refresh, None, false, &mut ask(&engine)).unwrap();
     assert_eq!(
         again,

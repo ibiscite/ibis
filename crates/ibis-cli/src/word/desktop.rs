@@ -1314,6 +1314,13 @@ on putField(d, p, storyID, code, inNote, gapText, shown)
       set newNote to make new footnote at d with properties {text range:spot}
       set madeNote to newNote
       if (start of content of note reference of newNote) is not p then error number -2700
+      -- Word leaves the cursor before the new mark, and words typed on would go before it.
+      try
+        if (name of active document) is (name of d) and (selection start of selection) is p and (selection end of selection) is p and (story type of selection) is main text story then
+          set behindNote to end of content of note reference of newNote
+          select (create range d start behindNote end behindNote)
+        end if
+      end try
       set storyID to "n" & (entry_index of newNote)
       set body to text object of newNote
       if (content of body) is "No Reference" then set content of body to ""
