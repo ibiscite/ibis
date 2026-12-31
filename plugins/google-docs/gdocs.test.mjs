@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
-import { greeting, table, FakeDoc, mountSidebar } from "./fake.mjs";
+import { bridged, greeting, table, FakeDoc, mountSidebar } from "./fake.mjs";
 import { call, citations, documentStyle, editText, located, run, stepping, survey, returning } from "../word/client.mjs";
 import { served } from "../word/served.mjs";
 import { citationsSeen, googleDocument, plainCitations } from "./gdocs.mjs";
@@ -52,7 +52,7 @@ class Doc extends FakeDoc {
         this.writes++;
         this.beforeWrite?.();
       }
-      return structuredClone(this.context[name](...structuredClone(args)));
+      return bridged(this.context[name](...args.map(v => bridged(v))));
     }, (method, params) => method === "edit" ? edit(params) : ask(method, params));
   }
   command(command, values = {}) {
@@ -678,6 +678,17 @@ test("the citation goes where the cursor was at Cite, and waits when that place 
   assert.notEqual(elements.status.textContent, words.unavailable);
   await elements.again.onclick();
   assert.equal(doc.line.value, text.replace("Second.", "Second (Vale, 2024)."), elements.status.textContent);
+});
+
+test("a cursor inside a citation says so, and the pick waits", async () => {
+  const doc = await Doc.cited("First. Second.", 5);
+  doc.offset = doc.line.value.indexOf("Vale") + 2;
+  const text = doc.line.value;
+  const { elements, words } = await openedSidebar(doc, picks());
+  await elements.cite.onclick();
+  assert.equal(doc.line.value, text);
+  assert.equal(elements.status.textContent, words.caret);
+  assert.equal(elements.again.hidden, false);
 });
 
 test("a pick stays when Google refuses the change, and goes when nobody knows", async () => {

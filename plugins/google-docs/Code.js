@@ -66,7 +66,8 @@ function cursor_(doc, ctx) {
     section = up;
     kind = up.getType();
   } while ([type.TABLE_CELL, type.TABLE_ROW, type.TABLE].includes(kind));
-  let segment = null, content = ctx.body.body.content;
+  // The text itself is "", a note is its ID. Google drops null on the way to the sidebar.
+  let segment = "", content = ctx.body.body.content;
   if (kind === type.FOOTNOTE_SECTION) {
     // Apps Script doesn't name the note. Two notes that say the same can't be told apart.
     // It also leaves out what is no text, such as an equation.
@@ -180,7 +181,7 @@ function snapshot_(ctx) {
       if (!names.has(key)) names.set(key, []);
       names.get(key).push(named.namedRangeId);
       const [first] = named.ranges, last = named.ranges.at(-1);
-      const segment = first.segmentId || null;
+      const segment = first.segmentId || "";
       const from = first.startIndex ?? 0, to = last.endIndex;
       const entry = grouped.get(key) || { from, to, segment, count: +count, parts: new Map(), held: null };
       // Docs can split a range when somebody edits inside it.
@@ -581,7 +582,7 @@ function findPlain(before, texts) {
       }
     }
   };
-  look(ctx.main, null);
+  look(ctx.main, "");
   ctx.main.refs.forEach((r, i) => look(ctx.notes[r.footnoteReference.footnoteId], r.footnoteReference.footnoteId, r.startIndex, i));
   return sort_(spots);
 }
@@ -601,13 +602,13 @@ function attachWord(before, fields, prefs, edits, source, sure) {
   const ctx = context_();
   if (ctx.id !== before.id || ctx.tab !== before.tab || !unchanged_(ctx, before) ||
       snapshot_(ctx).prefs || !fields.length || edits && fields.length !== edits.length) return false;
-  let last = { at: 0, to: 0, segment: null };
+  let last = { at: 0, to: 0, segment: "" };
   const unsure = [];
   for (const f of fields) {
     const text = f.text.replaceAll("\r", "\n");
     const ref = f.note ? ctx.refs[f.note - 1] : null;
     if (!text || text.includes("\ufffc") || f.note && (!ref || f.id === "bibl")) return false;
-    const segment = ref?.footnoteReference.footnoteId ?? null;
+    const segment = ref?.footnoteReference.footnoteId ?? "";
     const story = segment ? ctx.notes[segment] : ctx.main, { plain, lines } = story;
     const [from, again] = said_(story, text);
     if (from == null || again != null) return false;
