@@ -1,8 +1,8 @@
 {
-  "version": "0.4.1-nightly.20261230223306",
-  "build": 20261230223306,
-  "url": "https://github.com/ibiscite/ibis/releases/download/nightly-20261230223306/Ibis-Linux-x64.zip",
-  "sha256": "28b85624088d23afc08d4954d01c42afdeb24eb687e5038442f84f957b63f04f",
-  "size": 52067092,
-  "notes": "https://github.com/ibiscite/ibis/releases/tag/nightly-20261230223306"
+  "version": "0.4.1-nightly.20261231032203",
+  "build": 20261231032203,
+  "url": "https://github.com/ibiscite/ibis/releases/download/nightly-20261231032203/Ibis-Linux-x64.zip",
+  "sha256": "5c79feeb8958d51febc005f68ceb4f42e8573a4459a075f7b7b6f1bf770a9c5f",
+  "size": 59348895,
+  "notes": "https://github.com/ibiscite/ibis/releases/tag/nightly-20261231032203"
 }
