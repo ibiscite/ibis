@@ -1226,7 +1226,7 @@ mod tests {
         home.show_card(locked, false);
         assert!(sheet.dialog.default_widget().is_none());
         assert!(sheet.apply.child().unwrap().is_sensitive());
-        let selectable = |row| {
+        let selectable = |row: &CardRow| {
             sheet
                 .row(&home, row)
                 .first_child()
