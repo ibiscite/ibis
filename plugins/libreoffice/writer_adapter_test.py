@@ -363,7 +363,7 @@ class WriterAdapterTest(unittest.TestCase):
         first.Name = name
         self.writer.way.return_value = ([(self.story, 1)], False)
         first.getAnchor().String = "Island"
-        self.writer.survey.held = set()
+        self.writer.survey.held = {}
         self.writer.survey.more, self.writer.survey.grown = set(), {}
         marks.getByIndex.return_value = first
         self.assertEqual(len(self.writer.read()["fields"]), 1)

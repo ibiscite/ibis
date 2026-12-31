@@ -484,7 +484,7 @@ fn held_words(left: &[document::Left]) -> Vec<String> {
             Some(HeldBy::Picture) => "word-pane-kept-picture",
             Some(HeldBy::Note) => "word-pane-kept-note",
             Some(HeldBy::Unplaced) => continue, // Named by Word::notice.
-            None => "word-pane-kept-held",
+            Some(HeldBy::Link) | None => "word-pane-kept-held",
         };
         *counts.entry(key).or_insert(0usize) += 1;
     }

@@ -27,6 +27,11 @@ def say(text):
     message_box(XSCRIPTCONTEXT.getComponentContext(), XSCRIPTCONTEXT.getDocument(), text)  # noqa: F821 (given by LibreOffice)
 
 
+def kept_words(causes):
+    """Why citations stay as they are: each reason once, and all of them for one without a name."""
+    return [WORDS[f"kept-held-{cause}" if cause else "kept-held"] for cause in sorted(set(causes), key=str)]
+
+
 def ask(text):
     return message_box(XSCRIPTCONTEXT.getComponentContext(), XSCRIPTCONTEXT.getDocument(), text, question=True) == YES  # noqa: F821
 
@@ -421,7 +426,12 @@ def edit_document(command, *args, document=None, correcting=False, approved=None
     # A new citation says what stays as it is only once in a document.
     new = command == "insert" and not (done or {}).get("corrected")
     if failed:
-        say(failed["message"] if isinstance(failed, dict) else WORDS.get(failed, WORDS["failed"]))
+        if failed == "kept-held":
+            # Only what every held one has in common is surely what stopped this one.
+            causes = {*survey.held.values(), *(["revision"] if survey.deleted else [])}
+            say(*kept_words(causes if len(causes) == 1 else [None]))
+        else:
+            say(failed["message"] if isinstance(failed, dict) else WORDS.get(failed, WORDS["failed"]))
         return False
     if command == "change":
         return done.get("correction")
@@ -434,7 +444,7 @@ def edit_document(command, *args, document=None, correcting=False, approved=None
     if done.get("unresolved"):
         told.append(done["unresolved"])
     if done.get("held") and (once(document, "kept-held") or not new):
-        told.append(WORDS["kept-held"])
+        told.extend(kept_words(left.get("cause") for left in done["left"] if left["reason"] == "held"))
     # Writer pastes a copied citation as text only, and the same words may be typed.
     if survey.copied and command != "typed" and (
             any([once(document, text) for text in survey.copied]) or command == "refresh"):
