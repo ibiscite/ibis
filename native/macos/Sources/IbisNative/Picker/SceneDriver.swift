@@ -326,7 +326,7 @@ final class SceneDriver: ObservableObject {
         let count: UInt64?
         if case let .button(id, _) = what {
             // A pending filter makes the list stale, but navigation still works.
-            if id != "escape", !drawing.footer.contains(id), window?.acceptsMenuChoice(drawing) == false { return }
+            if id != "escape", id != "references", window?.acceptsMenuChoice(drawing) == false { return }
             count = clipboardGuard(button: true)
         } else {
             count = clipboardGuard(button: false)
