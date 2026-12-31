@@ -269,9 +269,15 @@ impl<'a> Records<'a> {
         }
         self.candidates.push(csl, |csl| {
             // Databases reword these between exports of the same reference.
-            let mut cited = csl.clone();
-            cited.retain(|field, _| !matches!(field.as_str(), "abstract" | "keyword"));
-            let cited = serde_json::to_vec(&cited).unwrap_or_default();
+            let cited = if csl.contains_key("abstract") || csl.contains_key("keyword") {
+                let cited: BTreeMap<_, _> = csl
+                    .iter()
+                    .filter(|(field, _)| !matches!(field.as_str(), "abstract" | "keyword"))
+                    .collect();
+                serde_json::to_vec(&cited).unwrap_or_default()
+            } else {
+                fields
+            };
             let digest = Fingerprint::of_bytes(&[self.prefix.as_bytes(), b":v1\0", &cited].concat());
             let key = format!("{}:{}", self.prefix, &digest.as_str()[..32]);
             (vec![(key.clone(), Some(line))], (key, csl, uncertain))
