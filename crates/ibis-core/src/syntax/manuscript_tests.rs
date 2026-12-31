@@ -284,6 +284,103 @@ fn latex_reads_natbib_aliases_only_in_active_branches() {
 }
 
 #[test]
+fn latex_unless_inverts_only_literal_tests() {
+    let text = r"\unless\iftrue
+\cite{hidden}
+\else
+\cite{reef}
+\fi
+\unless % the next control sequence is still the test
+\iffalse
+\cite{tide}
+\else
+\cite{hidden}
+\fi
+\unless\ifvoid0
+\cite{uncertain}
+\else
+\cite{also_uncertain}
+\fi
+\cite{shore}";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[
+            (4, 1, &["reef"]),
+            (8, 1, &["tide"]),
+            (13, 1, &["uncertain"]),
+            (15, 1, &["also_uncertain"]),
+            (17, 1, &["shore"]),
+        ])
+    );
+}
+
+#[test]
+fn latex_skips_both_branches_of_a_nested_box_test_in_inactive_text() {
+    let text = r"\iffalse
+\ifvoid0
+\cite{empty_box}
+\else
+\cite{full_box}\input{draft}\end{document}
+\fi
+\cite{still_hidden}
+\else
+\cite{reef}
+\fi
+\cite{shore}";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(9, 1, &["reef"]), (11, 1, &["shore"])])
+    );
+    assert!(scan(TextKind::Latex, text, &|| false).unread_files.is_empty());
+}
+
+#[test]
+fn latex_keeps_an_else_when_an_undeclared_test_may_own_it() {
+    let text = r"\iftrue\ifmyflag
+\cite{first}
+\else
+\cite{second}
+\fi\fi
+\iffalse\cite{hidden}\fi
+\cite{shore}";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(2, 1, &["first"]), (4, 1, &["second"]), (7, 1, &["shore"])])
+    );
+}
+
+#[test]
+fn latex_tracks_newif_tests_without_opening_a_test_at_the_declaration() {
+    let text = r"\newif % a declaration, not a test
+\ifnotes
+\iftrue\ifnotes
+\cite{first}
+\else
+\cite{second}
+\fi\else\cite{hidden}\fi
+\iffalse\ifnotes\else\cite{hidden}\fi\cite{hidden}\else
+\cite{shore}
+\fi";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(4, 1, &["first"]), (6, 1, &["second"]), (9, 1, &["shore"])])
+    );
+}
+
+#[test]
+fn latex_does_not_open_a_test_for_every_command_with_an_if_prefix() {
+    let text = r"\iftrue
+\iflabel{\cite{reef}}
+\fi
+\else
+\cite{shore}";
+    assert_eq!(
+        keys(TextKind::Latex, text),
+        of(&[(2, 10, &["reef"]), (5, 1, &["shore"])])
+    );
+}
+
+#[test]
 fn latex_stops_at_an_active_end_document() {
     let text = concat!(
         "Before \\cite{vale2024}.\n",

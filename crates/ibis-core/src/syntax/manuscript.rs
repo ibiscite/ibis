@@ -1076,6 +1076,10 @@ impl Tex {
     fn read(text: &str, work: &mut Work<'_>) -> Option<Self> {
         let mut commands = Vec::new();
         let mut conditions = Vec::new();
+        let mut inverted = None;
+        let mut declaration = None;
+        let mut declared = HashSet::new();
+        let mut uncertain = 0;
         let mut bytes = text.as_bytes().to_vec();
         let mut at = 0;
         while at < text.len() {
@@ -1092,17 +1096,46 @@ impl Tex {
             }
             let rest = &text[i + 1..];
             let command = command_name(rest);
-            // Only a literal true condition makes its else branch inactive.
+            let mut next_control = || {
+                let next = skip_comments(&rest[command.len()..], work);
+                next.starts_with('\\').then(|| text.len() - next.len())
+            };
+            // Only a literal test can make a branch inactive.
             // Track nested tests without trying to evaluate user macros.
             let skip = match command {
-                "else" => conditions.last() == Some(&true),
-                "fi" => {
-                    conditions.pop();
+                name if declaration == Some(i) => {
+                    declared.insert(name);
                     false
                 }
-                name if TEX_CONDITIONS.contains(&name) => {
-                    conditions.push(name == "iftrue");
-                    name == "iffalse"
+                "newif" => {
+                    declaration = next_control();
+                    false
+                }
+                "unless" => {
+                    inverted = next_control();
+                    false
+                }
+                "else" => conditions.len() > uncertain && conditions.last() == Some(&true),
+                "fi" => {
+                    conditions.pop();
+                    uncertain = uncertain.min(conditions.len());
+                    false
+                }
+                name if TEX_CONDITIONS.contains(&name) || declared.contains(name) => {
+                    let literal = match name {
+                        "iftrue" => Some(true),
+                        "iffalse" => Some(false),
+                        _ => None,
+                    };
+                    let active = literal.map(|value| value ^ (inverted == Some(i)));
+                    conditions.push(active == Some(true));
+                    active == Some(false)
+                }
+                // Packages can provide tests or ordinary commands with this prefix.
+                // Keep the surrounding branches visible where their boundaries are uncertain.
+                name if name.starts_with("if") => {
+                    uncertain = conditions.len();
+                    false
                 }
                 _ => false,
             };
@@ -1143,7 +1176,7 @@ impl Tex {
                 let len = bytes.len();
                 blank(&mut bytes, i..len);
                 break;
-            } else if skip && let Some(end) = inactive_branch(&rest[command.len()..], work) {
+            } else if skip && let Some(end) = inactive_branch(&rest[command.len()..], &declared, work) {
                 let end = i + 1 + command.len() + end;
                 blank(&mut bytes, i..end);
                 at = end;
@@ -1166,7 +1199,7 @@ impl Tex {
     }
 }
 
-const TEX_CONDITIONS: [&str; 16] = [
+const TEX_CONDITIONS: &[&str] = &[
     "if",
     "ifx",
     "ifnum",
@@ -1179,14 +1212,20 @@ const TEX_CONDITIONS: [&str; 16] = [
     "ifmmode",
     "ifhmode",
     "ifvmode",
+    "ifinner",
+    "ifvoid",
+    "ifhbox",
+    "ifvbox",
+    "ifeof",
     "ifdefined",
     "ifcsname",
+    "iffontchar",
     "ifpdf",
     "ifdraft",
 ];
 
 /// Stop before the matching `\else` or `\fi` so the lexer handles the delimiter.
-fn inactive_branch(rest: &str, work: &mut Work<'_>) -> Option<usize> {
+fn inactive_branch(rest: &str, declared: &HashSet<&str>, work: &mut Work<'_>) -> Option<usize> {
     let (mut at, mut depth) = (0, 0);
     loop {
         at += work.find(&rest[at..], |c| c == '%' || c == '\\')?;
@@ -1198,7 +1237,8 @@ fn inactive_branch(rest: &str, work: &mut Work<'_>) -> Option<usize> {
         match name {
             "else" | "fi" if depth == 0 => return Some(at),
             "fi" => depth -= 1,
-            _ if TEX_CONDITIONS.contains(&name) => depth += 1,
+            _ if TEX_CONDITIONS.contains(&name) || declared.contains(name) => depth += 1,
+            _ if name.starts_with("if") => return None,
             _ => {}
         }
         at += 1 + rest[at + 1..].chars().next().map_or(0, char::len_utf8).max(name.len());
