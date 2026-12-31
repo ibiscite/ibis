@@ -391,7 +391,17 @@ struct HomeLibraryActions: View {
         }
         if store.model != nil {
             Divider()
-            HomeListActions(store: store, choosingStyle: $choosingStyle)
+            let empty = store.libraryRows.isEmpty || store.libraryLoading
+            Button(SettingsDeclaration.text("session-copy"), action: store.copyBibliography)
+                .disabled(empty)
+            Button([SettingsDeclaration.text("home-citation-style"), store.style?.label].compactMap { $0 }.joined(separator: " · ")) {
+                choosingStyle = true
+            }
+            Button(SettingsDeclaration.text("home-share-action"), action: store.shareShown)
+                .disabled(!store.canShareShown)
+            Menu(SettingsDeclaration.text("home-export-references")) {
+                HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(store.selectedItems, choice: $0) }
+            }.disabled(empty)
         }
         if let overview = store.overview {
             Divider()

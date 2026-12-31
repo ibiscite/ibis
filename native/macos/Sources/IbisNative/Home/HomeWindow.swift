@@ -188,11 +188,25 @@ private struct HomeRoot: View {
             .opacity(document == nil ? 1 : 0)
             .accessibilityHidden(document != nil)
             .overlay {
-                if let document {
-                    Button(SettingsDeclaration.text("home-open-document"), systemImage: "doc.text") {
-                        store.openDocument(document.path)
-                    }.labelStyle(.titleAndIcon)
+                if document != nil {
+                    let label = SettingsDeclaration.text("home-citation-style")
+                    Button { choosingStyle = true } label: {
+                        HStack(spacing: DesignTokens.gapRelated) {
+                            Image(systemName: "textformat")
+                            Text(store.style?.label ?? label).lineLimit(1).truncationMode(.middle)
+                            Image(systemName: "chevron.down").imageScale(.small).foregroundStyle(supportingInk)
+                        }
+                    }
+                    .help(label)
+                    .accessibilityLabel(label)
+                    .accessibilityValue(store.style?.label ?? SettingsDeclaration.text("settings-format-default"))
+                    .disabled(store.busy || store.model == nil)
                 }
+            }
+            .popover(isPresented: $choosingStyle) {
+                CitationStyleSearch(prompt: SettingsDeclaration.text("palette-search-formats"),
+                                    defaultLabel: SettingsDeclaration.text("settings-format-default"),
+                                    selection: $store.style, search: store.citationStyles, choosing: $choosingStyle)
             }
         }
         .visibilityPriority(.high)
@@ -264,7 +278,6 @@ private struct HomeRoot: View {
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 if let document, store.model != nil {
-                    HomeListActions(store: store, choosingStyle: $choosingStyle)
                     HomeDocumentActions(store: store, document: document)
                 } else if store.section == .library, let library = store.library {
                     HomeLibraryActions(store: store, library: library, choosingStyle: $choosingStyle)
@@ -274,12 +287,6 @@ private struct HomeRoot: View {
             }
             .menuIndicator(.hidden)
             .accessibilityLabel(Text(PickerWords.text(.actionsTitle)))
-            .popover(isPresented: $choosingStyle) {
-                if store.model != nil {
-                    CitationStyleSearch(prompt: SettingsDeclaration.text("palette-search-formats"), defaultLabel: SettingsDeclaration.text("settings-format-default"),
-                                        selection: $store.style, search: store.citationStyles, choosing: $choosingStyle)
-                }
-            }
             .help(PickerWords.text(.actionsTitle))
             .disabled(store.busy || (document == nil && (store.section != .library || store.library == nil)))
         }
@@ -301,28 +308,6 @@ private struct HomeRoot: View {
         .help(PickerWords.text(.verifyAdd))
         .disabled(store.library == nil || store.busy
                   || store.libraryLoading || store.libraryReadError != nil)
-    }
-}
-
-struct HomeListActions: View {
-    @ObservedObject var store: HomeStore
-    @Binding var choosingStyle: Bool
-
-    var body: some View {
-        let library = store.section == .library
-        let empty = library ? store.libraryRows.isEmpty || store.libraryLoading : store.shownItems.isEmpty
-        Button(SettingsDeclaration.text("session-copy"), action: store.copyBibliography)
-            .disabled(empty || (!library && store.bibliography == nil))
-        Button([SettingsDeclaration.text("home-citation-style"), store.style?.label].compactMap { $0 }.joined(separator: " · ")) {
-            choosingStyle = true
-        }
-        Button(SettingsDeclaration.text("home-share-action"), action: store.shareShown)
-            .disabled(!store.canShareShown)
-        if library {
-            Menu(SettingsDeclaration.text("home-export-references")) {
-                HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(store.selectedItems, choice: $0) }
-            }.disabled(empty)
-        }
     }
 }
 
