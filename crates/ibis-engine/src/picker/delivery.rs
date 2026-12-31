@@ -345,16 +345,31 @@ pub(super) fn live_receipt(
 pub(super) fn receipt(
     effect: DeliveryEffect,
     language: Language,
+    app: Option<&AppId>,
     target: Option<&str>,
-    attempted_paste: bool,
+    action: DeliveryAction,
     word: Option<WordInsertion>,
 ) -> (String, Option<PickerFix>) {
     let system = crate::SYSTEM;
     let say = |id| crate::catalogue::say(language, id, &[]);
+    if action == DeliveryAction::SendToEditor
+        && matches!(effect, DeliveryEffect::WordInserted {} | DeliveryEffect::PasteSent {})
+    {
+        // The Docs frame hands the choice to the sidebar before it writes.
+        // Office uses the same payload for editable fields and plain text.
+        let text = match app {
+            None => say("picker-delivery-citation-selected"),
+            Some(app) if takes_word_fields(app) && matches!(effect, DeliveryEffect::WordInserted {}) => {
+                word_inserted(language, word.as_ref())
+            }
+            Some(_) => say("picker-delivery-text-inserted"),
+        };
+        return (text, None);
+    }
     let mut fix = None;
     let text = match effect {
         DeliveryEffect::Copied { reason } => {
-            if attempted_paste {
+            if action == DeliveryAction::Paste {
                 fix = permission_fix(system, reason);
             }
             let code = reason.map_or_else(|| "explicit-copy".to_owned(), |reason| crate::catalogue::id("", reason));
@@ -981,6 +996,48 @@ mod tests {
     use super::*;
     use crate::picker::tests;
     use ibis_core::contract::picker::{DeliveryId, PickerPreviewResult};
+
+    #[test]
+    fn pane_receipts_describe_the_host_and_the_kind_of_write() {
+        let pane = |effect, app: Option<(System, &str)>| {
+            let app = app.map(|(system, id)| AppId { system, id: id.into() });
+            receipt(
+                effect,
+                Language::English,
+                app.as_ref(),
+                None,
+                DeliveryAction::SendToEditor,
+                None,
+            )
+            .0
+        };
+        for (system, id) in [
+            (System::Windows, "EXCEL.EXE"),
+            (System::Macos, "com.microsoft.Excel"),
+            (System::Windows, "POWERPNT.EXE"),
+            (System::Macos, "com.microsoft.Powerpoint"),
+        ] {
+            for effect in [DeliveryEffect::WordInserted {}, DeliveryEffect::PasteSent {}] {
+                assert_eq!(pane(effect, Some((system, id))), "Inserted citation text.");
+            }
+        }
+        let word = Some((System::Windows, "winword.exe"));
+        assert_eq!(
+            pane(DeliveryEffect::WordInserted {}, word),
+            "Inserted an editable citation in Word."
+        );
+        assert_eq!(pane(DeliveryEffect::PasteSent {}, word), "Inserted citation text.");
+        assert_eq!(pane(DeliveryEffect::WordInserted {}, None), "Citation selected.");
+        assert_eq!(
+            pane(
+                DeliveryEffect::Unknown {
+                    uncertainty: PasteUncertainty::NoAnswer
+                },
+                Some((System::Windows, "excel.exe"))
+            ),
+            "Ibis can’t say whether the citation went in. Check the document."
+        );
+    }
 
     fn return_to(shown: DeliveryAction) -> DeliveryIntent {
         DeliveryIntent::Return {

@@ -2317,8 +2317,9 @@ impl Connection<'_> {
             let (text, fix) = delivery::receipt(
                 effect,
                 self.language,
+                sent.delivered.target.as_ref(),
                 sent.delivered.name.as_deref(),
-                sent.action == DeliveryAction::Paste,
+                sent.action,
                 word,
             );
             let outcome = if record.is_err() {
