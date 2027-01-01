@@ -425,6 +425,9 @@ impl Session {
             } else if matches!(menu, Some(Menu::Commands(..)))
                 && id != Actions
                 && id != Deliver
+                // Page opens the same editor. Keep the alternate name searchable
+                // and show it separately when someone assigned their own keys.
+                && (id != CitationDetails || !filter.is_empty() || !self.controls.chords(id).is_empty())
                 && let Some(rank) = command_match(
                     id,
                     &label,
@@ -532,6 +535,14 @@ impl Session {
                 say("picker-row-attachments")
             }
             Menu::Formats(formats, _, control) => {
+                // Navigation and actions on the highlighted format are not styles.
+                scene.footer.push(option(
+                    "references".into(),
+                    say("picker-format-back-to-references"),
+                    Press::Escape,
+                    None,
+                ));
+                let mut pin_title = None;
                 for group in &formats.groups {
                     let buttons = group
                         .formats
@@ -586,28 +597,8 @@ impl Session {
                             })),
                             None,
                         );
-                        // The current format has its own group, even when pinned.
-                        // Keep the action near the pins, before the long catalogue.
-                        if let Some(at) = formats
-                            .groups
-                            .iter()
-                            .position(|g| g.formats.iter().any(|f| f.pinned && f.id != current))
-                        {
-                            groups[at].buttons.push(pin);
-                        } else {
-                            let current_first = formats
-                                .groups
-                                .first()
-                                .and_then(|g| g.formats.first())
-                                .is_some_and(|f| f.id == current);
-                            groups.insert(
-                                usize::from(current_first),
-                                PickerButtonGroup {
-                                    label: Some(say("settings-pinned-styles")),
-                                    buttons: vec![pin],
-                                },
-                            );
-                        }
+                        scene.footer.push(pin);
+                        pin_title = Some(title);
                         if scope.project.is_none()
                             && let Some(output) = crate::outputs::find(&f.id)
                             && crate::picker::format_scope::can_remember(&output)
@@ -700,13 +691,9 @@ impl Session {
                     }
                     about = Some(lines.join("\n"));
                 }
-                // Returning is navigation, never a style to mark or apply with Return.
-                scene.footer.push(option(
-                    "references".into(),
-                    say("picker-format-back-to-references"),
-                    Press::Escape,
-                    None,
-                ));
+                if let Some(pin) = scene.buttons.iter_mut().find(|button| button.id == "pin") {
+                    pin.short = pin_title;
+                }
                 if !controls.is_empty() {
                     groups.push(PickerButtonGroup {
                         label: Some(say("picker-format-options")),
