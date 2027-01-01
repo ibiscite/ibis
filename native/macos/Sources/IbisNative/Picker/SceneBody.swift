@@ -371,11 +371,9 @@ struct SceneBody: View {
             scale.cardShape.fill(Color(nsColor: .controlBackgroundColor))
                 .overlay { scale.cardShape.strokeBorder(Color(nsColor: .separatorColor)) }
         } else {
-            scale.cardShape.fill(.fill.tertiary)
-                .overlay {
-                    scale.cardShape.strokeBorder(
-                        LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom))
-                }
+            // The floating panel already supplies the glass. The citation is a
+            // reading surface, shared with the inline editor and its controls.
+            scale.cardShape.fill(.regularMaterial)
         }
     }
 
@@ -441,11 +439,13 @@ struct SceneBody: View {
                             HStack(spacing: scale.tightSpacing) {
                                 if let count = line.count { Text(verbatim: count).font(scale.labelFont) }
                                 Image(systemName: driver.referencesExpanded ? "chevron.up" : "chevron.down")
-                                    .frame(width: DesignTokens.target, height: DesignTokens.target)
+                                    .font(scale.labelFont.weight(.semibold))
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(scale.cardControlSize)
                         .focused($footer, equals: "citationDisclosure")
                         .onKeyPress(.return) {
                             driver.referencesExpanded.toggle()
