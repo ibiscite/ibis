@@ -188,6 +188,11 @@ struct SceneBody: View {
                     }
                 }
             }.disabled(spec.off != nil)
+                .onKeyPress(.return) {
+                    guard case .menu = scene.panel, scene.footer.contains(id), spec.off == nil else { return .ignored }
+                    activate(id, in: scene, on: on)
+                    return .handled
+                }
                 .help(spec.off ?? spec.description ?? spec.label)
                 .accessibilityLabel(spec.label)
                 .accessibilityHint(spec.off ?? spec.description ?? spec.keys.first?.words ?? "")
@@ -441,6 +446,7 @@ struct SceneBody: View {
                                 Image(systemName: driver.referencesExpanded ? "chevron.up" : "chevron.down")
                                     .font(scale.labelFont.weight(.semibold))
                             }
+                            .frame(minHeight: DesignTokens.target)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.bordered)
@@ -547,6 +553,7 @@ struct SceneBody: View {
                         .id("details-\(ref.id)")
                         .formStyle(.columns)
                         .padding(.leading, scale.iconWidth + scale.iconGap)
+                        .padding(.trailing, DesignTokens.gapTight)
                         .onSubmit { driver.press(.button(id: close, on: nil), on: scene) }
                 }
             }
