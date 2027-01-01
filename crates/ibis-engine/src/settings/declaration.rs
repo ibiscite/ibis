@@ -837,7 +837,7 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
             vec![
                 section(
                     "picker-size",
-                    "settings-picker-size",
+                    "settings-picker-appearance",
                     vec![row(Preference::PickerSize), row(Preference::Density)],
                 ),
                 section(

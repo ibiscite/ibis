@@ -306,14 +306,15 @@ public sealed partial class SettingsWindow : Window
     {
         var look = saved.Preferences;
         var result = new PickerResult(saved.AppearanceSample) { ShowItemType = look.ShowItemType };
-        double reading = Rows.ReadingFactor * new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
-        var title = Rows.Words(result.Row.Title);
+        double scale = PickerWindow.PickerScale(look.PickerSize, look.TextSize);
+        double reading = scale * new Windows.UI.ViewManagement.UISettings().TextScaleFactor;
+        var title = Rows.Words(result.Row.Title, scale: scale);
         title.FontWeight = result.TitleWeight;
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         title.MaxLines = PickerResult.TitleLines(look.Density, reading);
         TextBlock Caption(string text, int lines)
         {
-            var caption = Rows.Words(text, secondary: true);
+            var caption = Rows.Words(text, secondary: true, scale: scale);
             caption.TextTrimming = TextTrimming.CharacterEllipsis;
             caption.MaxLines = lines;
             return caption;

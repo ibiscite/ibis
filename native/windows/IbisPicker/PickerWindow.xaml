@@ -30,9 +30,9 @@
             </Grid.Resources>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="2*" />
-                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <TextBox x:Name="Search" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Grid.Column="1"
                      FontSize="{StaticResource SearchText}"
@@ -48,22 +48,31 @@
                      Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Padding="{StaticResource PickerSearchTextInset}"
                      IsSpellCheckEnabled="False" IsTextPredictionEnabled="False" BorderThickness="0"
                      TextChanging="FilterChanged" TextCompositionStarted="CompositionStarted" TextCompositionEnded="CompositionEnded" />
-            <ProgressRing x:Name="Searching" Grid.Column="2" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
-            <Grid x:Name="LibraryLine" Grid.Column="3" HorizontalAlignment="Right" VerticalAlignment="Center"
-                  Visibility="Collapsed" ColumnSpacing="{StaticResource GapRelated}">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <FontIcon x:Name="LibraryIcon" Glyph="&#xE8F1;" FontSize="14" VerticalAlignment="Center"
-                          Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
-                <StackPanel Grid.Column="1">
-                    <TextBlock x:Name="LibraryName" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
-                               TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryCaptionTextBlockStyle}" />
-                    <TextBlock x:Name="ResultCount" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
-                               TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryCaptionTextBlockStyle}" />
-                </StackPanel>
+            <ProgressRing x:Name="Searching" Width="20" Height="20" Margin="{StaticResource GapRelatedRightInset}"
+                          IsActive="False" Visibility="Collapsed" />
+            <Grid x:Name="LibraryLine" Grid.Column="2" VerticalAlignment="Center" Visibility="Collapsed">
+                <Button x:Name="LibraryButton" Style="{StaticResource SubtleButtonStyle}">
+                    <Grid ColumnSpacing="{StaticResource GapRelated}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE8F1;" FontSize="14" AutomationProperties.AccessibilityView="Raw" />
+                        <TextBlock x:Name="LibraryName" Grid.Column="1" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                                   TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryCaptionTextBlockStyle}" />
+                    </Grid>
+                </Button>
+                <TextBlock x:Name="ResultCount" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
+                           TextTrimming="CharacterEllipsis" Style="{StaticResource SecondaryCaptionTextBlockStyle}" />
             </Grid>
+            <StackPanel x:Name="SearchActions" Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="ScreenSearch" Style="{StaticResource SubtleButtonStyle}">
+                    <FontIcon FontSize="16" AutomationProperties.AccessibilityView="Raw" />
+                </Button>
+                <Button x:Name="ClosePicker" Style="{StaticResource SubtleButtonStyle}">
+                    <FontIcon Glyph="&#xE711;" FontSize="14" AutomationProperties.AccessibilityView="Raw" />
+                </Button>
+            </StackPanel>
             <!-- Keep the query on the title column even with no mark. -->
             <Grid x:Name="SearchMarkSlot" Width="24" Margin="{StaticResource GapRelatedRightInset}"
                   VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
@@ -85,6 +94,12 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
+                <!-- One Fluent card behind both the stationary preview and the scrolling papers. -->
+                <Border x:Name="ShelfSurface" Visibility="Collapsed" IsHitTestVisible="False"
+                        Margin="{StaticResource PickerFormatsInset}"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                        CornerRadius="{StaticResource RadiusCard}" />
                 <StackPanel x:Name="SuggestionArea">
                     <local:PickerFooter x:Name="SearchTools" Margin="{StaticResource PickerGroupHeadingInset}" Visibility="Collapsed" />
                     <ScrollViewer x:Name="FilterRow" Visibility="Collapsed" HorizontalScrollMode="Auto"
@@ -259,7 +274,7 @@
                     <StackPanel x:Name="MenuHeading" Grid.ColumnSpan="2" Margin="{StaticResource PickerFormatsInset}">
                         <TextBlock x:Name="MenuTitle" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                    AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                        <TextBlock x:Name="MenuAbout" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Visibility="Collapsed"
+                        <TextBlock x:Name="MenuAbout" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                    TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                    Style="{StaticResource CaptionTextBlockStyle}" />
                     </StackPanel>
@@ -277,16 +292,13 @@
                     </ListView>
                 </Grid>
                 <!-- The match is available in Peek. Leave the space above the citation to results. -->
-                <StackPanel x:Name="PreviewStrip" Padding="{StaticResource PickerPreviewInset}" Visibility="Collapsed"
+                <StackPanel x:Name="PreviewStrip" Padding="{StaticResource PickerFormatsInset}" Visibility="Collapsed"
                             Spacing="{StaticResource GapTight}">
                     <TextBlock x:Name="Status" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
                                TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Grid x:Name="CitationLine"
-                          Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
-                          CornerRadius="{StaticResource RadiusCard}">
+                    <Grid x:Name="CitationLine">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />

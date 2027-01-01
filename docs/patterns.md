@@ -39,8 +39,8 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
 - The picker has at most one accented button, exactly the action Return runs.
   The engine names it: `main` in the scene for the footer, the first button of
   an empty list's card, and the first button of a question. All other buttons,
-  including Cancel, stay secondary. In a menu Return runs the marked row and no
-  button is accented.
+  including Cancel, stay secondary. In a menu Return runs the marked row
+  unless a separate control has keyboard focus.
 - Cmd+K / Ctrl+K opens Commands, every command for the selected row; the
   primary one is first and destructive ones are marked.
 - Give the title, byline and match reason room to wrap. Keep the named row
@@ -53,16 +53,12 @@ Spotlight, Raycast, PowerToys Command Palette and GNOME Search agree on these.
   focus or click; controls that appear on hover fade in a reserved space.
 - Aim for three complete results when space allows. Keep Search and delivery
   stable and follow the [collapse order](design/layout.md#collapse-order).
-- The citation being built rests as a card above the footer. Clicking it (or
-  Citation Details) opens it downward: the card rises under Search and its
-  references or the page editor take the results' place; a second click,
-  Escape or the same key folds it back. The card is a disclosure (chevron
-  down at rest, up while open; screen readers hear expanded or collapsed).
-- The format button in the footer opens the format chooser in the panel
-  itself, over the results: a search, the formats grouped by kind with a check
-  on the current one, and beside or below them a live sample (an invented sentence with
-  the citation, and its reference-list entry) for the highlighted format.
-  Escape, the button again or a choice closes it and returns to Search.
+- The [citation shelf](design/layout.md#picker) stays folded after Add.
+  Opening a paper reveals its fields under its title and hides Search.
+  Escape returns to the paper that opened the editor.
+- Formats shows the current style separately from the highlighted sample.
+  Back to References belongs with navigation, outside the scrollable list.
+  Back and Escape preserve the original citation. Choosing a style applies it.
 
 ### Messages
 

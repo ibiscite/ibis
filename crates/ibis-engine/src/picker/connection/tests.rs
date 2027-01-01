@@ -3013,25 +3013,31 @@ fn pinning_a_browsed_format_keeps_its_filter_selection_and_sample() {
     let mut p = books(&rig);
     let atlas = p.start("atlas, p. 7");
     let menu = p.touch(&atlas, button("cmd-WhyFormat"), 0);
+    assert_eq!(menu.footer, ["references", "pin"]);
+    assert!(
+        matches!(&menu.panel, Some(ibis_core::contract::picking::PickerPanel::Menu { groups, .. })
+        if groups.iter().all(|group| group.buttons.iter().all(|id| id != "references")))
+    );
     let pins = |scene: &PickerScene| {
         let panel = json!(scene.panel);
         let groups = panel["groups"].as_array().unwrap();
         let mut pinned = groups.iter().filter(|g| g["label"] == "Pinned formats");
-        let items = pinned.next().unwrap()["buttons"].clone();
+        let items = pinned.next().map(|group| group["buttons"].clone()).unwrap_or(json!([]));
         assert!(pinned.next().is_none());
         items
     };
-    assert_eq!(pins(&menu), json!(["pin"]));
+    assert_eq!(pins(&menu), json!([]));
     assert_ne!(menu.main.as_deref(), Some("pin"));
     let filtered = p.touch(&menu, json!({"touch":"filter","text":"IEEE"}), 0);
     let selected = p.touch(&filtered, json!({"touch":"mark","id":"style-ieee"}), 0);
     let preview = json!(selected.panel)["preview"].clone();
     assert!(!preview.is_null());
     let pinned = p.touch(&selected, button("pin"), 0);
-    assert_eq!(pins(&pinned), json!(["style-ieee", "pin"]));
+    assert_eq!(pins(&pinned), json!(["style-ieee"]));
     let unpinned = p.touch(&pinned, button("pin"), 0);
-    assert_eq!(pins(&unpinned), json!(["pin"]));
+    assert_eq!(pins(&unpinned), json!([]));
     for scene in [&pinned, &unpinned] {
+        assert_eq!(scene.footer, ["references", "pin"]);
         let panel = json!(scene.panel);
         assert_eq!(panel["filter"], "IEEE");
         assert_eq!(panel["marked"], "style-ieee");
@@ -3041,6 +3047,7 @@ fn pinning_a_browsed_format_keeps_its_filter_selection_and_sample() {
     }
     let none = p.touch(&unpinned, json!({"touch":"filter","text":"zzzznotastyle"}), 0);
     assert!(!none.buttons.iter().any(|b| b.id == "pin"));
+    assert_eq!(none.footer, ["references"]);
 }
 
 #[test]
@@ -3236,6 +3243,8 @@ fn a_paper_named_like_a_command_keeps_return_and_commands_match_synonyms() {
     assert_eq!(results.main.as_deref(), Some("cite"));
     assert!(results.footer.iter().any(|id| id == "cmd-Settings"));
     let menu = p.touch(&results, button("cmd-Actions"), 0);
+    assert!(menu.buttons.iter().any(|button| button.id == "cmd-Page"));
+    assert!(!menu.buttons.iter().any(|button| button.id == "cmd-CitationDetails"));
     p.press(&menu, json!({"touch":"filter","text":"preferences"}), 0);
     assert_eq!(p.scene().main.as_deref(), Some("cmd-Settings"));
 }

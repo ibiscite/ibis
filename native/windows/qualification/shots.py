@@ -246,6 +246,11 @@ def capture(executable, scenario, theme, output, module, driver, document):
                 window = show_window(driver, process, "Preview", matches=lambda handle: "focused" in viewport(handle))
                 wait(process, lambda: driver.foreground() == window and viewport(window).get("focused"),
                      "keyboard focus on the PDF in the foreground Reader")
+                press(window, check.CTRL, 0x46)
+                wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
+                    "id": "FindField", "windowOnly": True}).get("focused"), "Ctrl+F to focus Find in the Reader")
+                press(window, check.ESCAPE)
+                wait(process, lambda: viewport(window).get("focused"), "Escape to return focus to the PDF")
                 for button in ("MoreButton", "PreviewLink"):
                     wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
                         "id": button, "focus": True, "windowOnly": button == "MoreButton"}).get("focused"), button)
@@ -320,7 +325,10 @@ def capture(executable, scenario, theme, output, module, driver, document):
                 return
             elif identifier == "missing-library":
                 window = show_window(driver, process, "Ibis Picker")
-                wait(process, lambda: read(window).get("focus") == "EmptyPrimary", "the library recovery action")
+                for action in ("fix-picker-native-locate-file", "repair-ChooseLibrary"):
+                    wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
+                        "id": action, "windowOnly": True}).get("name"), action)
+                wait(process, lambda: read(window).get("focus") == "Search", "recovery to leave Search ready")
             else:
                 window = show_window(driver, process, "Ibis Picker")
                 wait(process, lambda: search_is(""), "the picker's empty search")
@@ -362,12 +370,15 @@ def capture(executable, scenario, theme, output, module, driver, document):
                          and state.get("highlight") and state.get("preview", {}).get("Sentence") and state.get("beside"),
                          "the Chicago sample beside the format list")
                 if "actionQuery" in scenario:
+                    def commands_ready(query):
+                        state = read(window, reviewQuery=query)
+                        return state.get("focus") == "MenuFilter" and state.get("reviewQuery") and state.get("results")
+
                     press(check.CTRL, 0x4B)
-                    wait(process, lambda: search_is(""), "the Commands search")
+                    wait(process, lambda: commands_ready(""), "the Commands search")
                     if scenario["actionQuery"]:
                         search(scenario["actionQuery"])
-                    wait(process, lambda: search_is(scenario["actionQuery"]) and read(window).get("results"),
-                         "the Commands list")
+                    wait(process, lambda: commands_ready(scenario["actionQuery"]), "the Commands list")
                 if page := SETTINGS_PAGES.get(identifier):
                     press(check.CTRL, 0xBC)  # Ctrl+comma
                     window = show_window(driver, process, "Ibis Settings")

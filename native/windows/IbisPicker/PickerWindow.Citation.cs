@@ -194,14 +194,14 @@ public sealed partial class PickerWindow
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var text = new StackPanel();
-            text.Children.Add(PanelText(reference.Label, "BodyStrongTextBlockStyle"));
+            text.Children.Add(PanelText(reference.Label, editing == null ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle"));
             if (LocatorText(reference) is { } note)
                 text.Children.Add(PanelText(note, "SecondaryCaptionTextBlockStyle"));
             if (reference.Problem is { } problem)
                 text.Children.Add(PanelText(problem, "CitationProblemStyle"));
             var row = new Button
             {
-                Content = text, Tag = reference.Id,
+                Tag = reference.Id,
                 Style = (Style)Application.Current.Resources["SubtleButtonStyle"],
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
@@ -211,14 +211,6 @@ public sealed partial class PickerWindow
             AutomationProperties.SetName(row, string.Join(", ",
                 new[] { reference.Label, LocatorText(reference), reference.Problem }.OfType<string>()));
             if (reference.Added) AutomationProperties.SetItemStatus(row, SettingsDeclaration.Text("cited"));
-            var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
-            TrackFlyout(menu);
-            void OpenMenu(FrameworkElement anchor)
-            {
-                if (scene?.Citation?.References.ElementAtOrDefault((int)place)?.Id != reference.Id) return;
-                FillMenu(menu, reference.Menu, new PickerSpotReference(place), Drawn(), reference.Id);
-                if (menu.Items.Count > 0) menu.ShowAt(anchor);
-            }
             row.GotFocus += (_, _) =>
             {
                 if (referencesOpen && scene?.Citation?.References.ElementAtOrDefault((int)place)?.Id == reference.Id)
@@ -231,8 +223,28 @@ public sealed partial class PickerWindow
                 Press(new PickerTouchButton("details", new PickerSpotReference(place)));
             };
             line.Children.Add(row);
-            if (editing == null)
+            if (editing != null)
             {
+                var expand = new FontIcon { Glyph = "\uE70D", FontSize = ShelfChevron.FontSize };
+                AutomationProperties.SetAccessibilityView(expand, AccessibilityView.Raw);
+                Grid.SetColumn(expand, 1);
+                row.Content = new Grid
+                {
+                    ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition { Width = GridLength.Auto } },
+                    ColumnSpacing = DesignTokens.GapRelated, Children = { text, expand },
+                };
+            }
+            else
+            {
+                row.Content = text;
+                var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+                TrackFlyout(menu);
+                void OpenMenu(FrameworkElement anchor)
+                {
+                    if (scene?.Citation?.References.ElementAtOrDefault((int)place)?.Id != reference.Id) return;
+                    FillMenu(menu, reference.Menu, new PickerSpotReference(place), Drawn(), reference.Id);
+                    if (menu.Items.Count > 0) menu.ShowAt(anchor);
+                }
                 row.ContextRequested += (_, args) => { args.Handled = true; OpenMenu(row); };
                 var more = new Button { Content = new FontIcon { Glyph = "\uE712", FontSize = DesignTokens.IconControl }, Style = row.Style };
                 string label = SettingsDeclaration.Text("settings-more");

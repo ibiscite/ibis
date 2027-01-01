@@ -45,6 +45,8 @@ public sealed partial class PickerWindow
         // The same shelf heads its contents in the slot vacated by search suggestions.
         bool raised = referencesOpen || panel is PickerPanelDetails;
         Grid.SetRow(PreviewStrip, raised ? 0 : FooterRow(PickerFooterBand.Citation));
+        Grid.SetRow(ShelfSurface, Grid.GetRow(PreviewStrip));
+        Grid.SetRowSpan(ShelfSurface, raised ? 2 : 1);
         ShelfChevron.Glyph = raised ? "\uE70E" : "\uE70D";
         Preview.MaxLines = referencesOpen ? 0 : 2;
         CitationProblems.Visibility = Shown(!referencesOpen && CitationProblems.Text.Length > 0);
@@ -119,7 +121,7 @@ public sealed partial class PickerWindow
                         Press(new PickerTouchDetails(control, details, kind, panel.Reference));
                 }, () => Press(new PickerTouchComposing()));
             opened.Reflow(appearance.TextScaleFactor);
-            opened.Content.Margin = new Thickness(DesignTokens.GapGroup, DesignTokens.GapRelated, DesignTokens.GapGroup, 0);
+            opened.Content.Margin = new Thickness(DesignTokens.GapRelated);
             // The button at the bottom of the window closes it too. One is enough.
             if (panel.Close != scene?.Main && Named(panel.Close) is { } close)
             {
@@ -407,7 +409,8 @@ public sealed partial class PickerWindow
         ShowSample(menu.Preview);
         MenuTitle.Text = menu.Title;
         MenuAbout.Text = menu.About ?? "";
-        MenuAbout.Visibility = Shown(MenuAbout.Text.Length > 0);
+        // The filter already names the menu. Reserve a heading only for context.
+        MenuHeading.Visibility = Shown(MenuAbout.Text.Length > 0);
         AutomationProperties.SetName(MenuList, menu.Title);
 
         var groups = menu.Groups.Select(group => (group.Label, Buttons: Named(group.Buttons))).ToArray();

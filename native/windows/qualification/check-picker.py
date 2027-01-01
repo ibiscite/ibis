@@ -535,6 +535,20 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         wait(lambda: focused(snapshot(), ""), "foreground window and its empty search with UIA keyboard focus")
         print("UIA verified the picker opened ready to type", flush=True)
 
+        # Inspect screen search without capturing the desktop. Opening the
+        # library menu does not choose a source or start a file dialog.
+        def ready_actions():
+            actions = snapshot(action="SearchActions")
+            return (set((actions.get("library") or "").split("+")) == {"Ctrl", "Shift", "O"} and
+                    set((actions.get("screen") or "").split("+")) == {"Ctrl", "Shift", "S"} and
+                    actions.get("screenName") == "Search from Screen" and actions.get("close") == "Esc")
+
+        wait(ready_actions, "library, screen search and close actions with their keyboard shortcuts")
+        invoke("LibraryButton")
+        wait(lambda: snapshot(action="LibraryMenu").get("chosen"), "the library source menu")
+        send(lambda: press(ESCAPE))
+        wait(lambda: focused(snapshot(), ""), "the library menu to return to search")
+
         send_checked(lambda: driver.text("invented"), "")
         expect_first_in_apa()
         if bibliography:
@@ -591,6 +605,20 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         print("UIA verified Settings showed the opening shortcut, library, picker size and paste setting, "
               "and returned focus to the picker search", flush=True)
 
+        highlight_format("Pandoc")
+        for label in ("Unpin Format", "Pin Format"):
+            invoke("pin")
+            wait(lambda: snapshot(action="HomeReviewControl", review_query={"id": "pin"}).get("name", "") ==
+                 f"{label} · Pandoc", f"{label} for the highlighted format")
+            # Read without a query so the probe cannot restore a lost filter.
+            def unchanged_style():
+                state = snapshot(action="ReadFormatPreview", review_query={"choice": "pandoc"})
+                return state.get("query") == "Pandoc" and state.get("highlight") == "Pandoc"
+
+            wait(unchanged_style, "pinning to keep the filter and highlighted style")
+        invoke("references")
+        wait(lambda: focused(snapshot(), "invented") and last.get("preview") == first,
+             "Back to References to preserve the search and original citation")
         choose_format("Pandoc")
         wait(lambda: focused(snapshot(), "invented") and last.get("preview") == "[@muller2019]",
              "the Pandoc citation preview")
@@ -633,6 +661,10 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         send(lambda: driver.text("17"))
         expect_page("17")
         invoke("EditSecond")
+        expect_page("417")
+        send(lambda: press(ESCAPE))
+        expect_chosen(1)
+        send(lambda: press(CTRL, 0x4C))
         expect_page("417")
         invoke("EditFirst")
         expect_page("17")

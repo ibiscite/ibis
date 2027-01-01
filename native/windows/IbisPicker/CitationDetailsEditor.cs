@@ -197,10 +197,7 @@ internal sealed class CitationDetailsEditor
     private void SetLocatorName()
     {
         if (locatorKind.SelectedItem is PickerLocator option)
-        {
-            locatorValue.PlaceholderText = option.Name;
             AutomationProperties.SetName(locatorValue, option.Name);
-        }
     }
 
     private void ChangeLocator(PickerDetailControl control)

@@ -314,7 +314,7 @@ public sealed partial class PickerWindow
             if (chosen is { } choose)
                 dispatcher.TryEnqueue(() => choose());
         };
-        menu.ShowAt(Search);
+        menu.ShowAt(LibraryButton.Visibility == Visibility.Visible ? LibraryButton : Search);
         return true;
     }
 

@@ -25,6 +25,8 @@ public sealed partial class PickerWindow
         Search.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, _) => searchSelectionIsSeeded = false), true);
         TrackFlyout(rowMenu);
         BindButton(FormatChooser, () => scene?.FormatButton);
+        foreach (var button in new[] { LibraryButton, ScreenSearch, ClosePicker })
+            BindButton(button, () => button.Tag as string);
         BindButton(MainButton, () => MainButton.Tag as string);
         var closeNotice = TrackGesture(NoticeBar, () => scene?.Says.FirstOrDefault()?.Close);
         NoticeBar.CloseButtonClick += (_, _) => closeNotice();
@@ -98,13 +100,7 @@ public sealed partial class PickerWindow
             ShowResults(shown);
         ShowPrompt(shown?.Field.Prompt ?? SettingsDeclaration.Text("search"));
         ShowProgress();
-        LibraryName.Text = shown?.Library ?? "";
-        ResultCount.Text = shown?.Count ?? "";
-        LibraryIcon.Visibility = LibraryName.Visibility = Shown(LibraryName.Text.Length > 0);
-        ResultCount.Visibility = Shown(ResultCount.Text.Length > 0);
-        LibraryLine.Visibility = Shown(shown?.Panel == null && (LibraryName.Text.Length > 0 || ResultCount.Text.Length > 0));
-        ToolTipService.SetToolTip(LibraryLine, LibraryName.Text.Length == 0 ? null :
-            $"{SettingsDeclaration.Text("picker-library-region")} · {LibraryName.Text}");
+        ShowSearchActions(shown);
         ShowButtons(SearchTools, Named(shown?.SearchTools));
         SearchTools.Visibility = Shown(SearchTools.Children.Count > 0);
         ShowFilters(shown?.Filters ?? []);
@@ -141,10 +137,38 @@ public sealed partial class PickerWindow
         (heldStart, heldLength) = (Search.SelectionStart, Search.SelectionLength);
     }
 
+    private void ShowSearchActions(PickerScene? shown)
+    {
+        // While typing, WinUI owns the clear button. The empty field instead
+        // exposes the same commands as the keyboard and Commands menu.
+        bool idle = shown is { Panel: null } && Search.Text.Length == 0;
+        LibraryName.Text = shown?.Library ?? "";
+        ResultCount.Text = shown?.Count ?? "";
+        void ActionButton(Button control, PickerButton? command)
+        {
+            control.Tag = command?.Id;
+            control.Visibility = Shown(command is not null);
+            if (command == null) return;
+            control.IsEnabled = command.Off == null;
+            Describe(control, command, command.Keys.FirstOrDefault() is { } key ? PickerKeys.Shown(key) : "");
+        }
+        ActionButton(LibraryButton, idle && LibraryName.Text.Length > 0 ? Named("cmd-ChooseLibrary") : null);
+        if (LibraryButton.Visibility == Visibility.Visible)
+            AutomationProperties.SetItemStatus(LibraryButton, LibraryName.Text);
+        var screen = idle ? Named("cmd-SearchFromScreen") : null;
+        ActionButton(ScreenSearch, screen);
+        if (screen?.Symbol is { } glyph) ((FontIcon)ScreenSearch.Content).Glyph = glyph;
+        ActionButton(ClosePicker, idle ? Named("escape") : null);
+        ResultCount.Visibility = Shown(LibraryButton.Visibility != Visibility.Visible && ResultCount.Text.Length > 0);
+        LibraryLine.Visibility = Shown(shown?.Panel == null &&
+            (LibraryButton.Visibility == Visibility.Visible || ResultCount.Visibility == Visibility.Visible));
+    }
+
     private void ShowProgress()
     {
         Searching.IsActive = opening || scene?.Searching is true || catalog?.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Loading;
         Searching.Visibility = Shown(Searching.IsActive);
+        SearchMarkSlot.Opacity = Searching.IsActive ? 0 : 1;
         AutomationProperties.SetName(Searching, Search.PlaceholderText);
     }
 
@@ -195,7 +219,7 @@ public sealed partial class PickerWindow
         {
             var (at, action) = down ?? Start();
             down = null;
-            if (action is not null)
+            if (action is not null && !(action == "pin" && (filterWaiting || composing)))
             {
                 Press(at, new PickerTouchButton(action, on));
                 Press(at, new PickerTouchUsed(Mouse: true, Button: action));
@@ -248,7 +272,7 @@ public sealed partial class PickerWindow
             made.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
         else if (icons || keys)
             made.Style = (Style)Application.Current.Resources["SubtleButtonStyle"];
-        if (keys && key.Length > 0)
+        if (keys && key.Length > 0 && !OpensMenu(button))
         {
             var cap = new TextBlock { Text = key, VerticalAlignment = VerticalAlignment.Center, Opacity = accessibility.HighContrast ? 1 : 0.7 };
             AutomationProperties.SetAccessibilityView(cap, AccessibilityView.Raw);
@@ -270,8 +294,10 @@ public sealed partial class PickerWindow
         AutomationProperties.SetName(made, button.Label);
         AutomationProperties.SetHelpText(made, button.Off ?? button.Description ?? "");
         AutomationProperties.SetAcceleratorKey(made, key);
-        ToolTipService.SetToolTip(made, button.Off ?? button.Description ??
-            (key.Length == 0 ? button.Label : $"{button.Label} ({key})"));
+        string tip = button.Description ?? button.Label;
+        if (key.Length > 0 && (button.Description == null || OpensMenu(button)) && !tip.Contains(key))
+            tip = $"{tip} ({key})";
+        ToolTipService.SetToolTip(made, button.Off ?? tip);
     }
 
     private sealed record ButtonSet(PickerButton[] Buttons, PickerSpot? On);
@@ -297,8 +323,12 @@ public sealed partial class PickerWindow
 
     private void ShowFooter(PickerScene? shown)
     {
-        ShowButtons(FooterButtons, Named(shown?.Footer.Where(id => id != shown.Main)), keys: true);
-        FormatLabel.Text = shown?.Format ?? "";
+        var actions = Named(shown?.Footer.Where(id => id != shown.Main));
+        bool menu = shown?.Panel is PickerPanelMenu;
+        if (menu && actions.Length == 0 && Named("escape") is { } close)
+            actions = [close];
+        ShowButtons(FooterButtons, actions, keys: true);
+        FormatLabel.Text = menu ? "" : shown?.Format ?? "";
         var format = Named(shown?.FormatButton);
         FormatChooser.Visibility = Shown(format is not null);
         FormatName.Text = FormatLabel.Text;
@@ -399,13 +429,12 @@ public sealed partial class PickerWindow
             !shown.Zip(buttons).All(pair => Same(pair.First, pair.Second)))
         {
             NoticeBar.Tag = buttons;
-            NoticeBar.ActionButton = buttons.Length > 0 ? SceneButton(buttons[0]) : null;
+            NoticeBar.ActionButton = buttons.Length == 1 ? SceneButton(buttons[0]) : null;
             if (buttons.Length > 1)
             {
-                var more = new PickerFooter();
-                foreach (var button in buttons.Skip(1))
-                    more.Children.Add(SceneButton(button));
-                NoticeBar.Content = more;
+                var actions = new PickerFooter();
+                ShowButtons(actions, buttons);
+                NoticeBar.Content = actions;
             }
             else
                 NoticeBar.Content = null;
@@ -455,7 +484,7 @@ public sealed partial class PickerWindow
         bool said = remark is not null && Status.Text != text;
         Status.Text = text;
         Status.Visibility = Shown(text.Length > 0);
-        CitationLine.Visibility = Shown(citation);
+        ShelfSurface.Visibility = CitationLine.Visibility = Shown(citation);
         PreviewStrip.Visibility = Shown(citation || text.Length > 0);
         if (said && AppWindow.IsVisible)
             FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
