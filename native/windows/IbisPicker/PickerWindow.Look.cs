@@ -8,7 +8,6 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
-    private TextSize textSize = TextSize.Default;
     private Density density = Density.Medium;
     private PickerSize pickerSize = PickerSize.Standard;
     // A question borrows the large frame.
@@ -17,7 +16,13 @@ public sealed partial class PickerWindow
     private RectInt32? openingBounds;
 
     // Search 18, citation 16, titles and actions 14, supporting captions 12.
-    private double TextFactor => ScaleFor(textSize);
+    private double TextFactor { get; set; } = 1;
+    // Use the opening preset, never the live width. Wrapping or resizing
+    // must not change type, and an explicit reading size takes precedence.
+    internal static double PickerScale(PickerSize frame, TextSize reading) =>
+        reading == TextSize.Default
+            ? (double)LayoutTokens.PickerFrame(frame).Width / LayoutTokens.PickerFrame(PickerSize.Standard).Width
+            : ScaleFor(reading);
     private double ReadingScale => TextFactor * appearance.TextScaleFactor;
     private const double TextEdge = DesignTokens.GapSection + DesignTokens.GapPage + DesignTokens.GapRelated;
 
@@ -88,7 +93,6 @@ public sealed partial class PickerWindow
         SearchArea.MinHeight = LayoutTokens.PickerHeader;
         Search.MinHeight = DesignTokens.SearchHeight;
         CitationFooter.MinHeight = LayoutTokens.PickerActionRow;
-        CitationLine.Margin = new Thickness(SearchArea.Padding.Left - PreviewStrip.Padding.Left, 0, 0, 0);
         FilterRow.Margin = EmptySearchKeys.Margin = new Thickness(TextEdge, 0, SearchArea.Padding.Right, DesignTokens.GapRelated);
         CitationFooter.SizeChanged += (_, args) =>
         {
@@ -98,11 +102,14 @@ public sealed partial class PickerWindow
         foreach (var body in new FrameworkElement[] { Results, PanelArea, MenuArea })
             Grid.SetRow(body, 1);
         Grid.SetRow(ClueArea, FooterRow(PickerFooterBand.Notice));
-        Grid.SetRow(PreviewStrip, FooterRow(PickerFooterBand.Citation));
         Grid.SetRow(CitationFooter, FooterRow(PickerFooterBand.Actions));
         BodyViewport.SizeChanged += FitBody;
         PanelContent.SizeChanged += FitBody;
-        SearchArea.SizeChanged += FitBody;
+        SearchArea.SizeChanged += (_, args) =>
+        {
+            LibraryLine.MaxWidth = args.NewSize.Width / 3;
+            FitBody();
+        };
         MenuHeading.SizeChanged += FitBody;
         foreach (var band in PickerBody.Children.OfType<FrameworkElement>())
             band.SizeChanged += FitBody;
@@ -145,11 +152,11 @@ public sealed partial class PickerWindow
 
     private void ApplyLook(Density rows)
     {
-        var size = scene?.TextSize ?? textSize;
-        if (textSize == size && density == rows)
+        var factor = scene is null ? TextFactor : PickerScale(scene.Size, scene.TextSize);
+        if (TextFactor == factor && density == rows)
             return;
         density = rows;
-        textSize = size;
+        TextFactor = factor;
         foreach (var (element, fontSize) in pickerText)
             SetPickerFont(element, fontSize * TextFactor);
         ReflowRows();

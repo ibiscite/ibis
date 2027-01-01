@@ -15,14 +15,13 @@
     <Thickness x:Key="IbisPageInset">24,16,24,24</Thickness>
     <Thickness x:Key="PickerActionsInset">0,4,8,4</Thickness>
     <Thickness x:Key="PickerCardInset">12,8,12,8</Thickness>
-    <Thickness x:Key="PickerDetailsInset">12,0,12,8</Thickness>
+    <Thickness x:Key="PickerDetailsInset">24,0,24,16</Thickness>
     <Thickness x:Key="PickerEmptyCardInset">48,0,16,8</Thickness>
     <Thickness x:Key="PickerFooterInset">48,4,16,8</Thickness>
     <Thickness x:Key="PickerFormatsInset">16,8,16,8</Thickness>
     <Thickness x:Key="PickerGroupHeadingInset">16,8,0,4</Thickness>
     <Thickness x:Key="PickerHighlightMargin">36,0,16,8</Thickness>
     <Thickness x:Key="PickerNoticeInset">16,0,16,12</Thickness>
-    <Thickness x:Key="PickerPreviewInset">48,8,16,4</Thickness>
     <Thickness x:Key="PickerResultsInset">28,0,12,4</Thickness>
     <Thickness x:Key="PickerRowInset">20,0,8,0</Thickness>
     <Thickness x:Key="PickerSearchAreaInset">16,4,16,4</Thickness>

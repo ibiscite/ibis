@@ -50,13 +50,14 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         return text;
     }
 
-    internal TextBlock Words(string text, bool secondary = false)
+    internal TextBlock Words(string text, bool secondary = false, double? scale = null)
     {
         var label = secondary ? Themed.SecondaryText("CaptionTextBlockStyle")
             : new TextBlock { Style = (Style)Application.Current.Resources["BodyTextBlockStyle"] };
         label.Text = text;
         label.TextWrapping = TextWrapping.Wrap;
-        return Reading(label);
+        label.FontSize *= scale ?? ReadingFactor;
+        return label;
     }
 
     internal SettingsResult? Saved => saved;

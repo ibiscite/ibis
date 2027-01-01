@@ -126,8 +126,10 @@ public sealed partial class PickerWindow
             double edge = picker.SearchArea.Padding.Left + picker.SearchMarkSlot.Width +
                 picker.SearchMarkSlot.Margin.Right + picker.Search.Padding.Left;
             if (picker.SearchArea.BorderThickness.Bottom != 0 || edge != picker.EmptySearchKeys.Margin.Left ||
-                edge != picker.PreviewStrip.Padding.Left || picker.CitationFooter.Padding.Left != picker.CitationFooter.Padding.Right)
-                throw new InvalidOperationException("Align Search and citation text. Keep the actions inset equally on both sides.");
+                picker.SearchArea.Padding.Left != picker.PreviewStrip.Padding.Left ||
+                picker.PreviewStrip.Padding.Left != picker.CitationFooter.Padding.Left ||
+                picker.CitationFooter.Padding.Left != picker.CitationFooter.Padding.Right)
+                throw new InvalidOperationException("Keep the shelf and actions aligned with the search area.");
             picker.CheckPaperRows(edge);
             var sentence = new TextBlock();
             PreviewWireWords[] words = [new(false, new string('x', 72)), new(true, "lantern")];
@@ -186,8 +188,22 @@ public sealed partial class PickerWindow
         CheckSearchMark(null);
         ShowSearchMark(SearchIcon.Bird);
 
+        PickerButton[] tools = [
+            new("cmd-ChooseLibrary", [], "Choose Library", false),
+            new("cmd-SearchFromScreen", [], "Search from Screen", false, Symbol: "\uEE6F"),
+            new("escape", [], "Close", false),
+        ];
+        Draw(Scene(buttons: tools) with { Library = "Invented Papers" });
+        if (LibraryButton.Visibility != Visibility.Visible || ScreenSearch.Visibility != Visibility.Visible ||
+            ClosePicker.Visibility != Visibility.Visible || LibraryButton.Tag as string != "cmd-ChooseLibrary" ||
+            ScreenSearch.Tag as string != "cmd-SearchFromScreen" || Grid.GetColumn(Searching) != Grid.GetColumn(SearchMarkSlot))
+            throw new InvalidOperationException("Offer the engine's search actions without moving the text for progress.");
+
         // The engine's text goes in once, and never over what was typed since.
-        Draw(Scene(set: new(0, 1, true, "lanterns")));
+        Draw(Scene(set: new(0, 1, true, "lanterns"), buttons: tools));
+        if (LibraryButton.Visibility != Visibility.Collapsed || ScreenSearch.Visibility != Visibility.Collapsed ||
+            ClosePicker.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Only the native clear button belongs in a nonempty query.");
         if (Search.Text != "lanterns" || fieldText != "lanterns" || typed != 0 || Search.SelectionLength != 8)
             throw new InvalidOperationException("Draw the engine's search, selected, without sending it back.");
         Search.Text = "lamps";
@@ -286,11 +302,12 @@ public sealed partial class PickerWindow
             throw new InvalidOperationException("Adding a reference must leave the shelf folded.");
         ToggleReferences();
         if (!referencesOpen || Grid.GetRow(PreviewStrip) >= Grid.GetRow(PanelArea) ||
+            Grid.GetRow(ShelfSurface) != Grid.GetRow(PreviewStrip) || Grid.GetRowSpan(ShelfSurface) != 2 ||
             SuggestionArea.Visibility != Visibility.Collapsed)
             throw new InvalidOperationException("The shelf must head its references.");
         ToggleReferences();
         Draw(shelf);
-        if (referencesOpen || Grid.GetRow(PreviewStrip) <= Grid.GetRow(Results))
+        if (referencesOpen || Grid.GetRow(PreviewStrip) <= Grid.GetRow(Results) || Grid.GetRowSpan(ShelfSurface) != 1)
             throw new InvalidOperationException("A refreshed preview must stay below the results after collapse.");
 
         Draw(Scene(stays: true));

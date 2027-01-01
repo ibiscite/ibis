@@ -91,12 +91,14 @@ pub const PICKER_FOOTER: [PickerFooterBand; 3] = [
 pub const fn picker_frame(platform: Platform, size: PickerSize) -> PickerFrame {
     const STANDARD_HEIGHT: u32 = 432;
     let (width, height) = match (platform, size) {
+        // At the usual Windows density, each step gives two more results.
+        // These are preferred bounds; placement still respects the writing area.
+        (Platform::Windows, PickerSize::Compact) => (640, 428),
+        (Platform::Windows, PickerSize::Standard) => (720, 556),
+        (Platform::Windows, PickerSize::Large) => (840, 684),
         (_, PickerSize::Large) => (760, 600),
         (Platform::MacOS, PickerSize::Compact) => (PICKER_COMPACT_MAC_WIDTH, STANDARD_HEIGHT),
         (Platform::MacOS, PickerSize::Standard) => (PICKER_MAC_WIDTH, STANDARD_HEIGHT),
-        // Room for the sheet under the results, which shows why a paper was found.
-        (Platform::Windows, PickerSize::Compact) => (640, 556),
-        (Platform::Windows, PickerSize::Standard) => (720, 556),
         (_, PickerSize::Compact) => (PICKER_COMPACT_DESKTOP_WIDTH, STANDARD_HEIGHT),
         (_, PickerSize::Standard) => (680, STANDARD_HEIGHT),
     };
@@ -274,6 +276,33 @@ mod tests {
         width: 1400,
         height: 900,
     };
+
+    #[test]
+    fn windows_sizes_grow_in_both_dimensions_and_fit_short_work_areas() {
+        let [compact, standard, large] = [PickerSize::Compact, PickerSize::Standard, PickerSize::Large]
+            .map(|size| picker_frame(Platform::Windows, size));
+        assert!(compact.width < standard.width && standard.width < large.width);
+        assert!(compact.height < standard.height && standard.height < large.height);
+        let area = line(0, 0, 640, 360);
+        let request = PickerPlaceRequest {
+            placement: OpeningPlacement::Centre,
+            size: PickerSize::Large,
+            area,
+            sentence: None,
+            document: None,
+            width: Some(large.width),
+            height: Some(large.height),
+            saved: None,
+        };
+        let frame = place(&request).frame;
+        assert!(frame.width >= PICKER_MIN_WIDTH as i32 && frame.height >= LEAST_HEIGHT);
+        assert!(
+            frame.x >= 0
+                && frame.y >= 0
+                && frame.x + frame.width <= area.width
+                && frame.y + frame.height <= area.height
+        );
+    }
 
     fn placed(placement: OpeningPlacement, area: PickerBox, sentence: Option<PickerBox>) -> PickerPlace {
         let request = PickerPlaceRequest {

@@ -365,7 +365,17 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
                 -not $root.Current.IsOffscreen) {
                 switch ($Action) {
-                    { $_ -in 'DetailsClose', 'CitationPreviewButton', 'cmd-Actions', 'details' } {
+                    'SearchActions' {
+                        $library = Find-Id 'LibraryButton'
+                        $screen = Find-Id 'ScreenSearch'
+                        $close = Find-Id 'ClosePicker'
+                        return @{ library = $library.Current.AcceleratorKey; screen = $screen.Current.AcceleratorKey
+                                  close = $close.Current.AcceleratorKey; screenName = $screen.Current.Name }
+                    }
+                    'LibraryMenu' {
+                        $chosen = [bool](Find-PopupItem ('Choose Folder' + [char]0x2026) ([System.Windows.Automation.ControlType]::MenuItem))
+                    }
+                    { $_ -in 'LibraryButton', 'DetailsClose', 'CitationPreviewButton', 'cmd-Actions', 'details', 'references', 'pin' } {
                         $button = Find-PopupId $Action
                         if ($button -and $button.Current.IsEnabled) {
                             $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -456,7 +466,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                     'Ibis Picker' { $pageId = 'Picker'; 'Picker size' }
                     'Citing' { 'Paste into the app you came from' }
                     'Shortcuts' { 'Edit Page or Locator' }
-                    'AI Apps' { $pageId = 'Ai'; 'Pause All AI Access' }
+                    'AI Apps' { $pageId = 'Ai'; 'AI access' }
                     'About' { 'Copy Version ' + [char]0x00B7 + ' Ibis' }
                 }
                 $title = Find-Id 'PageTitle'
