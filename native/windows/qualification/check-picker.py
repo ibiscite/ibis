@@ -610,8 +610,12 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
             invoke("pin")
             wait(lambda: snapshot(action="HomeReviewControl", review_query={"id": "pin"}).get("name", "") ==
                  f"{label} · Pandoc", f"{label} for the highlighted format")
-            wait(lambda: snapshot().get("focus") == "MenuFilter" and
-                 snapshot(review_query="Pandoc").get("reviewQuery"), "pinning to keep the filter")
+            # Read without a query so the probe cannot restore a lost filter.
+            def unchanged_style():
+                state = snapshot(action="ReadFormatPreview", review_query={"choice": "pandoc"})
+                return state.get("query") == "Pandoc" and state.get("highlight") == "Pandoc"
+
+            wait(unchanged_style, "pinning to keep the filter and highlighted style")
         invoke("references")
         wait(lambda: focused(snapshot(), "invented") and last.get("preview") == first,
              "Back to References to preserve the search and original citation")
