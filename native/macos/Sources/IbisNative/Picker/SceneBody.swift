@@ -22,7 +22,7 @@ struct SceneBody: View {
     @FocusState private var footer: String?
     @State private var pendingReferenceFocus: String?
     @State private var rows: [UInt64] = []
-    private var scale: PickerScale { PickerScale(driver.textSize) }
+    private var scale: PickerScale { driver.scale }
 
     var body: some View {
         Group {
@@ -175,6 +175,7 @@ struct SceneBody: View {
                     let footer = id == scene.formatButton || scene.footer.contains(id) || id == scene.main
                     HStack(spacing: DesignTokens.gapTight) {
                         if spec.checked == true { Image(systemName: "checkmark") }
+                        else if id == "references" { Image(systemName: "chevron.backward") }
                         else if !footer, let symbol = spec.symbol { Image(systemName: symbol) }
                         Text(verbatim: title ?? spec.short ?? spec.label)
                         if id == scene.formatButton {
@@ -370,11 +371,9 @@ struct SceneBody: View {
             scale.cardShape.fill(Color(nsColor: .controlBackgroundColor))
                 .overlay { scale.cardShape.strokeBorder(Color(nsColor: .separatorColor)) }
         } else {
-            scale.cardShape.fill(.fill.tertiary)
-                .overlay {
-                    scale.cardShape.strokeBorder(
-                        LinearGradient(colors: [.white.opacity(0.42), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom))
-                }
+            // The floating panel already supplies the glass. The citation is a
+            // reading surface, shared with the inline editor and its controls.
+            scale.cardShape.fill(.regularMaterial)
         }
     }
 
@@ -440,11 +439,13 @@ struct SceneBody: View {
                             HStack(spacing: scale.tightSpacing) {
                                 if let count = line.count { Text(verbatim: count).font(scale.labelFont) }
                                 Image(systemName: driver.referencesExpanded ? "chevron.up" : "chevron.down")
-                                    .frame(width: DesignTokens.target, height: DesignTokens.target)
+                                    .font(scale.labelFont.weight(.semibold))
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(scale.cardControlSize)
                         .focused($footer, equals: "citationDisclosure")
                         .onKeyPress(.return) {
                             driver.referencesExpanded.toggle()
@@ -570,7 +571,18 @@ struct SceneBody: View {
     @ViewBuilder private func panelView(_ panel: PickerPanel, in scene: PickerScene) -> some View {
         switch panel {
         case let .menu(about, _, groups, marked, preview, _):
-            if let about { Text(verbatim: about).pickerHeading(scale) }
+            if !scene.footer.isEmpty {
+                HStack(spacing: scale.spacing) {
+                    buttons(scene.footer, in: scene)
+                        .controlSize(scale.cardControlSize)
+                        .buttonBorderShape(.capsule)
+                        .layoutPriority(1)
+                    if let about {
+                        Text(verbatim: about).font(scale.labelFont).foregroundStyle(supportingInk)
+                    }
+                }
+                .padding(.horizontal, scale.rowPadding)
+            } else if let about { Text(verbatim: about).pickerHeading(scale) }
             let choices = ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: scale.tightSpacing) {

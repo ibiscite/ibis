@@ -15,6 +15,7 @@ final class SceneDriver: ObservableObject {
     @Published var homeShortcuts: [HomeShortcut] = []
     var pickerPlacement: OpeningPlacement = .sentence
     var pickerSize: PickerSize = .standard
+    var scale: PickerScale { PickerScale(window: scene?.size ?? pickerSize, text: textSize) }
     var file: URL?
     var historyEnabled = false
     var smallSurprises = false
@@ -324,7 +325,8 @@ final class SceneDriver: ObservableObject {
     func press(_ what: PickerTouch, on drawing: PickerScene) {
         let count: UInt64?
         if case let .button(id, _) = what {
-            if id != "escape", window?.acceptsMenuChoice(drawing) == false { return }
+            // A pending filter makes the list stale, but navigation still works.
+            if id != "escape", id != "references", window?.acceptsMenuChoice(drawing) == false { return }
             count = clipboardGuard(button: true)
         } else {
             count = clipboardGuard(button: false)

@@ -31,6 +31,16 @@ final class PickerAppearanceTests: XCTestCase {
     }
 
     @MainActor
+    func testPickerPresetScalesUnlessReadingSizeIsExplicit() {
+        let windows: [PickerSize] = [.compact, .standard, .large]
+        for text in [TextSize.smaller, .default, .larger] {
+            let points = windows.map { PickerScale(window: $0, text: text).bodyPoints }
+            let expected = text == .default ? [.smaller, .default, .larger] : [text, text, text]
+            XCTAssertEqual(points, expected.map { PickerScale($0).bodyPoints })
+        }
+    }
+
+    @MainActor
     func testNativeTextSizeKeepsTheDefaultHierarchy() async {
         let sizes: [(TextSize, TextSize)] = [(.smaller, .default), (.default, .larger)]
         for (small, large) in sizes {

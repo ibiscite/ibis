@@ -12,7 +12,7 @@ struct AppearancePreview: View {
     @State private var availableWidth: CGFloat = 0
 
     var body: some View {
-        let scale = PickerScale(preferences.textSize)
+        let scale = PickerScale(window: preferences.pickerSize, text: preferences.textSize)
         let ratio = LayoutTokens.pickerFrame(preferences.pickerSize).width / LayoutTokens.pickerFrame(.large).width
         VStack(spacing: 0) {
             HStack(spacing: scale.spacing) {
